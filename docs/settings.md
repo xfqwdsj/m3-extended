@@ -57,24 +57,23 @@ fun ProfileSettingsPage(store: MutableStore<ExampleSettingsStore>) {
 For a generated custom item, define a key object such as
 `object AccentRendererKey : CustomSettingsKey<Accent>("accent")` and annotate the property with
 `@CustomSettingsItem<Accent>(AccentRendererKey::class)` alongside `@SettingsItem`. A handwritten
-custom item exposes the same key as its `rendererKey`. Register the key once in the provider's
-`customItems` and pass the provider to the page. The registration callback can vary options by
-item, and the editor receives the typed draft.
+custom item exposes the same key as its `rendererKey`. Register the key with
+`SettingsPresentation.Builder.custom`. The editor receives the typed draft. Pass an item ID to
+target a single setting that uses the key.
 
 ```kotlin
-val itemOptions = remember {
-    object : SettingsItemOptionsProvider {
-        override val customItems = SettingsCustomOptionsRegistry {
-            register(AccentRendererKey) {
-                SettingsCustomOptions(
-                    editor = { _, draft, change -> AccentPicker(draft, onChange = change) },
-                )
-            }
-        }
+val presentation = remember {
+    SettingsPresentation {
+        custom(
+            AccentRendererKey,
+            SettingsCustomOptions(
+                editor = { _, draft, change -> AccentPicker(draft, onChange = change) },
+            ),
+        )
     }
 }
 
-SettingsPage(describer, itemOptions = itemOptions)
+SettingsPage(describer, presentation = presentation)
 ```
 
 The key instance determines which registration applies. Its ID is used in missing-editor
@@ -89,67 +88,99 @@ Explicit shapes apply to the whole row, including its outline at a group edge.
 
 ## Customize item appearance
 
-`SettingsItemOptionsProvider` exposes typed callbacks for categories, switches, selectors,
-multi-selectors, numeric items, ranges, text, and custom items. Return `null` from a callback to use
-the settings renderer defaults. Selector and multi-selector callbacks resolve each option from its
-stable ID or typed value, so an application can style one option without affecting its neighbors.
+Pass a `SettingsPresentation` to a page, standalone row, or editor. To share it across a subtree,
+wrap the content in `ProvideSettingsPresentation`. Use the stable item ID from the settings tree
+to override a single item.
+
+Each field inherits independently. Item rules take precedence over type rules. Type rules take
+precedence over shared defaults such as `numbers` and `choiceRows`, then `allRows` and the
+renderer defaults. For custom items, key-specific defaults take precedence over `customRows`.
+
+At equal specificity, the explicit argument takes precedence over the nearest provider, followed
+by outer providers. Within one configuration, the last value set for a field on the same target
+wins. Omitted fields and fields set to `null` inherit.
+
+This example sets shared padding and switch colors for the subtree. The page overrides the row
+colors for one switch and the commit timing for one numeric setting.
 
 ```kotlin
-val itemOptions = object : SettingsItemOptionsProvider {
-    @Composable
-    override fun switch(item: SettingsItem.Item.Switch): SettingsSwitchOptions? =
-        when (item.id) {
-            "notifications" -> SettingsSwitchOptions(
-                row = SettingsListItemOptions(
-                    shapes = ListItemDefaults.shapes(),
-                    colors = ListItemDefaults.segmentedColors(),
-                ),
-                switchColors = SwitchDefaults.colors(),
-            )
-            else -> null
-        }
-
-    @Composable
-    override fun <T> selector(
-        item: SettingsItem.Item.Selector<T>,
-    ): SettingsSelectorOptions<T>? =
-        when (item.id) {
-            "theme" -> SettingsSelectorOptions(
-                option = { option ->
-                    if (option.id == "theme.dark") {
-                        SettingsSelectorOptionOptions(radioButtonColors = RadioButtonDefaults.colors())
-                    } else null
-                },
-            )
-            else -> null
-        }
-
-    @Composable
-    override fun <T : Number> singleNumber(
-        item: SettingsItem.Item.SingleNumber<T>,
-    ): SettingsSingleNumberOptions<T>? =
-        if (item.id == "preview.scale") {
-            SettingsSingleNumberOptions(sliderCommitMode = SliderCommitMode.WhileDragging)
-        } else null
+val switchColors = SwitchDefaults.colors()
+val notificationColors = ListItemDefaults.segmentedColors(
+    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+)
+val appPresentation = remember(switchColors) {
+    SettingsPresentation {
+        allRows(SettingsListItemOptions(contentPadding = PaddingValues(16.dp)))
+        switch(SettingsSwitchOptions(switchColors = switchColors))
+    }
+}
+val pagePresentation = remember(notificationColors) {
+    SettingsPresentation {
+        switch(
+            SettingsSwitchOptions(row = SettingsListItemOptions(colors = notificationColors)),
+            itemId = "notifications",
+        )
+        singleNumber(
+            SettingsNumericOptions(sliderCommitMode = SliderCommitMode.WhileDragging),
+            itemId = "preview.scale",
+        )
+    }
 }
 
-SettingsPage(describer, itemOptions = itemOptions)
+ProvideSettingsPresentation(appPresentation) {
+    SettingsPage(describer, presentation = pagePresentation)
+}
 ```
 
-The renderer selects the explicit `itemOptions` provider first, then the nearest
-`LocalSettingsItemOptionsProvider`. The selected provider supplies all overrides. A callback
-returning `null` uses the settings renderer defaults for that item. Keep the provider object stable.
-The page shares the resolved options between each row's sizing and visible compositions. An open
-editor resolves its current item separately.
+Use `numbers` with `SettingsNumericOptions` to share row appearance, slider timing, and input
+colors across single numbers and both range endpoints. Use `sliders` to set only slider colors or
+timing at that same level. A later call to either method updates the numeric fields it supplies.
+
+Use `textFields` for the color default across built-in text editors and numeric entry fields.
+Numeric rules can override that color. Use `choiceRows` to share the row appearance between
+single-choice and multiple-choice summaries.
+
+For range-specific options, pass `SettingsNumericOptions` to `numberRange` to style both
+endpoints, or pass `SettingsNumberRangeOptions` with `start` and `end` to style them separately.
+A shared range slider uses the color from the highest-priority rule that supplies one. Within
+that rule, `sharedSliderColors` takes precedence over the start color, followed by the end color.
+
+`allRows` applies to the settings list and standalone `SettingsRow`. Use `allEditorOptions` for
+the option rows inside single-choice and multiple-choice editors. Use `radioOption` or
+`checkboxOption` to configure the corresponding control and row, optionally targeting an
+editor by `itemId` or an individual choice by both `itemId` and `optionId`. The exact option
+takes precedence over the editor, then the control type and `allEditorOptions`.
+
+This example sets the radio button color for one option in the theme editor.
+
+```kotlin
+val radioColors = RadioButtonDefaults.colors(
+    selectedColor = MaterialTheme.colorScheme.tertiary,
+)
+val presentation = remember(radioColors) {
+    SettingsPresentation {
+        radioOption(
+            SettingsSelectorOptionOptions(radioButtonColors = radioColors),
+            itemId = "theme",
+            optionId = "theme.dark",
+        )
+    }
+}
+```
+
+Read theme values in composition and use them as keys when you remember the configuration.
+An open editor applies configuration changes to the active item.
 
 ## Choose edit timing and numeric representation
 
-Switches submit immediately. Sliders submit on gesture completion by default. Set
-`sliderCommitMode` to `WhileDragging` in an item's `SettingsSingleNumberOptions` or
-`SettingsNumberRangeOptions` to submit changes during dragging and keyboard adjustment.
-When `allowInput` is enabled, clicking the row opens precise input. Other built-in editors keep a
-draft until Save; Cancel, Back, and outside dismissal discard it. `SettingsEditSession` supplies
-observable draft/validation state independently of the Material renderer.
+Switches submit immediately. Sliders submit on gesture completion by default. Call
+`sliders(commitMode = SliderCommitMode.WhileDragging)` to submit during dragging and keyboard
+adjustment. Set `sliderCommitMode` in `SettingsNumericOptions` or `SettingsNumberRangeOptions`
+to override the timing for a kind or item.
+
+When `allowInput` is enabled, clicking the row opens precise input. Built-in modal editors keep
+a draft until Save. Cancel, Back, and outside dismissal discard the draft. `SettingsEditSession`
+exposes observable draft and validation state for custom renderers.
 
 The commit path checks the model's built-in constraints first and returns a structured
 `SettingsCommitResult.BuiltInIssue` on failure. For additional rules, return a `Resource<String>`

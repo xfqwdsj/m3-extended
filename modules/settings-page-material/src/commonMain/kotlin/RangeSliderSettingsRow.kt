@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.RangeSliderState
-import androidx.compose.material3.SliderColors
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
@@ -29,9 +28,6 @@ import top.ltfan.m3x.settingspage.RangeBasedNumberInfo
 import top.ltfan.m3x.settingspage.SettingsCommit
 import top.ltfan.m3x.settingspage.SettingsItem
 import top.ltfan.m3x.settingspage.SettingsNumbers
-import top.ltfan.m3x.settingspage.SettingsValidation
-import top.ltfan.m3x.settingspage.SliderCommitMode
-import top.ltfan.m3x.settingspage.SliderMode
 import top.ltfan.m3x.settingspage.compose.SettingsPresentationError
 import top.ltfan.m3x.settingspage.compose.reportFailure
 import top.ltfan.m3x.settingspage.material.generated.resources.MR
@@ -46,14 +42,13 @@ internal fun RangeSliderSettingsRow(
     onOpen: () -> Unit,
     modifier: Modifier,
     onError: (SettingsPresentationError) -> Unit,
-    commitMode: SliderCommitMode,
     sharedText: SettingsSharedText?,
     shapes: ListItemShapes,
     colors: ListItemColors,
     listItemOptions: SettingsListItemOptions?,
-    startSliderColors: SliderColors?,
-    endSliderColors: SliderColors?,
+    options: SettingsNumberRangeOptions?,
 ) {
+    val commitMode = options?.sliderCommitMode ?: OnRelease
     val startType = item.startType as? NumberType.Finite<*>
     val endType = item.endType as? NumberType.Finite<*>
     val startMapping =
@@ -100,20 +95,10 @@ internal fun RangeSliderSettingsRow(
     LaunchedEffect(item.id, startType, endType, validOrder, interactive) {
         if (interactive) {
             if (startSlider && startMapping == null || endSlider && endMapping == null) {
-                currentOnError(
-                    SettingsPresentationError.InvalidConfiguration(
-                        item,
-                        SettingsValidation.Issue.InvalidBounds,
-                    ),
-                )
+                currentOnError(SettingsPresentationError.InvalidConfiguration(item, InvalidBounds))
             }
             if (!validOrder) {
-                currentOnError(
-                    SettingsPresentationError.InvalidConfiguration(
-                        item,
-                        SettingsValidation.Issue.RangeOrder,
-                    ),
-                )
+                currentOnError(SettingsPresentationError.InvalidConfiguration(item, RangeOrder))
             }
         }
     }
@@ -161,7 +146,7 @@ internal fun RangeSliderSettingsRow(
                             endDragging = true
                             localStart = snapTwoStop(next.start, startMapping)
                             localEnd = snapTwoStop(next.endInclusive, endMapping)
-                            if (commitMode == SliderCommitMode.WhileDragging)
+                            if (commitMode == WhileDragging)
                                 commit(
                                     startMapping.valueAt(localStart),
                                     endMapping.valueAt(localEnd),
@@ -178,7 +163,7 @@ internal fun RangeSliderSettingsRow(
                             }
                         },
                         enabled = enabled && !startMapping.isFixed,
-                        colors = startSliderColors ?: endSliderColors ?: SliderDefaults.colors(),
+                        colors = options?.resolvedSharedSliderColors ?: SliderDefaults.colors(),
                         modifier =
                             Modifier.fillMaxWidth().semantics {
                                 stateDescription = preview
@@ -209,7 +194,7 @@ internal fun RangeSliderSettingsRow(
                                 }
                             },
                             enabled = enabled && !startMapping.isFixed,
-                            colors = startSliderColors ?: SliderDefaults.colors(),
+                            colors = options?.start?.sliderColors ?: SliderDefaults.colors(),
                             modifier =
                                 Modifier.fillMaxWidth().semantics {
                                     stateDescription = previewStart.toString()
@@ -230,7 +215,7 @@ internal fun RangeSliderSettingsRow(
                                 if (!currentlyInteractive) return@Slider
                                 endDragging = true
                                 localEnd = snapTwoStop(it, endMapping)
-                                if (commitMode == SliderCommitMode.WhileDragging)
+                                if (commitMode == WhileDragging)
                                     commit(item.value.first, endMapping.valueAt(localEnd))
                             },
                             onValueChangeFinished = {
@@ -240,7 +225,7 @@ internal fun RangeSliderSettingsRow(
                                 }
                             },
                             enabled = enabled && !endMapping.isFixed,
-                            colors = endSliderColors ?: SliderDefaults.colors(),
+                            colors = options?.end?.sliderColors ?: SliderDefaults.colors(),
                             modifier =
                                 Modifier.fillMaxWidth().semantics {
                                     stateDescription = previewEnd.toString()
@@ -260,6 +245,6 @@ private fun snapTwoStop(
     position: Float,
     mapping: SettingsNumbers.SliderMapping,
 ): Float =
-    if (mapping.bounds.sliderMode == SliderMode.Steps && mapping.steps == 0) {
+    if (mapping.bounds.sliderMode == Steps && mapping.steps == 0) {
         if (position < 0.5f) 0f else 1f
     } else position

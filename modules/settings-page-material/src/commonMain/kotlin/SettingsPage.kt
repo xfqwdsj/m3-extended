@@ -600,7 +600,6 @@ private class SettingsPageContext(
     val navigationTransition: OverlayNavigationTransition,
     val sharedShapes: Map<String, Shape>,
     val labels: SettingsPageLabels,
-    val itemOptions: SettingsItemOptionsProvider?,
     val switchColorsCache: SettingsSwitchRowColorsCache,
     val sourceStatuses: List<Pair<SettingsSource, SettingsPersistenceStatus>>,
     val itemSpacingAfter: MutableMap<String, Dp>,
@@ -619,14 +618,8 @@ private class SettingsPageContext(
  * - Keep a generated describer stable for as long as the page displays its tree.
  *
  * ### Presentation configuration
- * Item configuration follows this precedence:
- * 1. [itemOptions] passed to this page.
- * 2. [LocalSettingsItemOptionsProvider] in the enclosing composition.
- * 3. Settings renderer defaults for the component.
- *
- * The selected provider supplies the overrides. Its callbacks fall back to renderer defaults when
- * they return `null`. The sizing and visible compositions share the resolved row options. An editor
- * resolves options for the item that opened it.
+ * [presentation] adds overrides to [LocalSettingsPresentation]. Each property follows
+ * [SettingsPresentation]'s specificity and scope rules.
  *
  * ### Error delivery
  * [onError] receives persistence and edit failures. Persistence failures are reported once per
@@ -641,7 +634,7 @@ private class SettingsPageContext(
  * @param groupSpacing space between independently animated setting groups
  * @param editorShape the dialog shape used when no shared row shape is being interpolated
  * @param labels localized action text and presentation-error labels
- * @param itemOptions explicit type-safe item presentation configuration
+ * @param presentation local overrides for this settings content
  * @param onError receives structured failures without coupling the page to an error UI
  */
 @Composable
@@ -654,8 +647,35 @@ public fun SettingsPage(
     groupSpacing: Dp = 12.dp,
     editorShape: Shape = MaterialTheme.shapes.extraLarge,
     labels: SettingsPageLabels = remember { SettingsPageLabels() },
-    itemOptions: SettingsItemOptionsProvider? = null,
+    presentation: SettingsPresentation? = null,
     onError: (SettingsPresentationError) -> Unit = {},
+) {
+    ProvideSettingsPresentation(presentation ?: Empty) {
+        SettingsPageContent(
+            store,
+            modifier,
+            state,
+            lazyListState,
+            contentPadding,
+            groupSpacing,
+            editorShape,
+            labels,
+            onError,
+        )
+    }
+}
+
+@Composable
+private fun SettingsPageContent(
+    store: SettingsTree,
+    modifier: Modifier,
+    state: SettingsPageState,
+    lazyListState: GroupedLazyListState,
+    contentPadding: PaddingValues,
+    groupSpacing: Dp,
+    editorShape: Shape,
+    labels: SettingsPageLabels,
+    onError: (SettingsPresentationError) -> Unit,
 ) {
     DisposableEffect(state) {
         onDispose { state.releasePresentation() }
@@ -670,7 +690,6 @@ public fun SettingsPage(
             isVisible = { id, key -> id != null && key == "setting:$id" },
         )
     val coroutineScope = rememberCoroutineScope()
-    val resolvedItemOptions = itemOptions ?: LocalSettingsItemOptionsProvider.current
     val switchColorsCache = remember { SettingsSwitchRowColorsCache() }
     val visibilityGroups = remember { linkedMapOf<String, SettingsGroupVisibilityRecord>() }
     val groupOrder = remember { mutableListOf<String>() }
@@ -809,7 +828,6 @@ public fun SettingsPage(
                 navigationTransition = navigationTransition,
                 sharedShapes = sharedShapes,
                 labels = labels,
-                itemOptions = resolvedItemOptions,
                 switchColorsCache = switchColorsCache,
                 sourceStatuses = sourceStatuses,
                 itemSpacingAfter = itemSpacingAfter,
@@ -916,7 +934,7 @@ private fun GroupedLazyListScope.settingsGroup(
                 contentType = "settings-category",
                 modifier = { Modifier.settingsGroupHeader(group) },
             ) {
-                SettingsCategoryHeader(root, context.itemOptions)
+                SettingsCategoryHeader(root)
             }
         }
         group.rowOrder.fastForEach { id ->
@@ -986,11 +1004,8 @@ private fun Modifier.settingsGroupHeader(
 
 /** The label and optional description a category header renders. */
 @Composable
-private fun SettingsCategoryHeader(
-    root: SettingsItem.Category,
-    itemOptions: SettingsItemOptionsProvider?,
-) {
-    val modifier = itemOptions?.category(root)?.titleModifier ?: Modifier
+private fun SettingsCategoryHeader(root: SettingsItem.Category) {
+    val modifier = LocalSettingsPresentation.current.category(root.id)?.titleModifier ?: Modifier
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(root.resources.label.resolve())
         root.resources.description?.resolve()?.let { description ->
@@ -1028,7 +1043,7 @@ private fun SharedTransitionScope.SettingsRowEntry(
     val motionScheme = MaterialTheme.motionScheme
     val visibleState = record.visibility
     val reduceMotion = !SpatialMotionEnabled
-    val resolvedOptions = context.itemOptions?.resolveSettingsItemOptions(entry)
+    val resolvedOptions = LocalSettingsPresentation.current.resolve(entry)
     val rowOptions = resolvedOptions?.row
     val shapes =
         rowOptions?.shapes
@@ -1214,8 +1229,7 @@ private fun SharedTransitionScope.SettingsEditorDialog(
 ) {
     val state = context.state
     val labels = context.labels
-    val resolvedOptions = context.itemOptions?.resolveSettingsItemOptions(active)
-    val customEditor = (resolvedOptions as? SettingsCustomOptions<*>)?.untypedEditor
+    val currentPresentation by rememberUpdatedState(LocalSettingsPresentation.current)
     val sharedState = rememberSharedContentState("setting:${active.id}")
     val sharedShape = context.sharedShapes[active.id]
     OverlayDialog(
@@ -1228,6 +1242,9 @@ private fun SharedTransitionScope.SettingsEditorDialog(
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
+        val presentation = currentPresentation
+        val resolvedOptions = presentation.resolve(active)
+        val customEditor = (resolvedOptions as? CustomOptions)?.editor
         val reduceMotion = !SpatialMotionEnabled
         val overlayVisibility = LocalOverlayAnimatedVisibilityScope.current
         val editorSharedText =
@@ -1263,6 +1280,7 @@ private fun SharedTransitionScope.SettingsEditorDialog(
                             onError = context.onError,
                             sharedText = editorSharedText,
                             resolvedOptions = resolvedOptions,
+                            presentation = presentation,
                         )
                     }
                 },
@@ -1322,7 +1340,7 @@ public fun SettingsValidation.Issue.localizedMessage(): String =
  *   interactive.
  *
  * ### Appearance precedence
- * [itemOptions] overrides [LocalSettingsItemOptionsProvider]. Shapes and colors fall back
+ * [presentation] adds overrides to [LocalSettingsPresentation]. Shapes and colors resolve
  * independently. Switch rows use their normal shape and colors when checked by default.
  *
  * @param item the setting to render
@@ -1332,7 +1350,7 @@ public fun SettingsValidation.Issue.localizedMessage(): String =
  * @param interactive whether user input is currently accepted
  * @param onError receives failures from immediate edits and restore-default actions
  * @param sharedText optional shared text identity used by a surrounding transition
- * @param itemOptions explicit type-safe item presentation configuration
+ * @param presentation local overrides for this settings content
  */
 @Composable
 public fun SettingsRow(
@@ -1343,10 +1361,9 @@ public fun SettingsRow(
     interactive: Boolean = true,
     onError: (SettingsPresentationError) -> Unit = {},
     sharedText: SettingsSharedText? = null,
-    itemOptions: SettingsItemOptionsProvider? = null,
+    presentation: SettingsPresentation? = null,
 ) {
-    val provider = itemOptions ?: LocalSettingsItemOptionsProvider.current
-    val resolvedOptions = provider?.resolveSettingsItemOptions(item)
+    val resolvedOptions = currentSettingsPresentation(presentation).resolve(item)
     val listItemOptions = resolvedOptions?.row
     val shapes =
         listItemOptions?.shapes
@@ -1590,7 +1607,7 @@ private fun SettingsRowContent(
     val finite = (item as? SingleNumber<*>)?.type as? Finite<*>
     val mapping = remember(finite) { finite?.sliderMappingOrNull() }
     if (item is SingleNumber<*> && finite != null && (mapping != null || finite.type == Slider)) {
-        val options = resolvedOptions as? SettingsSingleNumberOptions<*>
+        val options = resolvedOptions as? SettingsNumericOptions
         SliderSettingsRow(
             item,
             finite,
@@ -1603,12 +1620,12 @@ private fun SettingsRowContent(
             shapes,
             colors,
             listItemOptions,
-            options?.sliderColors,
+            options?.input?.sliderColors,
         )
         return
     }
     if (item is NumberRange<*> && item.usesSliderBounds()) {
-        val options = resolvedOptions as? SettingsNumberRangeOptions<*>
+        val options = resolvedOptions as? SettingsNumberRangeOptions
         RangeSliderSettingsRow(
             item,
             labels,
@@ -1616,13 +1633,11 @@ private fun SettingsRowContent(
             onOpen,
             modifier,
             onError,
-            options?.sliderCommitMode ?: OnRelease,
             sharedText,
             shapes,
             colors,
             listItemOptions,
-            options?.startSliderColors,
-            options?.endSliderColors,
+            options,
         )
         return
     }
@@ -1783,8 +1798,8 @@ private fun SettingsListItem(
  * - The surrounding presentation owns confirmation and dismissal.
  *
  * ### Custom items
- * Register the item's key in [SettingsItemOptionsProvider.customItems] and supply that provider
- * through [itemOptions] or [LocalSettingsItemOptionsProvider]. The editor receives the item's typed
+ * Register the item's key with [SettingsPresentation.Builder.custom] and supply the configuration
+ * through [presentation] or [ProvideSettingsPresentation]. The editor receives the item's typed
  * draft. A missing editor is reported as [SettingsPresentationError.MissingCustomEditor].
  *
  * @param item the setting whose draft is being edited
@@ -1794,7 +1809,7 @@ private fun SettingsListItem(
  * @param modifier the modifier applied to the editor body
  * @param onError receives invalid-input and missing-renderer failures
  * @param sharedText optional shared text identity used by a surrounding transition
- * @param itemOptions explicit type-safe item presentation configuration
+ * @param presentation local overrides for this settings content
  */
 @Composable
 public fun SettingsItemEditor(
@@ -1805,9 +1820,9 @@ public fun SettingsItemEditor(
     modifier: Modifier = Modifier,
     onError: (SettingsPresentationError) -> Unit = {},
     sharedText: SettingsSharedText? = null,
-    itemOptions: SettingsItemOptionsProvider? = null,
+    presentation: SettingsPresentation? = null,
 ) {
-    val provider = itemOptions ?: LocalSettingsItemOptionsProvider.current
+    val effectivePresentation = currentSettingsPresentation(presentation)
     SettingsItemEditor(
         item,
         state,
@@ -1817,7 +1832,8 @@ public fun SettingsItemEditor(
         interactive = true,
         onError = onError,
         sharedText = sharedText,
-        resolvedOptions = provider?.resolveSettingsItemOptions(item),
+        resolvedOptions = effectivePresentation.resolve(item),
+        presentation = effectivePresentation,
     )
 }
 
@@ -1831,11 +1847,12 @@ private fun SettingsItemEditor(
     interactive: Boolean,
     onError: (SettingsPresentationError) -> Unit = {},
     sharedText: SettingsSharedText? = null,
-    resolvedOptions: SettingsItemOptions? = null,
+    resolvedOptions: SettingsItemOptions?,
+    presentation: SettingsPresentation,
 ) {
     val currentOnError by rememberUpdatedState(onError)
     val currentInteractive = rememberUpdatedState(interactive && item.enabled)
-    val customEditor = (resolvedOptions as? SettingsCustomOptions<*>)?.untypedEditor
+    val customEditor = (resolvedOptions as? CustomOptions)?.editor
     val focusManager = LocalFocusManager.current
     LaunchedEffect(interactive) {
         if (!interactive) focusManager.clearFocus(force = true)
@@ -1854,7 +1871,7 @@ private fun SettingsItemEditor(
                     state,
                     enabled,
                     sharedText,
-                    resolvedOptions as? SettingsSelectorOptions<*>,
+                    presentation,
                 )
 
             is MultiSelector<*> ->
@@ -1862,7 +1879,7 @@ private fun SettingsItemEditor(
                     item,
                     state,
                     enabled,
-                    resolvedOptions as? SettingsMultiSelectorOptions<*>,
+                    presentation,
                 )
 
             is Text ->
@@ -1882,7 +1899,7 @@ private fun SettingsItemEditor(
                     enabled = enabled,
                     onError = onError,
                     textFieldColors =
-                        (resolvedOptions as? SettingsSingleNumberOptions<*>)?.textFieldColors,
+                        (resolvedOptions as? SettingsNumericOptions)?.input?.textFieldColors,
                 )
 
             is NumberRange<*> ->
@@ -1892,7 +1909,7 @@ private fun SettingsItemEditor(
                     labels,
                     enabled = enabled,
                     onError = onError,
-                    options = resolvedOptions as? SettingsNumberRangeOptions<*>,
+                    options = resolvedOptions as? SettingsNumberRangeOptions,
                 )
 
             is Custom<*> ->
@@ -1920,24 +1937,6 @@ private fun Modifier.settingsEditorInput(interactive: Boolean): Modifier =
             }
     }
 
-@Composable
-private fun SettingsSelectorOptions<*>?.optionOptions(
-    option: SettingsValue<Any?>,
-): SettingsSelectorOptionOptions? {
-    if (this == null) return null
-    @Suppress("UNCHECKED_CAST") val typed = this as SettingsSelectorOptions<Any?>
-    return typed.option?.invoke(option)
-}
-
-@Composable
-private fun SettingsMultiSelectorOptions<*>?.optionOptions(
-    option: SettingsValue<Any?>,
-): SettingsMultiSelectorOptionOptions? {
-    if (this == null) return null
-    @Suppress("UNCHECKED_CAST") val typed = this as SettingsMultiSelectorOptions<Any?>
-    return typed.option?.invoke(option)
-}
-
 /** The radio group that selects one option of [item]. */
 @Composable
 private fun SelectorEditor(
@@ -1945,7 +1944,7 @@ private fun SelectorEditor(
     state: SettingsEditSession,
     enabled: Boolean,
     sharedText: SettingsSharedText?,
-    selectorOptions: SettingsSelectorOptions<*>?,
+    presentation: SettingsPresentation,
 ) {
     @Suppress("UNCHECKED_CAST") val values = item.options as List<SettingsValue<Any?>>
     Column(
@@ -1955,7 +1954,7 @@ private fun SelectorEditor(
         values.forEachIndexed { index, option ->
             val current = state.draft as? SettingsValue<*>
             val selected = current?.id == option.id
-            val optionOptions = selectorOptions.optionOptions(option)
+            val optionOptions = presentation.radioOption(item.id, option.id)
             val listItemOptions = optionOptions?.row
             val shapes =
                 listItemOptions?.shapes ?: ListItemDefaults.segmentedShapes(index, values.size)
@@ -1996,14 +1995,14 @@ private fun MultiSelectorEditor(
     item: SettingsItem.Item.MultiSelector<*>,
     state: SettingsEditSession,
     enabled: Boolean,
-    itemOptions: SettingsMultiSelectorOptions<*>?,
+    presentation: SettingsPresentation,
 ) {
     @Suppress("UNCHECKED_CAST") val selected = state.draft as Set<SettingsValue<Any?>>
     Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
         @Suppress("UNCHECKED_CAST")
         (item.options as List<SettingsValue<Any?>>).forEachIndexed { index, option ->
             val checked = SettingsValues.containsId(selected, option.id)
-            val optionOptions = itemOptions.optionOptions(option)
+            val optionOptions = presentation.checkboxOption(item.id, option.id)
             val listItemOptions = optionOptions?.row
             val shapes =
                 listItemOptions?.shapes
@@ -2087,6 +2086,8 @@ private fun TextEditor(
  * - Call [SettingsEditSession.confirm] to run model validation and submit the draft. Read
  *   [SettingsEditSession.error] after a rejected confirmation.
  *
+ * The precise-entry field uses the colors configured by [LocalSettingsPresentation].
+ *
  * @param item the numeric setting to edit
  * @param state the session containing the numeric draft
  * @param labels localized field labels
@@ -2101,6 +2102,7 @@ public fun NumberEditor(
     modifier: Modifier = Modifier,
     onError: (SettingsPresentationError) -> Unit = {},
 ) {
+    val options = LocalSettingsPresentation.current.resolve(item) as? SettingsNumericOptions
     NumberEditor(
         item,
         state,
@@ -2108,7 +2110,7 @@ public fun NumberEditor(
         modifier,
         enabled = true,
         onError = onError,
-        textFieldColors = null,
+        textFieldColors = options?.input?.textFieldColors,
     )
 }
 
@@ -2177,6 +2179,8 @@ private fun NumberEditor(
  * - Call [SettingsEditSession.confirm] to validate the endpoints and their ordering and submit the
  *   pair. Read [SettingsEditSession.error] after a rejected confirmation.
  *
+ * Both precise-entry fields use the colors configured by [LocalSettingsPresentation].
+ *
  * @param item the range setting to edit
  * @param state the session containing the range draft
  * @param labels localized start, end, and value labels
@@ -2191,7 +2195,8 @@ public fun RangeEditor(
     modifier: Modifier = Modifier,
     onError: (SettingsPresentationError) -> Unit = {},
 ) {
-    RangeEditor(item, state, labels, modifier, enabled = true, onError = onError, options = null)
+    val options = LocalSettingsPresentation.current.resolve(item) as? SettingsNumberRangeOptions
+    RangeEditor(item, state, labels, modifier, enabled = true, onError = onError, options = options)
 }
 
 @Composable
@@ -2202,7 +2207,7 @@ private fun RangeEditor(
     modifier: Modifier = Modifier,
     enabled: Boolean,
     onError: (SettingsPresentationError) -> Unit = {},
-    options: SettingsNumberRangeOptions<*>?,
+    options: SettingsNumberRangeOptions?,
 ) {
     val pair = state.draft as Pair<*, *>
     val start = pair.first as Number
@@ -2262,7 +2267,7 @@ private fun RangeEditor(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f),
                     enabled = enabled,
-                    colors = options?.startTextFieldColors ?: OutlinedTextFieldDefaults.colors(),
+                    colors = options?.start?.textFieldColors ?: OutlinedTextFieldDefaults.colors(),
                 )
             }
             if (endFinite?.allowInput != false) {
@@ -2272,7 +2277,7 @@ private fun RangeEditor(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f),
                     enabled = enabled,
-                    colors = options?.endTextFieldColors ?: OutlinedTextFieldDefaults.colors(),
+                    colors = options?.end?.textFieldColors ?: OutlinedTextFieldDefaults.colors(),
                 )
             }
         }

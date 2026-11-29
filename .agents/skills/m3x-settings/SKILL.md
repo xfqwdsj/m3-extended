@@ -69,7 +69,7 @@ Requirements:
   a fresh no-argument model and therefore requires an accessible constructor with required defaults.
 - Pair `@CustomSettingsItem<T>(Key::class)` with `@SettingsItem`. Declare the key as an object extending
   `CustomSettingsKey<T>` with the property's value type, and register it in
-  `SettingsItemOptionsProvider.customItems` using `SettingsCustomOptionsRegistry`.
+  `SettingsPresentation` with `custom(key, SettingsCustomOptions(editor = ...))`.
 
 For handwritten trees, use the public `SettingsTree` and `SettingsItem` contracts. Use
 `CompositeSettingsTree` to combine generated and handwritten sources while retaining each source's
@@ -98,14 +98,28 @@ Do not wrap the page in a second `M3xMaterialTheme`, rerun KSP generation during
 recreate the describer on each recomposition. Settings editors use the enclosing shared transition
 state and item identities.
 
+## Customize settings presentation
+
+Pass `SettingsPresentation` as the `presentation` argument, or wrap the subtree in
+`ProvideSettingsPresentation`. Use `allRows` for shared row appearance, a type function such as
+`switch` for type defaults, and a stable item ID for a single setting. Each field uses the most
+specific rule, then the nearest scope. Within one scope and target, the last supplied value for
+a field wins.
+
+Use `numbers` for shared numeric row and input options, `sliders` for slider colors or timing, and
+`textFields` for built-in text-field colors. Use `choiceRows` for selector summaries. Configure
+the choices inside an editor with `allEditorOptions`, `radioOption`, or `checkboxOption`.
+Remember the configuration with its theme and state inputs as keys.
+
 ## Preserve edit transaction semantics
 
 Use the built-in commit path; do not assign model fields directly from UI.
 
 - Switches submit immediately.
-- Sliders submit on gesture completion by default. Set `sliderCommitMode` in
-  `SettingsSingleNumberOptions` or `SettingsNumberRangeOptions` to `SliderCommitMode.WhileDragging`
-  for live updates during dragging and keyboard adjustment.
+- Sliders submit on gesture completion by default. Use
+  `sliders(commitMode = SliderCommitMode.WhileDragging)` for live updates during dragging and
+  keyboard adjustment. Set `sliderCommitMode` in `SettingsNumericOptions` or
+  `SettingsNumberRangeOptions` to override that timing for a specific type or item.
 - Built-in modal editors keep a draft until Save.
 - Cancel, Back, and outside dismissal discard the draft and do not commit it.
 - `SettingsEditSession` exposes draft, validation, and reset behavior for custom renderers.

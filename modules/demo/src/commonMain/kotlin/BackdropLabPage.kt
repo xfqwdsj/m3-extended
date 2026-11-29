@@ -65,12 +65,9 @@ import top.ltfan.m3x.material.bundle.M3xMaterialTheme
 import top.ltfan.m3x.material.theme.M3xShapes
 import top.ltfan.m3x.material.theming.M3xBaseTheme
 import top.ltfan.m3x.material.theming.capsule.rememberCapsuleShapes
-import top.ltfan.m3x.settingspage.SettingsItem
 import top.ltfan.m3x.settingspage.SliderCommitMode
-import top.ltfan.m3x.settingspage.material.SettingsItemOptionsProvider
-import top.ltfan.m3x.settingspage.material.SettingsNumberRangeOptions
 import top.ltfan.m3x.settingspage.material.SettingsPage
-import top.ltfan.m3x.settingspage.material.SettingsSingleNumberOptions
+import top.ltfan.m3x.settingspage.material.SettingsPresentation
 
 internal fun LabParameters.material(hdrAvailable: Boolean = false): M3xBackdropMaterial =
     M3xBackdropMaterial(
@@ -178,23 +175,9 @@ internal fun BackdropLabPage(store: MutableStore<LabParameters>, hdrOutput: Bool
     var showScrollEdges by rememberSaveable { mutableStateOf(false) }
     val params = store.value
     val describer = remember(store) { store.settingsDescriber() }
-    val itemOptions = remember {
-        object : SettingsItemOptionsProvider {
-            @Composable
-            override fun <T : Number> singleNumber(
-                item: SettingsItem.Item.SingleNumber<T>,
-            ): SettingsSingleNumberOptions<T> =
-                SettingsSingleNumberOptions(
-                    sliderCommitMode = SliderCommitMode.WhileDragging,
-                )
-
-            @Composable
-            override fun <T : Number> numberRange(
-                item: SettingsItem.Item.NumberRange<T>,
-            ): SettingsNumberRangeOptions<T> =
-                SettingsNumberRangeOptions(
-                    sliderCommitMode = SliderCommitMode.WhileDragging,
-                )
+    val presentation = remember {
+        SettingsPresentation {
+            sliders(commitMode = SliderCommitMode.WhileDragging)
         }
     }
     val hdrAvailable =
@@ -264,7 +247,7 @@ internal fun BackdropLabPage(store: MutableStore<LabParameters>, hdrOutput: Bool
                     SettingsPage(
                         describer,
                         Modifier.weight(1f).fillMaxHeight(),
-                        itemOptions = itemOptions,
+                        presentation = presentation,
                         contentPadding = DemoContentPadding,
                     )
                 }
@@ -290,7 +273,7 @@ internal fun BackdropLabPage(store: MutableStore<LabParameters>, hdrOutput: Bool
                     SettingsPage(
                         describer,
                         Modifier.weight(1f),
-                        itemOptions = itemOptions,
+                        presentation = presentation,
                         contentPadding =
                             PaddingValues(
                                 top = 16.dp,

@@ -865,28 +865,26 @@ class SettingsPageTest {
                 override val items: List<SettingsItem> = listOf(item)
             }
         val measured = mutableListOf<Constraints>()
-        val itemOptions =
-            object : SettingsItemOptionsProvider {
-                override val customItems = SettingsCustomOptionsRegistry {
-                    register(key) {
-                        SettingsCustomOptions(
-                            editor = { _, _, _ ->
-                                Layout(content = {}) { _, constraints ->
-                                    if (!isLookingAhead) measured += constraints
-                                    layout(constraints.maxWidth, 64.dp.roundToPx()) {}
-                                }
-                            },
-                        )
-                    }
-                }
-            }
+        val presentation = SettingsPresentation {
+            custom(
+                key,
+                SettingsCustomOptions(
+                    editor = { _, _, _ ->
+                        Layout(content = {}) { _, constraints ->
+                            if (!isLookingAhead) measured += constraints
+                            layout(constraints.maxWidth, 64.dp.roundToPx()) {}
+                        }
+                    },
+                ),
+            )
+        }
         setContent {
             MaterialTheme {
                 Box(Modifier.size(520.dp, 720.dp)) {
                     OverlayHost(remember { OverlayHostState() }) {
                         SettingsPage(
                             tree,
-                            itemOptions = itemOptions,
+                            presentation = presentation,
                         )
                     }
                 }

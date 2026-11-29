@@ -1,10 +1,13 @@
 package top.ltfan.m3x.settingspage.material
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Button
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -13,6 +16,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -30,6 +34,8 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
@@ -556,24 +562,20 @@ class SettingsPageInteractionTest {
                     }
             }
         val session = SettingsEditSession().apply { open(item) }
-        val provider =
-            object : SettingsItemOptionsProvider {
-                override val customItems = SettingsCustomOptionsRegistry {
-                    register(key) {
-                        SettingsCustomOptions(
-                            editor = { _, draft, change ->
-                                Column {
-                                    Text(draft)
-                                    Button(onClick = { change("after") }) { Text("Change") }
-                                }
-                            },
-                        )
-                    }
-                    register(otherKey) {
-                        error("An item must resolve by key instance")
-                    }
-                }
-            }
+        val presentation = SettingsPresentation {
+            custom(
+                key,
+                SettingsCustomOptions(
+                    editor = { _, draft, change ->
+                        Column {
+                            Text(draft)
+                            Button(onClick = { change("after") }) { Text("Change") }
+                        }
+                    },
+                ),
+            )
+            custom(otherKey, SettingsCustomOptions(editor = { _, _, _ -> error("Wrong key") }))
+        }
         setContent {
             ProvideM3xMaterialRendering {
                 SettingsItemEditor(
@@ -581,7 +583,7 @@ class SettingsPageInteractionTest {
                     session,
                     SettingsPageLabels(),
                     {},
-                    itemOptions = provider,
+                    presentation = presentation,
                 )
             }
         }
@@ -612,64 +614,194 @@ class SettingsPageInteractionTest {
     }
 
     @Test
-    fun explicitOptionsProviderTakesPrecedenceOverTheCompositionLocal() = runComposeUiTest {
-        var localCalls = 0
-        var explicitCalls = 0
+    fun presentationResolvesEachPropertyBySpecificityThenScope() {
         val item = SwitchItem()
-        val localProvider =
-            object : SettingsItemOptionsProvider {
-                @Composable
-                override fun switch(item: SettingsItem.Item.Switch): SettingsSwitchOptions {
-                    localCalls++
-                    return SettingsSwitchOptions()
-                }
-            }
-        val explicitProvider =
-            object : SettingsItemOptionsProvider {
-                @Composable
-                override fun switch(item: SettingsItem.Item.Switch): SettingsSwitchOptions {
-                    explicitCalls++
-                    return SettingsSwitchOptions()
-                }
-            }
-        setContent {
-            ProvideM3xMaterialRendering {
-                CompositionLocalProvider(LocalSettingsItemOptionsProvider provides localProvider) {
-                    SettingsRow(
-                        item,
-                        SettingsPageLabels(),
-                        {},
-                        itemOptions = explicitProvider,
-                    )
-                }
-            }
+        val padding = PaddingValues(12.dp)
+        val exactPadding = PaddingValues(20.dp)
+        val app = SettingsPresentation {
+            allRows(SettingsListItemOptions(contentPadding = padding))
+            switch(
+                SettingsSwitchOptions(
+                    row =
+                        SettingsListItemOptions(
+                            verticalAlignment = Alignment.Bottom,
+                        ),
+                ),
+                itemId = item.id,
+            )
         }
-        waitForIdle()
-        assertEquals(0, localCalls)
-        assertTrue(explicitCalls > 0)
+        val section = SettingsPresentation {
+            switch(
+                SettingsSwitchOptions(
+                    row =
+                        SettingsListItemOptions(
+                            verticalAlignment = Alignment.Top,
+                        ),
+                ),
+            )
+        }
+        val page = SettingsPresentation {
+            switch(
+                SettingsSwitchOptions(row = SettingsListItemOptions(contentPadding = exactPadding)),
+                itemId = item.id,
+            )
+            switch(
+                SettingsSwitchOptions(
+                    row =
+                        SettingsListItemOptions(
+                            verticalAlignment = Alignment.CenterVertically,
+                        ),
+                ),
+            )
+        }
+
+        val effective = page.over(section.over(app))
+        val row = effective.resolve(item)?.row
+        assertEquals(Alignment.Bottom, row?.verticalAlignment)
+        assertSame(exactPadding, row?.contentPadding)
+        assertSame(padding, effective.resolve(TextItem())?.row?.contentPadding)
+        assertSame(row, effective.resolve(item)?.row)
     }
 
     @Test
-    fun compositionLocalOptionsAreUsedWhenTheParameterIsOmitted() = runComposeUiTest {
-        var calls = 0
-        val item = SwitchItem()
-        val provider =
-            object : SettingsItemOptionsProvider {
-                @Composable
-                override fun switch(item: SettingsItem.Item.Switch): SettingsSwitchOptions {
-                    calls++
-                    return SettingsSwitchOptions()
-                }
-            }
+    fun numericOptionsCombineByFieldAcrossFamiliesAndTargets() = runComposeUiTest {
+        val slider = SliderItem()
+        val range = RangeSliderItem()
+        val padding = PaddingValues(12.dp)
         setContent {
-            ProvideM3xMaterialRendering {
-                CompositionLocalProvider(LocalSettingsItemOptionsProvider provides provider) {
-                    SettingsRow(item, SettingsPageLabels(), {})
+            MaterialTheme {
+                val commonFields = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.Blue)
+                val numericFields = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.Green)
+                val sliderColors = SliderDefaults.colors(thumbColor = Color.Black)
+                val endColors = SliderDefaults.colors(thumbColor = Color.Red)
+                val sharedColors = SliderDefaults.colors(thumbColor = Color.Magenta)
+                val outer = SettingsPresentation {
+                    numbers(
+                        SettingsNumericOptions(
+                            row = SettingsListItemOptions(contentPadding = padding),
+                            input = SettingsNumberInputOptions(textFieldColors = numericFields),
+                        ),
+                    )
+                    numberRange(
+                        SettingsNumberRangeOptions(
+                            end = SettingsNumberInputOptions(sliderColors = endColors),
+                        ),
+                        itemId = range.id,
+                    )
                 }
+                val inner = SettingsPresentation {
+                    sliders(colors = sliderColors, commitMode = SliderCommitMode.OnRelease)
+                    numbers(
+                        SettingsNumericOptions(sliderCommitMode = SliderCommitMode.WhileDragging),
+                    )
+                    singleNumber(
+                        SettingsNumericOptions(sliderCommitMode = SliderCommitMode.OnRelease),
+                    )
+                    textFields(commonFields)
+                }
+                val presentation = inner.over(outer)
+                val singleOptions = assertIs<SettingsNumericOptions>(presentation.resolve(slider))
+                assertSame(padding, singleOptions.row?.contentPadding)
+                assertSame(sliderColors, singleOptions.input?.sliderColors)
+                assertSame(numericFields, singleOptions.input?.textFieldColors)
+                assertEquals(SliderCommitMode.OnRelease, singleOptions.sliderCommitMode)
+
+                val rangeOptions = assertIs<SettingsNumberRangeOptions>(presentation.resolve(range))
+                assertSame(sliderColors, rangeOptions.start?.sliderColors)
+                assertSame(endColors, rangeOptions.end?.sliderColors)
+                assertSame(endColors, rangeOptions.resolvedSharedSliderColors)
+                assertSame(numericFields, rangeOptions.start?.textFieldColors)
+                assertSame(numericFields, rangeOptions.end?.textFieldColors)
+                assertEquals(SliderCommitMode.WhileDragging, rangeOptions.sliderCommitMode)
+                assertSame(rangeOptions, presentation.resolve(range))
+
+                val overrideRange = SettingsPresentation {
+                    numberRange(
+                        SettingsNumberRangeOptions(sharedSliderColors = sharedColors),
+                        itemId = range.id,
+                    )
+                }
+                    .over(presentation)
+                val overridden = assertIs<SettingsNumberRangeOptions>(overrideRange.resolve(range))
+                assertSame(sharedColors, overridden.resolvedSharedSliderColors)
+                assertSame(endColors, overridden.end?.sliderColors)
+
+                val textOptions = assertIs<SettingsTextOptions>(presentation.resolve(TextItem()))
+                assertSame(commonFields, textOptions.textFieldColors)
             }
         }
         waitForIdle()
-        assertTrue(calls > 0)
+    }
+
+    @Test
+    fun choiceRowsStyleBothSummariesAndInheritOtherRowFields() {
+        val commonPadding = PaddingValues(12.dp)
+        val choicePadding = PaddingValues(16.dp)
+        val presentation = SettingsPresentation {
+            allRows(
+                SettingsListItemOptions(
+                    contentPadding = commonPadding,
+                    verticalAlignment = Alignment.Top,
+                ),
+            )
+            choiceRows(SettingsListItemOptions(contentPadding = choicePadding))
+            selector(SettingsListItemOptions(verticalAlignment = Alignment.Bottom))
+        }
+        val selector = SelectorItem()
+        assertSame(choicePadding, presentation.resolve(selector)?.row?.contentPadding)
+        assertSame(Alignment.Bottom, presentation.resolve(selector)?.row?.verticalAlignment)
+        assertSame(choicePadding, presentation.resolve(MultiSelectorItem())?.row?.contentPadding)
+        assertSame(Alignment.Top, presentation.resolve(MultiSelectorItem())?.row?.verticalAlignment)
+        assertSame(commonPadding, presentation.resolve(SwitchItem())?.row?.contentPadding)
+        assertEquals(null, presentation.radioOption(selector.id, "one"))
+    }
+
+    @Test
+    fun nestedPresentationUpdatesStandaloneRow() = runComposeUiTest {
+        val padding = mutableStateOf(10.dp)
+        val item = SwitchItem()
+        val inherited = SettingsPresentation {
+            switch(
+                SettingsSwitchOptions(
+                    row =
+                        SettingsListItemOptions(
+                            contentPadding = PaddingValues(start = 30.dp),
+                        ),
+                ),
+                itemId = item.id,
+            )
+        }
+        setContent {
+            ProvideM3xMaterialRendering {
+                ProvideSettingsPresentation(inherited) {
+                    val start = padding.value
+                    val nearer =
+                        remember(start) {
+                            SettingsPresentation {
+                                switch(
+                                    SettingsSwitchOptions(
+                                        row =
+                                            SettingsListItemOptions(
+                                                contentPadding = PaddingValues(start = start),
+                                            ),
+                                    ),
+                                    itemId = item.id,
+                                )
+                            }
+                        }
+                    ProvideSettingsPresentation(nearer) {
+                        SettingsRow(item, SettingsPageLabels(), {}, Modifier.testTag("styled-row"))
+                    }
+                }
+            }
+        }
+        fun paddingAtLabel() =
+            onNodeWithText("Switch", useUnmergedTree = true).getUnclippedBoundsInRoot().left -
+                onNodeWithTag("styled-row").getUnclippedBoundsInRoot().left
+
+        assertEquals(10f, paddingAtLabel().value, 0.75f)
+        runOnIdle { padding.value = 36.dp }
+        assertEquals(36f, paddingAtLabel().value, 0.75f)
     }
 
     @Test
@@ -693,24 +825,20 @@ class SettingsPageInteractionTest {
     }
 
     @Test
-    fun selectorOptionOptionsReceiveTheirTypedValues() = runComposeUiTest {
+    fun selectorOptionUsesItsIdAndKeepsSelectionSemantics() = runComposeUiTest {
         val item = SelectorItem()
         val session = SettingsEditSession().apply { open(item) }
-        val seen = mutableListOf<Int>()
-        val provider =
-            object : SettingsItemOptionsProvider {
-                @Composable
-                override fun <T> selector(
-                    item: SettingsItem.Item.Selector<T>,
-                ): SettingsSelectorOptions<T> =
-                    SettingsSelectorOptions(
-                        option = { value ->
-                            @Suppress("UNCHECKED_CAST") val number = value.value as Int
-                            seen += number
-                            if (value.id == "two") SettingsSelectorOptionOptions() else null
-                        },
-                    )
-            }
+        val presentation = SettingsPresentation {
+            allRows(SettingsListItemOptions(contentPadding = PaddingValues(start = 56.dp)))
+            allEditorOptions(SettingsListItemOptions(contentPadding = PaddingValues(start = 8.dp)))
+            radioOption(
+                SettingsSelectorOptionOptions(
+                    row = SettingsListItemOptions(contentPadding = PaddingValues(start = 24.dp)),
+                ),
+                itemId = item.id,
+                optionId = "two",
+            )
+        }
         setContent {
             ProvideM3xMaterialRendering {
                 SettingsItemEditor(
@@ -718,14 +846,73 @@ class SettingsPageInteractionTest {
                     session,
                     SettingsPageLabels(),
                     {},
-                    itemOptions = provider,
+                    modifier = Modifier.testTag("editor"),
+                    presentation = presentation,
                 )
             }
         }
-        waitForIdle()
-        assertEquals(listOf(1, 2), seen)
+        val left = onNodeWithTag("editor").getUnclippedBoundsInRoot().left
+        val first = onNodeWithText("One", useUnmergedTree = true)
+        val second = onNodeWithText("Two", useUnmergedTree = true)
+        assertEquals(8f, (first.getUnclippedBoundsInRoot().left - left).value, 0.75f)
+        assertEquals(24f, (second.getUnclippedBoundsInRoot().left - left).value, 0.75f)
         onNodeWithText("One").assertIsSelected()
         onNodeWithText("Two").assertIsNotSelected()
+    }
+
+    @Test
+    fun openPageEditorUpdatesWhenPresentationChanges() = runComposeUiTest {
+        val item = SelectorItem()
+        val tree =
+            object : SettingsTree {
+                override val items = listOf(item)
+            }
+        val padding = mutableStateOf(24.dp)
+        setContent {
+            ProvideM3xMaterialRendering {
+                OverlayHost(remember { OverlayHostState() }) {
+                    val start = padding.value
+                    val presentation =
+                        remember(start) {
+                            SettingsPresentation {
+                                allEditorOptions(
+                                    SettingsListItemOptions(
+                                        contentPadding = PaddingValues(start = 8.dp),
+                                    ),
+                                )
+                                radioOption(
+                                    SettingsSelectorOptionOptions(
+                                        row =
+                                            SettingsListItemOptions(
+                                                contentPadding = PaddingValues(start = start),
+                                            ),
+                                    ),
+                                    itemId = item.id,
+                                    optionId = "two",
+                                )
+                            }
+                        }
+                    SettingsPage(tree, presentation = presentation)
+                }
+            }
+        }
+        onNodeWithText("Choice").performClick()
+        fun optionOffset(): Float {
+            val inChoiceGroup =
+                hasAnyAncestor(
+                    SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup),
+                )
+            val first =
+                onNode(hasText("One") and inChoiceGroup, useUnmergedTree = true)
+                    .getUnclippedBoundsInRoot()
+            val second =
+                onNode(hasText("Two") and inChoiceGroup, useUnmergedTree = true)
+                    .getUnclippedBoundsInRoot()
+            return (second.left - first.left).value
+        }
+        assertEquals(16f, optionOffset(), 0.75f)
+        runOnIdle { padding.value = 40.dp }
+        assertEquals(32f, optionOffset(), 0.75f)
     }
 
     @Test
@@ -1045,15 +1232,9 @@ class SettingsPageInteractionTest {
                 OverlayHost(remember { OverlayHostState() }) {
                     SettingsPage(
                         tree,
-                        itemOptions =
-                            object : SettingsItemOptionsProvider {
-                                @Composable
-                                override fun <T : Number> singleNumber(
-                                    item: SettingsItem.Item.SingleNumber<T>,
-                                ) =
-                                    SettingsSingleNumberOptions<T>(
-                                        sliderCommitMode = SliderCommitMode.WhileDragging,
-                                    )
+                        presentation =
+                            SettingsPresentation {
+                                sliders(commitMode = SliderCommitMode.WhileDragging)
                             },
                     )
                 }
@@ -1085,15 +1266,9 @@ class SettingsPageInteractionTest {
                 OverlayHost(remember { OverlayHostState() }) {
                     SettingsPage(
                         tree,
-                        itemOptions =
-                            object : SettingsItemOptionsProvider {
-                                @Composable
-                                override fun <T : Number> numberRange(
-                                    item: SettingsItem.Item.NumberRange<T>,
-                                ) =
-                                    SettingsNumberRangeOptions<T>(
-                                        sliderCommitMode = SliderCommitMode.WhileDragging,
-                                    )
+                        presentation =
+                            SettingsPresentation {
+                                sliders(commitMode = SliderCommitMode.WhileDragging)
                             },
                     )
                 }
