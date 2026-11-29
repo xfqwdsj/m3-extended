@@ -17,6 +17,9 @@ class SettingsValidationTest {
             )
         assertNull(SettingsValidation.number(Long.MIN_VALUE, bounds))
         assertNull(SettingsValidation.number(Long.MAX_VALUE - 1L, bounds))
-        assertEquals("Use increments of 2", SettingsValidation.number(Long.MAX_VALUE, bounds))
+        assertEquals(
+            "Use increments of 2",
+            SettingsValidation.number(Long.MAX_VALUE, bounds)?.value,
+        )
     }
 }

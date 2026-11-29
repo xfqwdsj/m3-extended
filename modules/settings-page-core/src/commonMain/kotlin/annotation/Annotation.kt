@@ -1,6 +1,7 @@
 package top.ltfan.m3x.settingspage.annotation
 
 import kotlin.reflect.KClass
+import top.ltfan.m3x.settingspage.CustomSettingsKey
 import top.ltfan.m3x.settingspage.RangeBasedNumberInfo
 import top.ltfan.m3x.settingspage.SettingsItem
 import top.ltfan.m3x.settingspage.SettingsItem.Item.MultiSelector
@@ -26,7 +27,7 @@ import top.ltfan.m3x.settingspage.SliderMode
  * requires constructor arguments or should not expose reset values.
  */
 @Target(CLASS)
-@Retention(SOURCE)
+@Retention(AnnotationRetention.SOURCE)
 public annotation class SettingsStore(
     val resetMode: SettingsResetMode = SettingsResetMode.None,
     /**
@@ -55,7 +56,7 @@ public annotation class SettingsStore(
  * @param dependencyType how the item reacts when [dependsOn] is not satisfied.
  */
 @Target(PROPERTY, FIELD)
-@Retention(SOURCE)
+@Retention(AnnotationRetention.SOURCE)
 public annotation class SettingsItem(
     val resourceObject: KClass<*> = Unit::class,
     val type: SettingsItemType = Auto,
@@ -75,16 +76,18 @@ public enum class SettingsDependencyType {
 /**
  * Marks a field as a custom settings item.
  *
- * The field must also be annotated with [SettingsItem]. The Material page passes this identifier to
- * the caller's custom editor, which edits a draft.
+ * Pair this annotation with [SettingsItem]. Generated descriptors expose the key object directly.
+ * Its type parameter must match the annotated property's type.
+ *
+ * @param key a Kotlin object or companion object extending [CustomSettingsKey]
  */
 @Target(PROPERTY, FIELD)
-@Retention(SOURCE)
-public annotation class CustomSettingsItem(val rendererId: String)
+@Retention(AnnotationRetention.SOURCE)
+public annotation class CustomSettingsItem<T>(val key: KClass<out CustomSettingsKey<T>>)
 
 /** Constraints and layout for a text setting. */
 @Target(PROPERTY, FIELD)
-@Retention(SOURCE)
+@Retention(AnnotationRetention.SOURCE)
 public annotation class TextInput(
     val minLength: Int = 0,
     val maxLength: Int = Int.MAX_VALUE,
@@ -126,7 +129,7 @@ public enum class SettingsItemType {
  */
 @Repeatable
 @Target(PROPERTY, FIELD)
-@Retention(SOURCE)
+@Retention(AnnotationRetention.SOURCE)
 public annotation class FiniteNumber<T : Number>(val describer: KClass<out RangeBasedNumberInfo<T>>)
 
 /**
@@ -145,7 +148,7 @@ public annotation class FiniteNumber<T : Number>(val describer: KClass<out Range
  */
 @Repeatable
 @Target(PROPERTY, FIELD)
-@Retention(SOURCE)
+@Retention(AnnotationRetention.SOURCE)
 public annotation class FiniteInt(
     val type: RangeBasedNumberInfo.Type,
     val min: Int,
@@ -171,7 +174,7 @@ public annotation class FiniteInt(
  */
 @Repeatable
 @Target(PROPERTY, FIELD)
-@Retention(SOURCE)
+@Retention(AnnotationRetention.SOURCE)
 public annotation class FiniteFloat(
     val type: RangeBasedNumberInfo.Type,
     val min: Float,
@@ -197,7 +200,7 @@ public annotation class FiniteFloat(
  */
 @Repeatable
 @Target(PROPERTY, FIELD)
-@Retention(SOURCE)
+@Retention(AnnotationRetention.SOURCE)
 public annotation class FiniteLong(
     val type: RangeBasedNumberInfo.Type,
     val min: Long,
@@ -223,7 +226,7 @@ public annotation class FiniteLong(
  */
 @Repeatable
 @Target(PROPERTY, FIELD)
-@Retention(SOURCE)
+@Retention(AnnotationRetention.SOURCE)
 public annotation class FiniteDouble(
     val type: RangeBasedNumberInfo.Type,
     val min: Double,
@@ -247,5 +250,5 @@ public annotation class FiniteDouble(
  *   resources.
  */
 @Target(CLASS, PROPERTY, FIELD)
-@Retention(SOURCE)
+@Retention(AnnotationRetention.SOURCE)
 public annotation class SettingsValue(val resourceClass: KClass<*> = Unit::class)

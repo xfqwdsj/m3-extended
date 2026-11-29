@@ -1,5 +1,7 @@
 package top.ltfan.m3x.settingspage
 
+import top.ltfan.m3x.resource.Resource
+
 /** Result of accepting a setting into its local store; persistence is asynchronous. */
 public sealed interface SettingsCommitResult {
     public data object AcceptedLocally : SettingsCommitResult
@@ -10,7 +12,12 @@ public sealed interface SettingsCommitResult {
 
     public data class BuiltInIssue(val issue: SettingsValidation.Issue) : SettingsCommitResult
 
-    public data class CustomIssue(val message: String) : SettingsCommitResult
+    /**
+     * A caller-defined validation rejection.
+     *
+     * @property message localizable reason preserved for the presentation layer
+     */
+    public data class CustomIssue(val message: Resource<String>) : SettingsCommitResult
 }
 
 /** One validation and commit path for generated and handwritten settings. */
@@ -20,9 +27,9 @@ public object SettingsCommit {
 
     /** Restores an item's declared default value through the normal validation and commit path. */
     public fun tryRestoreDefault(item: SettingsItem.Item<*>): SettingsCommitResult {
-        if (!item.shouldShow || !item.enabled) return SettingsCommitResult.Unavailable
-        if (item.resetMode != SettingsResetMode.Menu) return SettingsCommitResult.Unavailable
-        val default = item.defaultValue ?: return SettingsCommitResult.Unavailable
+        if (!item.shouldShow || !item.enabled) return Unavailable
+        if (item.resetMode != Menu) return Unavailable
+        val default = item.defaultValue ?: return Unavailable
         return tryCommitDraft(item, default, preserveSelectionValues = false)
     }
 
@@ -49,37 +56,30 @@ public object SettingsCommit {
     ): SettingsCommitResult {
         val canonical =
             when (item) {
-                is SettingsItem.Item.Selector<*> -> {
-                    val id =
-                        (candidate as? SettingsValue<*>)?.id
-                            ?: return SettingsCommitResult.InvalidCandidateType
+                is Selector<*> -> {
+                    val id = (candidate as? SettingsValue<*>)?.id ?: return InvalidCandidateType
                     val option =
-                        item.options.singleOrNull { it.id == id }
-                            ?: return SettingsCommitResult.InvalidCandidateType
-                    if (!compatible(option.value, candidate.value))
-                        return SettingsCommitResult.InvalidCandidateType
+                        item.options.singleOrNull { it.id == id } ?: return InvalidCandidateType
+                    if (!compatible(option.value, candidate.value)) return InvalidCandidateType
                     if (preserveSelectionValues) item.value.takeIf { it.id == id } ?: option
                     else candidate
                 }
 
-                is SettingsItem.Item.MultiSelector<*> -> {
-                    val selected =
-                        candidate as? Set<*> ?: return SettingsCommitResult.InvalidCandidateType
-                    if (selected.any { it !is SettingsValue<*> })
-                        return SettingsCommitResult.InvalidCandidateType
+                is MultiSelector<*> -> {
+                    val selected = candidate as? Set<*> ?: return InvalidCandidateType
+                    if (selected.any { it !is SettingsValue<*> }) return InvalidCandidateType
                     val ids = selected.map { (it as SettingsValue<*>).id }
-                    if (ids.distinct().size != ids.size)
-                        return SettingsCommitResult.InvalidCandidateType
+                    if (ids.distinct().size != ids.size) return InvalidCandidateType
                     val current = item.value.associateBy { it.id }
                     ids.map { id ->
                             val option =
                                 item.options.singleOrNull { it.id == id }
-                                    ?: return SettingsCommitResult.InvalidCandidateType
+                                    ?: return InvalidCandidateType
                             val incoming =
                                 selected.single { (it as SettingsValue<*>).id == id }
                                     as SettingsValue<*>
                             if (!compatible(option.value, incoming.value))
-                                return SettingsCommitResult.InvalidCandidateType
+                                return InvalidCandidateType
                             if (preserveSelectionValues) current[id] ?: option else incoming
                         }
                         .toSet()
@@ -89,8 +89,8 @@ public object SettingsCommit {
             }
         val typeMatches =
             when (item) {
-                is SettingsItem.Item.SingleNumber<*> -> numericCandidate(canonical, item.type.kind)
-                is SettingsItem.Item.NumberRange<*> -> {
+                is SingleNumber<*> -> numericCandidate(canonical, item.type.kind)
+                is NumberRange<*> -> {
                     val pair = canonical as? Pair<*, *>
                     pair != null &&
                         numericCandidate(pair.first, item.startType.kind) &&
@@ -99,12 +99,11 @@ public object SettingsCommit {
 
                 else -> compatible(item.value, canonical)
             }
-        if (!typeMatches) return SettingsCommitResult.InvalidCandidateType
+        if (!typeMatches) return InvalidCandidateType
         val normalized =
             when (item) {
-                is SettingsItem.Item.SingleNumber<*> ->
-                    normalizeNumber(canonical as Number, item.type.kind)
-                is SettingsItem.Item.NumberRange<*> -> {
+                is SingleNumber<*> -> normalizeNumber(canonical as Number, item.type.kind)
+                is NumberRange<*> -> {
                     val pair = canonical as Pair<*, *>
                     normalizeNumber(pair.first as Number, item.startType.kind) to
                         normalizeNumber(pair.second as Number, item.endType.kind)

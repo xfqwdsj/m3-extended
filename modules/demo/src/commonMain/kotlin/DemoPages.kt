@@ -82,7 +82,6 @@ import top.ltfan.m3x.demo.generated.resources.demo_dismiss
 import top.ltfan.m3x.demo.generated.resources.demo_display_corners
 import top.ltfan.m3x.demo.generated.resources.demo_done
 import top.ltfan.m3x.demo.generated.resources.demo_draggable_glass_sheet
-import top.ltfan.m3x.demo.generated.resources.demo_editor_missing
 import top.ltfan.m3x.demo.generated.resources.demo_first_action
 import top.ltfan.m3x.demo.generated.resources.demo_floating_layers
 import top.ltfan.m3x.demo.generated.resources.demo_glass_snackbar_message
@@ -136,9 +135,15 @@ import top.ltfan.m3x.material.overlay.rememberOverlayTooltipState
 import top.ltfan.m3x.material.segmentedListGroup
 import top.ltfan.m3x.material.theme.extended
 import top.ltfan.m3x.settingspage.CompositeSettingsTree
+import top.ltfan.m3x.settingspage.SettingsItem
 import top.ltfan.m3x.settingspage.SettingsSource
 import top.ltfan.m3x.settingspage.SliderCommitMode
+import top.ltfan.m3x.settingspage.material.SettingsCustomOptions
+import top.ltfan.m3x.settingspage.material.SettingsCustomOptionsRegistry
+import top.ltfan.m3x.settingspage.material.SettingsItemOptionsProvider
+import top.ltfan.m3x.settingspage.material.SettingsNumberRangeOptions
 import top.ltfan.m3x.settingspage.material.SettingsPage
+import top.ltfan.m3x.settingspage.material.SettingsSingleNumberOptions
 
 @Composable
 private fun DemoPageIntro(title: String, description: String) {
@@ -707,12 +712,33 @@ internal fun OverlaysPage() {
 @Composable
 internal fun DemoSettingsPage(store: MutableStore<DemoPreferences>) {
     val describer = remember(store) { store.settingsDescriber() }
+    val commitMode =
+        if (store.value.appearance.liveSliders) SliderCommitMode.WhileDragging
+        else SliderCommitMode.OnRelease
+    val itemOptions =
+        remember(commitMode) {
+            object : SettingsItemOptionsProvider {
+                @Composable
+                override fun <T : Number> singleNumber(
+                    item: SettingsItem.Item.SingleNumber<T>,
+                ): SettingsSingleNumberOptions<T> =
+                    SettingsSingleNumberOptions(
+                        sliderCommitMode = commitMode,
+                    )
+
+                @Composable
+                override fun <T : Number> numberRange(
+                    item: SettingsItem.Item.NumberRange<T>,
+                ): SettingsNumberRangeOptions<T> =
+                    SettingsNumberRangeOptions(
+                        sliderCommitMode = commitMode,
+                    )
+            }
+        }
     SettingsPage(
         describer,
         modifier = Modifier.fillMaxSize(),
-        sliderCommitMode =
-            if (store.value.appearance.liveSliders) SliderCommitMode.WhileDragging
-            else SliderCommitMode.OnRelease,
+        itemOptions = itemOptions,
         contentPadding = DemoContentPadding,
     )
 }
@@ -729,22 +755,31 @@ internal fun SettingsCatalogPage(store: MutableStore<FeatureSettings>, manual: M
                 ),
             )
         }
+    val itemOptions = remember {
+        object : SettingsItemOptionsProvider {
+            override val customItems = SettingsCustomOptionsRegistry {
+                register(AccentRendererKey) {
+                    SettingsCustomOptions(
+                        editor = { _, draft, change ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Accent.entries.forEach { accent ->
+                                    FilterChip(
+                                        draft == accent,
+                                        { change(accent) },
+                                        label = { Text(accentLabel(accent)) },
+                                    )
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
     SettingsPage(
         composite,
         modifier = Modifier.fillMaxSize().testTag("settings-catalog"),
         contentPadding = DemoContentPadding,
-        customEditor = { item, draft, change ->
-            if (item.rendererId == "accent")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Accent.entries.forEach { accent ->
-                        FilterChip(
-                            draft == accent,
-                            { change(accent) },
-                            label = { Text(accentLabel(accent)) },
-                        )
-                    }
-                }
-            else Text(demoText(MR.strings.demo_editor_missing, item.rendererId))
-        },
+        itemOptions = itemOptions,
     )
 }

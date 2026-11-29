@@ -3,7 +3,10 @@ package top.ltfan.m3x.settingspage.material
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemShapes
+import androidx.compose.material3.SliderColors
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,7 +42,10 @@ internal fun SliderSettingsRow(
     onError: (SettingsPresentationError) -> Unit,
     commitMode: SliderCommitMode,
     sharedText: SettingsSharedText?,
-    shapes: ListItemShapes?,
+    shapes: ListItemShapes,
+    colors: ListItemColors,
+    listItemOptions: SettingsListItemOptions?,
+    sliderColors: SliderColors?,
 ) {
     val mapping = remember(finite) { finite.sliderMappingOrNull() }
     val currentOnError by rememberUpdatedState(onError)
@@ -70,6 +76,8 @@ internal fun SliderSettingsRow(
     SliderListItem(
         onClick = { if (finite.allowInput) onOpen() },
         shapes = shapes,
+        colors = colors,
+        listItemOptions = listItemOptions,
         modifier = modifier,
         enabled = enabled,
         leadingContent =
@@ -112,6 +120,7 @@ internal fun SliderSettingsRow(
                             }
                         },
                         enabled = enabled && !mapping.isFixed,
+                        colors = sliderColors ?: SliderDefaults.colors(),
                         modifier =
                             Modifier.fillMaxWidth().semantics {
                                 stateDescription = preview.toString()

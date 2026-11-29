@@ -3,8 +3,7 @@ package top.ltfan.m3x.settingspage.material
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import top.ltfan.m3x.resource.compose.resolve
-import top.ltfan.m3x.settingspage.SettingsCommitResult
-import top.ltfan.m3x.settingspage.compose.SettingsEditError
+import top.ltfan.m3x.settingspage.SettingsIssueResource
 import top.ltfan.m3x.settingspage.compose.SettingsPresentationError
 
 /**
@@ -17,21 +16,24 @@ public fun SettingsPresentationError.localizedMessage(
     labels: SettingsPageLabels = remember { SettingsPageLabels() },
 ): String =
     when (this) {
-        is SettingsPresentationError.ReadFailed -> labels.readFailed.resolve()
-        is SettingsPresentationError.WriteFailed -> labels.writeFailed.resolve()
-        is SettingsPresentationError.InvalidConfiguration -> issue.localizedMessage()
-        is SettingsPresentationError.MissingCustomEditor ->
-            labels.customEditorMissing(item.rendererId).resolve()
-        is SettingsPresentationError.EditFailed ->
+        is ReadFailed -> labels.readFailed.resolve()
+        is WriteFailed -> labels.writeFailed.resolve()
+        is InvalidConfiguration -> issue.localizedMessage()
+        is MissingCustomEditor -> labels.customEditorMissing(item.rendererKey.id).resolve()
+        is EditFailed ->
             when (val error = reason) {
-                SettingsEditError.InvalidInput -> labels.invalidNumber.resolve()
-                is SettingsEditError.Commit ->
+                InvalidInput -> labels.invalidNumber.resolve()
+                is Commit ->
                     when (val result = error.result) {
-                        SettingsCommitResult.AcceptedLocally -> ""
-                        SettingsCommitResult.Unavailable -> labels.unavailable.resolve()
-                        SettingsCommitResult.InvalidCandidateType -> labels.invalidNumber.resolve()
-                        is SettingsCommitResult.BuiltInIssue -> result.issue.localizedMessage()
-                        is SettingsCommitResult.CustomIssue -> result.message
+                        AcceptedLocally -> ""
+                        Unavailable -> labels.unavailable.resolve()
+                        InvalidCandidateType -> labels.invalidNumber.resolve()
+                        is BuiltInIssue -> result.issue.localizedMessage()
+                        is CustomIssue ->
+                            when (val message = result.message) {
+                                is SettingsIssueResource -> message.issue.localizedMessage()
+                                else -> message.resolve()
+                            }
                     }
             }
     }

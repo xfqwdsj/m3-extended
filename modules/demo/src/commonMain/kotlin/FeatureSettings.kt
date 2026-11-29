@@ -24,6 +24,7 @@ import top.ltfan.m3x.demo.generated.resources.demo_settings_editor_scope_descrip
 import top.ltfan.m3x.demo.generated.resources.demo_sync
 import top.ltfan.m3x.demo.generated.resources.demo_visible_rows
 import top.ltfan.m3x.resource.Resource
+import top.ltfan.m3x.settingspage.CustomSettingsKey
 import top.ltfan.m3x.settingspage.RangeBasedNumberInfo
 import top.ltfan.m3x.settingspage.RangeBasedNumberInfo.Type.Slider
 import top.ltfan.m3x.settingspage.SettingsResetMode
@@ -75,7 +76,7 @@ data class FeatureSettings(
         @FiniteFloat(Slider, 0f, 1f, 0.05f)
         val range: Pair<Float, Float> = 0.25f to 0.75f,
         @SettingsItem(AccentResources::class)
-        @CustomSettingsItem(rendererId = "accent")
+        @CustomSettingsItem<Accent>(AccentRendererKey::class)
         val accent: Accent = Accent.Blue,
     )
 }
@@ -114,6 +115,8 @@ enum class Accent {
     Mint,
     Amber,
 }
+
+internal object AccentRendererKey : CustomSettingsKey<Accent>("accent")
 
 object RowsBounds : RangeBasedNumberInfo<Int> {
     override val type: RangeBasedNumberInfo.Type = RangeBasedNumberInfo.Type.Wheel

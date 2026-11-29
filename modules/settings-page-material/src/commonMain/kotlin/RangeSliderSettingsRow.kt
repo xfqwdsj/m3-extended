@@ -2,8 +2,11 @@ package top.ltfan.m3x.settingspage.material
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.RangeSliderState
+import androidx.compose.material3.SliderColors
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,7 +48,11 @@ internal fun RangeSliderSettingsRow(
     onError: (SettingsPresentationError) -> Unit,
     commitMode: SliderCommitMode,
     sharedText: SettingsSharedText?,
-    shapes: ListItemShapes?,
+    shapes: ListItemShapes,
+    colors: ListItemColors,
+    listItemOptions: SettingsListItemOptions?,
+    startSliderColors: SliderColors?,
+    endSliderColors: SliderColors?,
 ) {
     val startType = item.startType as? NumberType.Finite<*>
     val endType = item.endType as? NumberType.Finite<*>
@@ -121,6 +128,8 @@ internal fun RangeSliderSettingsRow(
     SliderListItem(
         onClick = { if (canOpen) onOpen() },
         shapes = shapes,
+        colors = colors,
+        listItemOptions = listItemOptions,
         modifier = modifier,
         enabled = enabled,
         leadingContent = null,
@@ -169,6 +178,7 @@ internal fun RangeSliderSettingsRow(
                             }
                         },
                         enabled = enabled && !startMapping.isFixed,
+                        colors = startSliderColors ?: endSliderColors ?: SliderDefaults.colors(),
                         modifier =
                             Modifier.fillMaxWidth().semantics {
                                 stateDescription = preview
@@ -199,6 +209,7 @@ internal fun RangeSliderSettingsRow(
                                 }
                             },
                             enabled = enabled && !startMapping.isFixed,
+                            colors = startSliderColors ?: SliderDefaults.colors(),
                             modifier =
                                 Modifier.fillMaxWidth().semantics {
                                     stateDescription = previewStart.toString()
@@ -229,6 +240,7 @@ internal fun RangeSliderSettingsRow(
                                 }
                             },
                             enabled = enabled && !endMapping.isFixed,
+                            colors = endSliderColors ?: SliderDefaults.colors(),
                             modifier =
                                 Modifier.fillMaxWidth().semantics {
                                     stateDescription = previewEnd.toString()

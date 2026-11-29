@@ -229,7 +229,6 @@
     <string name="demo_link_composer_description">使用实验性的链式槽表。更改将在重启应用后生效。</string>
 
     <!-- Settings editor showcase -->
-    <string name="demo_editor_missing">未注册编辑器：%1$s</string>
     <string name="demo_balanced">均衡</string>
     <string name="demo_focused">专注</string>
     <string name="demo_quiet">安静</string>

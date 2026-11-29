@@ -85,6 +85,7 @@ import top.ltfan.m3x.material.theming.capsule.capsuleShapes
 import top.ltfan.m3x.overlay.OverlayHost
 import top.ltfan.m3x.overlay.OverlayHostState
 import top.ltfan.m3x.resource.Resource
+import top.ltfan.m3x.settingspage.CustomSettingsKey
 import top.ltfan.m3x.settingspage.SettingsItem
 import top.ltfan.m3x.settingspage.SettingsResetMode
 import top.ltfan.m3x.settingspage.SettingsResources
@@ -845,9 +846,10 @@ class SettingsPageTest {
 
     @Test
     fun editorContentKeepsItsLookaheadConstraintsWhileThePanelMoves() = runComposeUiTest {
+        val key = CustomSettingsKey<String>("measure-editor")
         val item =
             object : SettingsItem.Item.Custom<String> {
-                override val rendererId = "measure-editor"
+                override val rendererKey = key
                 override val id = "name"
                 override var value = "before"
                 override val children: List<SettingsItem>? = null
@@ -863,18 +865,28 @@ class SettingsPageTest {
                 override val items: List<SettingsItem> = listOf(item)
             }
         val measured = mutableListOf<Constraints>()
+        val itemOptions =
+            object : SettingsItemOptionsProvider {
+                override val customItems = SettingsCustomOptionsRegistry {
+                    register(key) {
+                        SettingsCustomOptions(
+                            editor = { _, _, _ ->
+                                Layout(content = {}) { _, constraints ->
+                                    if (!isLookingAhead) measured += constraints
+                                    layout(constraints.maxWidth, 64.dp.roundToPx()) {}
+                                }
+                            },
+                        )
+                    }
+                }
+            }
         setContent {
             MaterialTheme {
                 Box(Modifier.size(520.dp, 720.dp)) {
                     OverlayHost(remember { OverlayHostState() }) {
                         SettingsPage(
                             tree,
-                            customEditor = { _, _, _ ->
-                                Layout(content = {}) { _, constraints ->
-                                    if (!isLookingAhead) measured += constraints
-                                    layout(constraints.maxWidth, 64.dp.roundToPx()) {}
-                                }
-                            },
+                            itemOptions = itemOptions,
                         )
                     }
                 }

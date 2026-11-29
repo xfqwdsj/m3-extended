@@ -7,7 +7,7 @@ public class SettingsSource(
     public val persistence: SettingsPersistence? = null,
 )
 
-/** Combines generated and handwritten trees while preserving each source. */
+/** Combines generated and handwritten trees and validates item and option IDs across sources. */
 public class CompositeSettingsTree(public val sources: List<SettingsSource>) : SettingsTree {
     init {
         require(sources.map { it.id }.distinct().size == sources.size) {
@@ -25,18 +25,28 @@ public class CompositeSettingsTree(public val sources: List<SettingsSource>) : S
 
 /** Tree traversal shared by renderers. */
 public object SettingsItems {
-    /** Checks item and option IDs, including dynamically supplied options. */
+    /**
+     * Requires unique item and option IDs across all roots.
+     *
+     * Hidden items and dynamically supplied options share the same ID space as visible items.
+     */
     public fun requireUniqueIds(roots: List<SettingsItem>) {
-        val items = roots.flatMap(::all)
-        val ids = items.flatMap { item ->
-            when (item) {
-                is SettingsItem.Item.Selector<*> -> listOf(item.id) + item.options.map { it.id }
-                is SettingsItem.Item.MultiSelector<*> ->
-                    listOf(item.id) + item.options.map { it.id }
-                else -> listOf(item.id)
+        val ids = HashSet<String>()
+        for (root in roots) root.checkUniqueIds(ids)
+    }
+
+    private fun SettingsItem.checkUniqueIds(ids: MutableSet<String>) {
+        require(ids.add(id)) { "Duplicate settings item or option ID" }
+        val options =
+            when (this) {
+                is SettingsItem.Item.Selector<*> -> options
+                is SettingsItem.Item.MultiSelector<*> -> options
+                else -> emptyList()
             }
+        for (option in options) {
+            require(ids.add(option.id)) { "Duplicate settings item or option ID" }
         }
-        require(ids.distinct().size == ids.size) { "Duplicate settings item or option ID" }
+        for (child in children.orEmpty()) child.checkUniqueIds(ids)
     }
 
     public fun all(item: SettingsItem): List<SettingsItem> =
@@ -44,14 +54,14 @@ public object SettingsItems {
 
     public fun visibleGroups(item: SettingsItem): List<SettingsItem> {
         if (!item.shouldShow) return emptyList()
-        return if (item is SettingsItem.Category)
+        return if (item is Category)
             listOf(item) +
                 item.children.filterIsInstance<SettingsItem.Category>().flatMap(::visibleGroups)
         else listOf(item)
     }
 
     public fun visibleEntries(item: SettingsItem): List<SettingsItem.Item<*>> {
-        if (!item.shouldShow || item !is SettingsItem.Item<*>) return emptyList()
+        if (!item.shouldShow || item !is Item<*>) return emptyList()
         return listOf(item) + item.children.orEmpty().flatMap(::visibleEntries)
     }
 }

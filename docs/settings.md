@@ -54,21 +54,110 @@ fun ProfileSettingsPage(store: MutableStore<ExampleSettingsStore>) {
 }
 ```
 
-Use `customEditor` for an item declared with `@CustomSettingsItem(rendererId = …)`. The editor
-receives the draft and an update callback. The demo's settings catalog shows an accent editor.
+For a generated custom item, define a key object such as
+`object AccentRendererKey : CustomSettingsKey<Accent>("accent")` and annotate the property with
+`@CustomSettingsItem<Accent>(AccentRendererKey::class)` alongside `@SettingsItem`. A handwritten
+custom item exposes the same key as its `rendererKey`. Register the key once in the provider's
+`customItems` and pass the provider to the page. The registration callback can vary options by
+item, and the editor receives the typed draft.
+
+```kotlin
+val itemOptions = remember {
+    object : SettingsItemOptionsProvider {
+        override val customItems = SettingsCustomOptionsRegistry {
+            register(AccentRendererKey) {
+                SettingsCustomOptions(
+                    editor = { _, draft, change -> AccentPicker(draft, onChange = change) },
+                )
+            }
+        }
+    }
+}
+
+SettingsPage(describer, itemOptions = itemOptions)
+```
+
+The key instance determines which registration applies. Its ID is used in missing-editor
+diagnostics. See the [demo's accent editor](../modules/demo/src/commonMain/kotlin/DemoPages.kt).
 
 `SettingsPage` draws Material segmented rows and category headings in a grouped lazy list.
 Use `groupSpacing` to set the distance between sections. The page pairs rows and editors by stable
-item ID in the shared transition scope from `OverlayHost`. A trailing switch shows the checked
-state while the row retains its regular interaction appearance.
+item ID in the shared transition scope from `OverlayHost`. Switch rows retain their checked state and
+interaction semantics while the settings renderer removes the selected container, content, and
+shape treatment by default. Set row shapes and colors independently to override those defaults.
+Explicit shapes apply to the whole row, including its outline at a group edge.
+
+## Customize item appearance
+
+`SettingsItemOptionsProvider` exposes typed callbacks for categories, switches, selectors,
+multi-selectors, numeric items, ranges, text, and custom items. Return `null` from a callback to use
+the settings renderer defaults. Selector and multi-selector callbacks resolve each option from its
+stable ID or typed value, so an application can style one option without affecting its neighbors.
+
+```kotlin
+val itemOptions = object : SettingsItemOptionsProvider {
+    @Composable
+    override fun switch(item: SettingsItem.Item.Switch): SettingsSwitchOptions? =
+        when (item.id) {
+            "notifications" -> SettingsSwitchOptions(
+                row = SettingsListItemOptions(
+                    shapes = ListItemDefaults.shapes(),
+                    colors = ListItemDefaults.segmentedColors(),
+                ),
+                switchColors = SwitchDefaults.colors(),
+            )
+            else -> null
+        }
+
+    @Composable
+    override fun <T> selector(
+        item: SettingsItem.Item.Selector<T>,
+    ): SettingsSelectorOptions<T>? =
+        when (item.id) {
+            "theme" -> SettingsSelectorOptions(
+                option = { option ->
+                    if (option.id == "theme.dark") {
+                        SettingsSelectorOptionOptions(radioButtonColors = RadioButtonDefaults.colors())
+                    } else null
+                },
+            )
+            else -> null
+        }
+
+    @Composable
+    override fun <T : Number> singleNumber(
+        item: SettingsItem.Item.SingleNumber<T>,
+    ): SettingsSingleNumberOptions<T>? =
+        if (item.id == "preview.scale") {
+            SettingsSingleNumberOptions(sliderCommitMode = SliderCommitMode.WhileDragging)
+        } else null
+}
+
+SettingsPage(describer, itemOptions = itemOptions)
+```
+
+The renderer selects the explicit `itemOptions` provider first, then the nearest
+`LocalSettingsItemOptionsProvider`. The selected provider supplies all overrides. A callback
+returning `null` uses the settings renderer defaults for that item. Keep the provider object stable.
+The page shares the resolved options between each row's sizing and visible compositions. An open
+editor resolves its current item separately.
 
 ## Choose edit timing and numeric representation
 
-Switches submit immediately. Sliders submit on gesture completion unless
-`sliderCommitMode = SliderCommitMode.WhileDragging`; live updates include keyboard adjustment.
+Switches submit immediately. Sliders submit on gesture completion by default. Set
+`sliderCommitMode` to `WhileDragging` in an item's `SettingsSingleNumberOptions` or
+`SettingsNumberRangeOptions` to submit changes during dragging and keyboard adjustment.
 When `allowInput` is enabled, clicking the row opens precise input. Other built-in editors keep a
 draft until Save; Cancel, Back, and outside dismissal discard it. `SettingsEditSession` supplies
 observable draft/validation state independently of the Material renderer.
+
+The commit path checks the model's built-in constraints first and returns a structured
+`SettingsCommitResult.BuiltInIssue` on failure. For additional rules, return a `Resource<String>`
+from `SettingsItem.Item.validate`. The commit result carries that resource as
+`SettingsCommitResult.CustomIssue`, which Material resolves through `localizedMessage()`. Use
+`composeResource` for application translations. A custom validator can also return a
+`SettingsIssueResource` to reuse Material's built-in translations. Reading its `value` directly
+returns the fixed fallback text.
 
 For handwritten numeric items choose `NumberType.finiteInt`, `finiteLong`, `finiteFloat`,
 `finiteDouble`, or the `input...` factories. Generated descriptions infer representation from the
@@ -109,8 +198,9 @@ Column {
 }
 ```
 
-The reusable row, item editor, number/range editor, and stepper accept a root `Modifier`. Action
-callbacks precede optional arguments; use named arguments for callbacks and modifiers.
+The reusable row, item editor, number/range editor, and stepper accept a root `Modifier`. Settings
+pages, rows, and item editors also accept an overriding `itemOptions`. Action callbacks precede
+optional arguments; use named arguments for callbacks and modifiers.
 
 Sources: [structured errors](../modules/settings-page-compose/src/commonMain/kotlin/SettingsPresentationError.kt)
 and [commit path](../modules/settings-page-core/src/commonMain/kotlin/SettingsCommit.kt).

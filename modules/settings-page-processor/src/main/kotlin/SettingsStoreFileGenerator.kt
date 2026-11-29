@@ -40,7 +40,7 @@ internal class SettingsStoreFileGenerator {
     private val abstractValue = ClassName(CORE_PACKAGE, "AbstractSettingsValue")
     private val number = ClassName(CORE_PACKAGE, "NumberType")
     private val resources = ClassName(CORE_PACKAGE, "SettingsResources")
-    private val validation = ClassName(CORE_PACKAGE, "SettingsValidation")
+    private val customKey = ClassName(CORE_PACKAGE, "CustomSettingsKey")
     private val rangeInfo = ClassName(CORE_PACKAGE, "RangeBasedNumberInfo")
     private val resetMode = ClassName(CORE_PACKAGE, "SettingsResetMode")
     private val mutableStore = ClassName("top.ltfan.m3x.datastore", "MutableStore")
@@ -375,7 +375,6 @@ internal class SettingsStoreFileGenerator {
                         .initializer(numberConfig(property, 0, element))
                         .build(),
                 )
-                builder.addFunction(validateFunction(elementType, "number", "candidate, type"))
             }
 
             "NumberRange" -> {
@@ -402,22 +401,11 @@ internal class SettingsStoreFileGenerator {
                         .initializer(numberConfig(property, 1, element))
                         .build(),
                 )
-                builder.addFunction(
-                    validateFunction(valueType, "range", "candidate, startType, endType"),
-                )
             }
 
             "Text" -> addTextMembers(builder, property, path)
-            "Custom" -> {
-                val rendererId = custom!!.getAllArguments()["rendererId"] as? String
-                if (rendererId.isNullOrBlank())
-                    processorError("Custom item ${path.joinToString(".")} needs a rendererId")
-                builder.addProperty(
-                    PropertySpec.builder("rendererId", STRING, KModifier.OVERRIDE)
-                        .initializer("%S", rendererId)
-                        .build(),
-                )
-            }
+            "Custom" ->
+                builder.addProperty(customKeyProperty(checkNotNull(custom), valueType, path))
         }
         return builder.build()
     }
@@ -728,25 +716,10 @@ internal class SettingsStoreFileGenerator {
                         .initializer(numberConfig(property, 0, type))
                         .build(),
                 )
-                builder.addFunction(validateFunction(valueType, "number", "candidate, type"))
             }
 
-            "Custom" -> {
-                val rendererId = custom!!.getAllArguments()["rendererId"] as? String
-                if (rendererId.isNullOrBlank())
-                    processorError(
-                        "Custom option setting needs a rendererId: ${
-                        idPath.joinToString(
-                            ".",
-                        )
-                    }",
-                    )
-                builder.addProperty(
-                    PropertySpec.builder("rendererId", STRING, KModifier.OVERRIDE)
-                        .initializer("%S", rendererId)
-                        .build(),
-                )
-            }
+            "Custom" ->
+                builder.addProperty(customKeyProperty(checkNotNull(custom), valueType, idPath))
         }
         return builder.build()
     }
@@ -777,20 +750,27 @@ internal class SettingsStoreFileGenerator {
                     .initializer("%L", (args["multiline"] as? Boolean) ?: false)
                     .build(),
             )
-            .addFunction(validateFunction(STRING, "text", "candidate, minLength, maxLength"))
     }
 
-    private fun validateFunction(
-        candidateType: TypeName,
-        method: String,
-        arguments: String,
-    ): FunSpec =
-        FunSpec.builder("validate")
-            .addModifiers(KModifier.OVERRIDE)
-            .addParameter("candidate", candidateType)
-            .returns(STRING.copy(nullable = true))
-            .addStatement("return %T.%N(%L)", validation, method, arguments)
+    private fun customKeyProperty(
+        annotation: KSAnnotation,
+        valueType: TypeName,
+        path: List<String>,
+    ): PropertySpec {
+        val key = (annotation.getAllArguments()["key"] as? KSType)?.declaration
+        if (key !is KSClassDeclaration || key.classKind != ClassKind.OBJECT) {
+            processorError(
+                "Custom setting ${path.joinToString(".")} requires a renderer key object",
+            )
+        }
+        return PropertySpec.builder(
+                "rendererKey",
+                customKey.parameterizedBy(valueType),
+                KModifier.OVERRIDE,
+            )
+            .initializer("%T", key.toClassName())
             .build()
+    }
 
     private fun valueProperty(type: TypeName, getter: CodeBlock, updated: CodeBlock): PropertySpec =
         PropertySpec.builder("value", type, KModifier.OVERRIDE)

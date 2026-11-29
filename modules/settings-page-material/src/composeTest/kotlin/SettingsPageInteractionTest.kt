@@ -1,6 +1,8 @@
 package top.ltfan.m3x.settingspage.material
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Button
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -60,15 +62,20 @@ import top.ltfan.m3x.material.bundle.ProvideM3xMaterialRendering
 import top.ltfan.m3x.overlay.OverlayHost
 import top.ltfan.m3x.overlay.OverlayHostState
 import top.ltfan.m3x.resource.Resource
+import top.ltfan.m3x.resource.compose.composeResource
+import top.ltfan.m3x.settingspage.CustomSettingsKey
 import top.ltfan.m3x.settingspage.NumberType
 import top.ltfan.m3x.settingspage.RangeBasedNumberInfo
+import top.ltfan.m3x.settingspage.SettingsCommitResult
 import top.ltfan.m3x.settingspage.SettingsItem
 import top.ltfan.m3x.settingspage.SettingsPersistenceStatus
 import top.ltfan.m3x.settingspage.SettingsResetMode
+import top.ltfan.m3x.settingspage.SettingsResources
 import top.ltfan.m3x.settingspage.SettingsStoreDescriber
 import top.ltfan.m3x.settingspage.SettingsTree
 import top.ltfan.m3x.settingspage.SettingsValue
 import top.ltfan.m3x.settingspage.SliderCommitMode
+import top.ltfan.m3x.settingspage.compose.SettingsEditError
 import top.ltfan.m3x.settingspage.compose.SettingsEditSession
 import top.ltfan.m3x.settingspage.compose.SettingsPresentationError
 import top.ltfan.m3x.settingspage.material.SettingsPageFixtures.ConditionalCategory
@@ -355,7 +362,6 @@ class SettingsPageInteractionTest {
                 SettingsItemEditor(
                     item,
                     session,
-                    null,
                     SettingsPageLabels(),
                     {},
                     Modifier.testTag("editor"),
@@ -412,7 +418,7 @@ class SettingsPageInteractionTest {
         val session = SettingsEditSession().apply { open(item) }
         setContent {
             ProvideM3xMaterialRendering {
-                SettingsItemEditor(item, session, null, SettingsPageLabels(), {})
+                SettingsItemEditor(item, session, SettingsPageLabels(), {})
             }
         }
 
@@ -481,6 +487,80 @@ class SettingsPageInteractionTest {
     }
 
     @Test
+    fun customCommitIssueResolvesItsResourceDuringLocalization() = runComposeUiTest {
+        var localized: String? = null
+        setContent {
+            ProvideM3xMaterialRendering {
+                val message = composeResource { "Localized custom message" }
+                localized =
+                    SettingsPresentationError.EditFailed(
+                            TextItem(),
+                            SettingsEditError.Commit(SettingsCommitResult.CustomIssue(message)),
+                        )
+                        .localizedMessage()
+            }
+        }
+        waitForIdle()
+        assertEquals("Localized custom message", localized)
+    }
+
+    @Test
+    fun typedCustomOptionsProvideAnEditorForTheCustomDraft() = runComposeUiTest {
+        val key = CustomSettingsKey<String>("typed-custom")
+        val otherKey = CustomSettingsKey<Int>(key.id)
+        val item =
+            object : SettingsItem.Item.Custom<String> {
+                override val rendererKey = key
+                override val id: String = "typed-custom"
+                override var value: String = "before"
+                override val children: List<SettingsItem>? = null
+                override val shouldShow: Boolean = true
+                override val enabled: Boolean = true
+                override val resources: SettingsResources =
+                    object : SettingsResources {
+                        override val label: Resource<String> =
+                            Resource.Global.Static("Typed custom")
+                    }
+            }
+        val session = SettingsEditSession().apply { open(item) }
+        val provider =
+            object : SettingsItemOptionsProvider {
+                override val customItems = SettingsCustomOptionsRegistry {
+                    register(key) {
+                        SettingsCustomOptions(
+                            editor = { _, draft, change ->
+                                Column {
+                                    Text(draft)
+                                    Button(onClick = { change("after") }) { Text("Change") }
+                                }
+                            },
+                        )
+                    }
+                    register(otherKey) {
+                        error("An item must resolve by key instance")
+                    }
+                }
+            }
+        setContent {
+            ProvideM3xMaterialRendering {
+                SettingsItemEditor(
+                    item,
+                    session,
+                    SettingsPageLabels(),
+                    {},
+                    itemOptions = provider,
+                )
+            }
+        }
+        onNodeWithText("before").assertIsDisplayed()
+        onNodeWithText("Change").performClick()
+        runOnIdle {
+            assertEquals("after", session.draft)
+            assertEquals("before", item.value)
+        }
+    }
+
+    @Test
     fun disabledSwitchRowDoesNotAcceptInput() = runComposeUiTest {
         val item = SwitchItem()
         setContent {
@@ -496,6 +576,123 @@ class SettingsPageInteractionTest {
         }
         onNodeWithTag("switch").assertIsNotEnabled().performClick()
         runOnIdle { assertEquals(0, item.writes) }
+    }
+
+    @Test
+    fun explicitOptionsProviderTakesPrecedenceOverTheCompositionLocal() = runComposeUiTest {
+        var localCalls = 0
+        var explicitCalls = 0
+        val item = SwitchItem()
+        val localProvider =
+            object : SettingsItemOptionsProvider {
+                @Composable
+                override fun switch(item: SettingsItem.Item.Switch): SettingsSwitchOptions {
+                    localCalls++
+                    return SettingsSwitchOptions()
+                }
+            }
+        val explicitProvider =
+            object : SettingsItemOptionsProvider {
+                @Composable
+                override fun switch(item: SettingsItem.Item.Switch): SettingsSwitchOptions {
+                    explicitCalls++
+                    return SettingsSwitchOptions()
+                }
+            }
+        setContent {
+            ProvideM3xMaterialRendering {
+                CompositionLocalProvider(LocalSettingsItemOptionsProvider provides localProvider) {
+                    SettingsRow(
+                        item,
+                        SettingsPageLabels(),
+                        {},
+                        itemOptions = explicitProvider,
+                    )
+                }
+            }
+        }
+        waitForIdle()
+        assertEquals(0, localCalls)
+        assertTrue(explicitCalls > 0)
+    }
+
+    @Test
+    fun compositionLocalOptionsAreUsedWhenTheParameterIsOmitted() = runComposeUiTest {
+        var calls = 0
+        val item = SwitchItem()
+        val provider =
+            object : SettingsItemOptionsProvider {
+                @Composable
+                override fun switch(item: SettingsItem.Item.Switch): SettingsSwitchOptions {
+                    calls++
+                    return SettingsSwitchOptions()
+                }
+            }
+        setContent {
+            ProvideM3xMaterialRendering {
+                CompositionLocalProvider(LocalSettingsItemOptionsProvider provides provider) {
+                    SettingsRow(item, SettingsPageLabels(), {})
+                }
+            }
+        }
+        waitForIdle()
+        assertTrue(calls > 0)
+    }
+
+    @Test
+    fun defaultSwitchOptionsRemoveTheSelectedShapeAndColors() = runComposeUiTest {
+        var selectedShapeRemoved = false
+        var selectedColorsRemoved = false
+        setContent {
+            ProvideM3xMaterialRendering {
+                val shapes =
+                    ListItemDefaults.segmentedShapes(index = 0, count = 1).settingsSwitchShapes()
+                val colors = rememberSettingsSwitchRowColors()
+                selectedShapeRemoved = shapes.selectedShape == shapes.shape
+                selectedColorsRemoved =
+                    colors.selectedContainerColor == colors.containerColor &&
+                        colors.selectedContentColor == colors.contentColor
+            }
+        }
+        waitForIdle()
+        assertTrue(selectedShapeRemoved)
+        assertTrue(selectedColorsRemoved)
+    }
+
+    @Test
+    fun selectorOptionOptionsReceiveTheirTypedValues() = runComposeUiTest {
+        val item = SelectorItem()
+        val session = SettingsEditSession().apply { open(item) }
+        val seen = mutableListOf<Int>()
+        val provider =
+            object : SettingsItemOptionsProvider {
+                @Composable
+                override fun <T> selector(
+                    item: SettingsItem.Item.Selector<T>,
+                ): SettingsSelectorOptions<T> =
+                    SettingsSelectorOptions(
+                        option = { value ->
+                            @Suppress("UNCHECKED_CAST") val number = value.value as Int
+                            seen += number
+                            if (value.id == "two") SettingsSelectorOptionOptions() else null
+                        },
+                    )
+            }
+        setContent {
+            ProvideM3xMaterialRendering {
+                SettingsItemEditor(
+                    item,
+                    session,
+                    SettingsPageLabels(),
+                    {},
+                    itemOptions = provider,
+                )
+            }
+        }
+        waitForIdle()
+        assertEquals(listOf(1, 2), seen)
+        onNodeWithText("One").assertIsSelected()
+        onNodeWithText("Two").assertIsNotSelected()
     }
 
     @Test
@@ -813,7 +1010,19 @@ class SettingsPageInteractionTest {
         setContent {
             ProvideM3xMaterialRendering {
                 OverlayHost(remember { OverlayHostState() }) {
-                    SettingsPage(tree, sliderCommitMode = SliderCommitMode.WhileDragging)
+                    SettingsPage(
+                        tree,
+                        itemOptions =
+                            object : SettingsItemOptionsProvider {
+                                @Composable
+                                override fun <T : Number> singleNumber(
+                                    item: SettingsItem.Item.SingleNumber<T>,
+                                ) =
+                                    SettingsSingleNumberOptions<T>(
+                                        sliderCommitMode = SliderCommitMode.WhileDragging,
+                                    )
+                            },
+                    )
                 }
             }
         }
@@ -841,7 +1050,19 @@ class SettingsPageInteractionTest {
         setContent {
             ProvideM3xMaterialRendering {
                 OverlayHost(remember { OverlayHostState() }) {
-                    SettingsPage(tree, sliderCommitMode = SliderCommitMode.WhileDragging)
+                    SettingsPage(
+                        tree,
+                        itemOptions =
+                            object : SettingsItemOptionsProvider {
+                                @Composable
+                                override fun <T : Number> numberRange(
+                                    item: SettingsItem.Item.NumberRange<T>,
+                                ) =
+                                    SettingsNumberRangeOptions<T>(
+                                        sliderCommitMode = SliderCommitMode.WhileDragging,
+                                    )
+                            },
+                    )
                 }
             }
         }

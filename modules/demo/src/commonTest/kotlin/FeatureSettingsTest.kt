@@ -4,7 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,6 +18,7 @@ import top.ltfan.m3x.settingspage.SettingsCommit
 import top.ltfan.m3x.settingspage.SettingsCommitResult
 import top.ltfan.m3x.settingspage.SettingsItem
 import top.ltfan.m3x.settingspage.SettingsItems
+import top.ltfan.m3x.settingspage.SettingsValidation
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class FeatureSettingsTest {
@@ -58,7 +59,10 @@ class FeatureSettingsTest {
         val features =
             general.children.first { it.id == "general.features" }
                 as SettingsItem.Item.MultiSelector<*>
-        assertEquals("Enter at least 2 characters", name.validate("x"))
+        assertEquals(
+            SettingsCommitResult.BuiltInIssue(SettingsValidation.Issue.TooShort(2)),
+            SettingsCommit.tryCommit(name, "x"),
+        )
         assertEquals(3, mode.options.size)
         assertEquals(mode.value, mode.value)
         assertEquals(2, features.options.size)
@@ -92,12 +96,17 @@ class FeatureSettingsTest {
         val display = settings.items.last() as SettingsItem.Category
         val scale =
             display.children.first { it.id == "display.scale" } as SettingsItem.Item.SingleNumber<*>
-        @Suppress("UNCHECKED_CAST")
-        assertNotNull((scale as SettingsItem.Item.SingleNumber<Float>).validate(3f))
-        assertEquals(SettingsCommitResult.AcceptedLocally, SettingsCommit.tryCommit(scale, 1.05f))
+        assertEquals(
+            SettingsCommitResult.BuiltInIssue(SettingsValidation.Issue.OutOfBounds("0.5", "2.0")),
+            SettingsCommit.tryCommitDraft(scale, 3f),
+        )
+        assertEquals(
+            SettingsCommitResult.AcceptedLocally,
+            SettingsCommit.tryCommitDraft(scale, 1.05f),
+        )
         val accent =
             display.children.first { it.id == "display.accent" } as SettingsItem.Item.Custom<*>
-        assertEquals("accent", accent.rendererId)
+        assertSame(AccentRendererKey, accent.rendererKey)
         runCurrent()
         assertTrue(disk.value.general.enabled)
         assertEquals("Changed profile", disk.value.general.name)

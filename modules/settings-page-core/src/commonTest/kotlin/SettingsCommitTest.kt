@@ -25,6 +25,26 @@ class SettingsCommitTest {
     }
 
     @Test
+    fun customValidationIssueKeepsItsResource() {
+        val message = Resource.Global.Static("Custom validation failed")
+        val item =
+            object : SettingsItem.Item.Text {
+                override var value: String = "before"
+                override val id: String = "custom-validation"
+                override val children: List<SettingsItem>? = null
+                override val shouldShow: Boolean = true
+                override val enabled: Boolean = true
+                override val resources: SettingsResources = resource("Custom validation")
+
+                override fun validate(candidate: String): Resource<String>? = message
+            }
+        val result =
+            assertIs<SettingsCommitResult.CustomIssue>(SettingsCommit.tryCommit(item, "after"))
+        assertSame(message, result.message)
+        assertEquals("before", item.value)
+    }
+
+    @Test
     fun restoringDefaultsUsesNormalAvailabilityAndValidation() {
         val switch = DefaultSwitchItem()
         assertEquals(SettingsCommitResult.AcceptedLocally, SettingsCommit.tryRestoreDefault(switch))

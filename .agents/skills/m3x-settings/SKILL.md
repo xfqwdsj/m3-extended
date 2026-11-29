@@ -67,8 +67,9 @@ Requirements:
   common-metadata producer setup.
 - Use `SettingsResetMode.None` unless reset semantics are wanted. `Menu` generates item defaults from
   a fresh no-argument model and therefore requires an accessible constructor with required defaults.
-- `@CustomSettingsItem(rendererId = ...)` must be paired with `@SettingsItem`; the page routes that
-  item to the caller's custom editor.
+- Pair `@CustomSettingsItem<T>(Key::class)` with `@SettingsItem`. Declare the key as an object extending
+  `CustomSettingsKey<T>` with the property's value type, and register it in
+  `SettingsItemOptionsProvider.customItems` using `SettingsCustomOptionsRegistry`.
 
 For handwritten trees, use the public `SettingsTree` and `SettingsItem` contracts. Use
 `CompositeSettingsTree` to combine generated and handwritten sources while retaining each source's
@@ -102,8 +103,9 @@ state and item identities.
 Use the built-in commit path; do not assign model fields directly from UI.
 
 - Switches submit immediately.
-- Sliders submit on gesture completion by default. Use `SliderCommitMode.WhileDragging` only when live
-  updates are intended. Keyboard adjustment follows the configured behavior.
+- Sliders submit on gesture completion by default. Set `sliderCommitMode` in
+  `SettingsSingleNumberOptions` or `SettingsNumberRangeOptions` to `SliderCommitMode.WhileDragging`
+  for live updates during dragging and keyboard adjustment.
 - Built-in modal editors keep a draft until Save.
 - Cancel, Back, and outside dismissal discard the draft and do not commit it.
 - `SettingsEditSession` exposes draft, validation, and reset behavior for custom renderers.

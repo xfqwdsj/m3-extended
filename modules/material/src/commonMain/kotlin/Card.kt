@@ -31,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
-import top.ltfan.m3x.compose.material3.CardColorsLowest
 
 /**
  * The resolved shape of the nearest M3X card. Shared-transition descendants can apply this shape
@@ -66,7 +65,7 @@ public fun Card(
     modifier: Modifier = Modifier,
     containerModifier: Modifier = Modifier,
     shape: Shape = CardDefaults.shape,
-    colors: CardColors = CardColorsLowest,
+    colors: CardColors = CardDefaults.cardColors(),
     elevation: CardElevation = CardDefaults.cardElevation(),
     border: BorderStroke? = null,
     backdrop: Boolean = false,

@@ -1,6 +1,7 @@
 package top.ltfan.m3x.material
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,6 +20,7 @@ class CardSurfaceTest {
         var calls = 0
         var role: MaterialSurfaceRole? = null
         var style: MaterialSurfaceStyle? = null
+        var containerColor: Color? = null
 
         @Composable
         override fun appearance(
@@ -33,6 +35,7 @@ class CardSurfaceTest {
             calls++
             this.role = role
             this.style = style
+            this.containerColor = containerColor
             return PlainMaterialSurfaceRenderer.appearance(
                 role,
                 style,
@@ -80,5 +83,21 @@ class CardSurfaceTest {
         assertEquals(1, renderer.calls)
         assertEquals(MaterialSurfaceRole.Surface, renderer.role)
         assertSame(TestSurfaceStyle, renderer.style)
+    }
+
+    @Test
+    fun cardsUseTheUpstreamFilledCardColorsByDefault() = runComposeUiTest {
+        val renderer = RecordingRenderer()
+        var expectedColor: Color? = null
+        setContent {
+            MaterialTheme {
+                expectedColor = CardDefaults.cardColors().containerColor
+                CompositionLocalProvider(LocalMaterialSurfaceRenderer provides renderer) {
+                    Card(backdrop = true) { Text("Default colors") }
+                }
+            }
+        }
+        waitForIdle()
+        assertEquals(expectedColor, renderer.containerColor)
     }
 }

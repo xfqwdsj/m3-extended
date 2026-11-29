@@ -1,6 +1,7 @@
 package top.ltfan.m3x.settingspage
 
 import kotlinx.coroutines.flow.StateFlow
+import top.ltfan.m3x.resource.Resource
 
 /** A renderer-independent settings tree. Dynamic getters must read observable state. */
 public interface SettingsTree {
@@ -57,8 +58,19 @@ public sealed interface SettingsItem : SettingsDisplayable {
         /** A structured rejection reason for a candidate. */
         public fun issue(candidate: T): SettingsValidation.Issue? = null
 
-        /** Returns a user-facing reason why [candidate] cannot be saved. */
-        public fun validate(candidate: T): String? = null
+        /**
+         * Returns a localizable reason why [candidate] cannot be saved.
+         *
+         * ### Contract
+         * - [SettingsCommit] calls this after model constraints and [issue] accept the candidate.
+         * - A resource rejects the candidate and is delivered in
+         *   [SettingsCommitResult.CustomIssue].
+         * - `null` allows the validated candidate to reach [value].
+         *
+         * @param candidate the normalized value proposed by a renderer
+         * @return a localizable rejection reason, or `null` when valid
+         */
+        public fun validate(candidate: T): Resource<String>? = null
 
         public interface Switch : Item<Boolean>
 
@@ -92,9 +104,25 @@ public sealed interface SettingsItem : SettingsDisplayable {
 
         /** A value with an application-provided UI renderer. */
         public interface Custom<T> : Item<T> {
-            public val rendererId: String
+            /** The shared key used to register presentation options for this value type. */
+            public val rendererKey: CustomSettingsKey<T>
         }
     }
+}
+
+/**
+ * Identifies a custom settings renderer and binds it to the setting's value type [T].
+ *
+ * Share the same key instance between the item and its renderer registration. Generated items
+ * reference a Kotlin object declared in the model annotation.
+ *
+ * @property id descriptive identifier used in diagnostics
+ * @param T the item's value and draft type
+ */
+public open class CustomSettingsKey<T>(public val id: String) {
+    final override fun equals(other: Any?): Boolean = this === other
+
+    final override fun hashCode(): Int = super.hashCode()
 }
 
 public sealed interface NumberType<T : Number> {

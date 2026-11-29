@@ -229,7 +229,6 @@
     <string name="demo_link_composer_description">Use the experimental linked slot table. Restart the app to apply changes.</string>
 
     <!-- Settings editor showcase -->
-    <string name="demo_editor_missing">No editor registered for %1$s</string>
     <string name="demo_balanced">Balanced</string>
     <string name="demo_focused">Focused</string>
     <string name="demo_quiet">Quiet</string>

@@ -11,7 +11,6 @@ import top.ltfan.m3x.settingspage.NumberType
 import top.ltfan.m3x.settingspage.SettingsItem
 import top.ltfan.m3x.settingspage.SettingsResetMode
 import top.ltfan.m3x.settingspage.SettingsResources
-import top.ltfan.m3x.settingspage.SettingsValidation
 import top.ltfan.m3x.settingspage.SettingsValue
 
 internal object SettingsPageFixtures {
@@ -213,9 +212,6 @@ internal object SettingsPageFixtures {
 
         override val minLength: Int = 2
 
-        override fun validate(candidate: String): String? =
-            SettingsValidation.text(candidate, minLength, maxLength)
-
         override val children: List<SettingsItem>? = null
         override val shouldShow: Boolean = true
         override val enabled: Boolean = true
@@ -239,8 +235,6 @@ internal object SettingsPageFixtures {
         override var value: String = "value"
         override val minLength: Int = 0
         override val maxLength: Int = 20
-
-        override fun validate(candidate: String): String? = null
 
         override val children: List<SettingsItem>? = null
         override val shouldShow: Boolean

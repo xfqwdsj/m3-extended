@@ -25,17 +25,17 @@ public object SettingsValidation {
     /** Built-in validation for a dynamically selected setting. */
     public fun issueFor(item: SettingsItem.Item<*>, candidate: Any?): Issue? =
         when (item) {
-            is SettingsItem.Item.Text ->
+            is Text ->
                 (candidate as? String)?.let {
                     textIssue(it, item.minLength, item.maxLength)
                 }
 
-            is SettingsItem.Item.SingleNumber<*> ->
+            is SingleNumber<*> ->
                 (candidate as? Number)?.let {
                     numberIssue(it, item.type)
                 }
 
-            is SettingsItem.Item.NumberRange<*> -> {
+            is NumberRange<*> -> {
                 val pair = candidate as? Pair<*, *>
                 val start = pair?.first as? Number
                 val end = pair?.second as? Number
@@ -83,7 +83,7 @@ public object SettingsValidation {
             return Issue.OutOfBounds(type.min.toString(), type.max.toString())
         }
         // Slider stops constrain the control, not values entered precisely.
-        if (type.type == RangeBasedNumberInfo.Type.Slider) return null
+        if (type.type == Slider) return null
         if (type.kind == NumberKind.Long) {
             val lower = type.min.toLong()
             val increment = type.step.toLong()
@@ -111,31 +111,58 @@ public object SettingsValidation {
     ): Issue? =
         numberIssue(value.first, start)
             ?: numberIssue(value.second, end)
-            ?: if (SettingsNumbers.compare(value.first, value.second, start.kind) > 0)
-                Issue.RangeOrder
+            ?: if (SettingsNumbers.compare(value.first, value.second, start.kind) > 0) RangeOrder
             else null
 
-    /** Plain Kotlin fallback for adapters without localized resources. */
+    /**
+     * Returns the built-in fallback text for this issue.
+     *
+     * Localized Material output belongs in a renderer adapter. This value also backs
+     * [SettingsIssueResource.value] for non-Compose callers.
+     */
     public fun Issue.message(): String =
         when (this) {
-            is Issue.TooShort -> "Enter at least $minimum characters"
-            is Issue.TooLong -> "Enter at most $maximum characters"
-            Issue.NotFinite -> "Enter a finite number"
-            Issue.InvalidBounds -> "Invalid bounds"
-            is Issue.OutOfBounds -> "Enter a value from $minimum to $maximum"
-            is Issue.InvalidStep -> "Use increments of $step"
-            Issue.RangeOrder -> "Start must not exceed end"
+            is TooShort -> "Enter at least $minimum characters"
+            is TooLong -> "Enter at most $maximum characters"
+            NotFinite -> "Enter a finite number"
+            InvalidBounds -> "Invalid bounds"
+            is OutOfBounds -> "Enter a value from $minimum to $maximum"
+            is InvalidStep -> "Use increments of $step"
+            RangeOrder -> "Start must not exceed end"
         }
 
-    public fun text(value: String, minLength: Int, maxLength: Int): String? =
-        textIssue(value, minLength, maxLength)?.run { message() }
+    /**
+     * Validates text and exposes the failure as a localizable resource.
+     *
+     * @param value candidate text
+     * @param minLength inclusive minimum length
+     * @param maxLength inclusive maximum length
+     * @return a structured issue resource, or `null` when [value] is valid
+     */
+    public fun text(value: String, minLength: Int, maxLength: Int): SettingsIssueResource? =
+        textIssue(value, minLength, maxLength)?.let(::SettingsIssueResource)
 
-    public fun number(value: Number, type: NumberType<*>): String? =
-        numberIssue(value, type)?.run { message() }
+    /**
+     * Validates a numeric value against its declared type.
+     *
+     * @param value candidate number
+     * @param type finite or input-only numeric descriptor
+     * @return a structured issue resource, or `null` when [value] is valid
+     */
+    public fun number(value: Number, type: NumberType<*>): SettingsIssueResource? =
+        numberIssue(value, type)?.let(::SettingsIssueResource)
 
+    /**
+     * Validates both bounds and their ordering.
+     *
+     * @param value the proposed start and end values
+     * @param start numeric descriptor for the start bound
+     * @param end numeric descriptor for the end bound
+     * @return a structured issue resource, or `null` when the range is valid
+     */
     public fun range(
         value: Pair<Number, Number>,
         start: NumberType<*>,
         end: NumberType<*>,
-    ): String? = rangeIssue(value, start, end)?.run { message() }
+    ): SettingsIssueResource? = rangeIssue(value, start, end)?.let(::SettingsIssueResource)
 }
