@@ -67,9 +67,9 @@ responsibility of `BackdropHost`. Dismissal timing is component-specific and is 
 
 Back preview traverses the current exit animation and restores it on cancellation. The same
 NavigationEvent gesture stays with its original entry. Sheets select available states through
-`enabledValues`, which includes Expanded and the initial state. A small sheet keeps its enabled
-partial anchor at the expanded position; growing a sheet from those converged anchors preserves
-full expansion. State-change vetoes remain caller-owned.
+`enabledValues`, which includes Expanded and the initial state. A partially expanded sheet shows
+half its content, capped at half the available height. Content size changes preserve the partial
+target while that anchor remains available. State-change vetoes remain caller-owned.
 See [gesture integration](../overlays.md#dismissal-contract).
 
 Source: [overlay host](../../modules/overlay/src/commonMain/kotlin/Overlay.kt).
@@ -108,11 +108,11 @@ Switches commit immediately. Sliders commit after the gesture by default, or con
 and Back discard it. Input acceptance means queued local persistence, not confirmed disk durability.
 All UI commit paths use `SettingsCommit`; errors go to caller-owned presentation.
 
-Stable item IDs connect row and editor. Labels, descriptions, and selected Selector values use
-`SettingsSharedText` where both endpoints show the same text. Values rendered only on one side fade
-with their surroundings. Reduced motion disables shared text transitions. Rows and retained editors
-derive visibility from the same editor transition. Each item ID preserves its content identity.
-The page consumes the enclosing theme and overlay host.
+Stable item IDs preserve row and editor identity. When shared transitions are active, labels,
+descriptions, and selected Selector values use `SettingsSharedText` where both endpoints show the
+same text. Values shown on one side fade with their surroundings. By default and under reduced
+motion, the row remains in place and the editor uses the ordinary dialog presentation. The page
+consumes the enclosing theme and overlay host.
 
 Source: [settings UI](../../modules/settings-page-material/src/commonMain/kotlin/SettingsPage.kt).
 Details: [settings guide](../settings.md).

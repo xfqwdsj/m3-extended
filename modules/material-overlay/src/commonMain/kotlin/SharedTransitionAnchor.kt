@@ -1,5 +1,6 @@
 package top.ltfan.m3x.material.overlay
 
+import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.SharedTransitionScope.ResizeMode
 import androidx.compose.animation.SharedTransitionScope.SharedContentState
 import androidx.compose.animation.scaleIn
@@ -81,6 +82,7 @@ internal fun SharedTransitionAnchor(
     modifier: Modifier = Modifier,
     shape: Shape = RectangleShape,
     renderInOverlayDuringTransition: Boolean,
+    boundsTransform: BoundsTransform? = null,
     content: @Composable BoxScope.() -> Unit = {},
 ) {
     val sharedTransitionScope = LocalSharedTransitionScope.current
@@ -113,12 +115,14 @@ internal fun SharedTransitionAnchor(
                         resizeMode = ResizeMode.RemeasureToBounds,
                         renderInOverlayDuringTransition = renderInOverlayDuringTransition,
                         shape = shape,
+                        boundsTransform = boundsTransform,
                     ),
                 content = {
                     Box(
                         Modifier.blurEnterExit(
                             maxRadius = MaterialTheme.extended.enterExitBlurRadius,
-                            animationSpec = motionScheme.slowEffectsSpec(),
+                            enterSpec = motionScheme.slowEffectsSpec(),
+                            exitSpec = motionScheme.slowEffectsSpec(),
                             fade = false,
                         ),
                         content = content,

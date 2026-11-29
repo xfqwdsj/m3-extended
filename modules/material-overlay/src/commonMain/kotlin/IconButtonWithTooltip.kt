@@ -2,11 +2,14 @@ package top.ltfan.m3x.material.overlay
 
 import androidx.compose.foundation.interaction.Interaction
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonColors
 import androidx.compose.material3.IconButtonDefaults as MaterialIconButtonDefaults
 import androidx.compose.material3.IconButtonShapes
 import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
@@ -43,6 +46,7 @@ import top.ltfan.m3x.material.IconButtonDefaults
  * @param buttonShapes the resting and pressed shapes animated by the icon button.
  * @param onClick called when the user clicks the button.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 public fun IconButtonWithTooltip(
     painter: Painter,
@@ -58,11 +62,11 @@ public fun IconButtonWithTooltip(
 ) {
     OverlayTooltipBox(
         positionProvider =
-            rememberOverlayTooltipPositionProvider(
+            TooltipDefaults.rememberTooltipPositionProvider(
                 positioning =
                     when (preferredTooltipPosition) {
-                        TooltipPosition.Top -> OverlayTooltipAnchorPosition.Above
-                        TooltipPosition.Bottom -> OverlayTooltipAnchorPosition.Below
+                        TooltipPosition.Top -> TooltipAnchorPosition.Above
+                        TooltipPosition.Bottom -> TooltipAnchorPosition.Below
                     },
                 spacingBetweenTooltipAndAnchor = tooltipSpacing,
             ),

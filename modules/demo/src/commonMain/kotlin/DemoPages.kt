@@ -298,8 +298,9 @@ internal fun ComponentsPage() {
                                 }
                             }
                             AnimatedVisibilityWithBlur(
-                                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                                 visible = visible,
+                                enterSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+                                exitSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                                 enter =
                                     expandVertically(
                                         animationSpec =

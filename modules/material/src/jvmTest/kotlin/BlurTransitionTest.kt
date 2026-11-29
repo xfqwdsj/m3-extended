@@ -138,7 +138,7 @@ class BlurTransitionTest {
     }
 
     @Test
-    fun visibilityHelperOwnsExitLifetimeWithoutCallerTransitions() = runComposeUiTest {
+    fun visibilityHelperUsesTheExitSpecWithoutCallerTransitions() = runComposeUiTest {
         val visible = mutableStateOf(true)
         mainClock.autoAdvance = false
         setContent {
@@ -148,7 +148,7 @@ class BlurTransitionTest {
                     enter = EnterTransition.None,
                     exit = ExitTransition.None,
                 ) {
-                    BlurEnterExit(animationSpec = tween(300)) {
+                    BlurEnterExit(enterSpec = tween(600), exitSpec = tween(300)) {
                         Box(Modifier.size(48.dp).testTag("content").background(Color.Red))
                     }
                 }
@@ -158,7 +158,7 @@ class BlurTransitionTest {
         runOnIdle { visible.value = false }
         mainClock.advanceTimeByFrame()
         onNodeWithTag("content").assertExists()
-        mainClock.advanceTimeBy(2000)
+        mainClock.advanceTimeBy(350)
         onNodeWithTag("content").assertDoesNotExist()
     }
 }

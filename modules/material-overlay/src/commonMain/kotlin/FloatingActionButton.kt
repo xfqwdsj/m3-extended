@@ -19,9 +19,11 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.material3.DropdownMenuPopupPositionProvider
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorPosition
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
@@ -45,38 +47,46 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
-import androidx.compose.ui.window.PopupPositionProvider
 import top.ltfan.m3x.compose.ui.accessibility.SpatialMotionEnabled
 import top.ltfan.m3x.material.MaterialSurfaceEffects
 import top.ltfan.m3x.material.MaterialSurfaceRole
 import top.ltfan.m3x.material.materialSurface
 import top.ltfan.m3x.material.rememberSurfaceAppearance
 import top.ltfan.m3x.overlay.LocalOverlayHost
+import top.ltfan.m3x.overlay.LocalSharedElementTransitionsEnabled
 import top.ltfan.m3x.overlay.LocalSharedTransitionScope
 import top.ltfan.m3x.overlay.OverlayBounds
 import top.ltfan.m3x.overlay.OverlayHandle
+import top.ltfan.m3x.overlay.OverlayHost
 import top.ltfan.m3x.overlay.overlayContainerBounds
 
+/** Default values used by [MenuFloatingActionButton]. */
+public object MenuFloatingActionButtonDefaults {
+    /** The recommended gap between the floating action button and its menu. */
+    public val AnchorSpacing: Dp = 4.dp
+}
+
 /**
- * A backdrop floating action button with a menu that grows out of it.
+ * A backdrop floating action button that opens an anchored menu.
  *
- * The button is the page side of the menu's shared bounds: an endpoint that covers the button is
- * present while the menu is hidden, so the panel grows out of the button and shrinks back into it.
- * The menu is an overlay entry hosted by the enclosing `OverlayHost`, so a press outside it
- * dismisses it and the content under it stays unreachable. Interactive use requires an enclosing
- * `OverlayHost`. In inspection-mode previews without one, the menu is composed next to the button
- * without host-managed ordering, modal isolation, back dispatch, or backdrop stacking. Without a
- * source backdrop the button draws its translucent container tint directly.
+ * By default the button stays in the page and the menu uses the ordinary [OverlayMenu] transition.
+ * Enable [LocalSharedElementTransitionsEnabled] to animate the panel from the button's bounds.
+ * Reduced motion uses the ordinary fade. An outside press dismisses the menu while the host
+ * intercepts input beneath it.
  *
- * While the menu is open, the button occupies a host entry above the menu panel and its
- * interception layer. It keeps drawing and taking pointer input at its original position. Hover,
- * clicks, and the ripple remain active. The button is composed once and moves between the page and
- * the entry, which keeps its state, its icon animation and its interactions.
+ * With shared bounds enabled, movable content keeps the button above the panel and its interception
+ * layer throughout the animation. The button retains its state, icon animation, and pointer
+ * interactions at its original position.
+ *
+ * Interactive use requires an enclosing [OverlayHost]. Inspection previews without a host compose
+ * the menu beside the button. Without a source backdrop the button draws its container tint
+ * directly.
  *
  * [buttonContent] receives the expansion state. The component crossfades between states and applies
  * rotation and scale using the motion scheme. Reduced motion retains only the crossfade.
@@ -93,10 +103,12 @@ import top.ltfan.m3x.overlay.overlayContainerBounds
  * @param interactionSource an optional hoisted [MutableInteractionSource] for observing and
  *   emitting interactions for the button
  * @param menuContentDescription an optional description of the menu, read by accessibility services
- * @param popupPositionProvider provides the position of the menu
+ * @param popupPositionProvider the official Material 3 menu position provider, usually remembered
+ *   from [MenuDefaults.rememberDropdownMenuPopupPositionProvider] with a [MenuAnchorPosition]
+ * @param menuAnchorSpacing the preferred gap on the resolved edge, limited by the window bounds
  * @param buttonContent the icon of the button for the given expansion state
- * @param menuContent the content of the menu, typically `OverlayMenuGroup`s of menu items, or
- *   `null` for a button without a menu
+ * @param menuContent the menu content, such as [OverlayMenuGroup]s, or `null` for a plain button
+ * @param effects optional renderer-specific effects for the button and menu
  */
 @Composable
 public fun MenuFloatingActionButton(
@@ -109,23 +121,31 @@ public fun MenuFloatingActionButton(
     contentColor: Color = contentColorFor(containerColor),
     interactionSource: MutableInteractionSource? = null,
     menuContentDescription: String? = null,
-    popupPositionProvider: PopupPositionProvider =
-        rememberOverlayMenuPositionProvider(horizontalAlignment = Alignment.End),
+    popupPositionProvider: DropdownMenuPopupPositionProvider =
+        MenuDefaults.rememberDropdownMenuPopupPositionProvider(MenuAnchorPosition.Above),
+    menuAnchorSpacing: Dp = MenuFloatingActionButtonDefaults.AnchorSpacing,
     buttonContent: @Composable (expanded: Boolean) -> Unit,
     menuContent: (@Composable ColumnScope.() -> Unit)? = null,
     effects: MaterialSurfaceEffects? = null,
 ) {
-    val iconMotion = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
-    val iconEffectsMotion = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     val expandedValue = expanded()
     var menuPresent by remember { mutableStateOf(false) }
     var size by remember { mutableStateOf(DpSize.Zero) }
     val density = LocalDensity.current
     val sharedTransitionScope = LocalSharedTransitionScope.current
-    val sharedContentState = sharedTransitionScope?.let { scope ->
-        val key = remember { Any() }
-        with(scope) { rememberSharedContentState(key) }
-    }
+    val sharedContentState =
+        if (
+            LocalSharedElementTransitionsEnabled.current &&
+                SpatialMotionEnabled &&
+                menuContent != null
+        ) {
+            sharedTransitionScope?.let { scope ->
+                val key = remember { Any() }
+                with(scope) { rememberSharedContentState(key) }
+            }
+        } else {
+            null
+        }
     // The button stays in an overlay entry for the full lifetime of the menu panel, so it draws
     // and takes pointer input above the panel during both entrance and exit. Movable content keeps
     // the button, its state, its icon animation and its interactions across both locations.
@@ -170,6 +190,8 @@ public fun MenuFloatingActionButton(
                     ),
                 interactionSource = interactions,
             ) {
+                val iconMotion = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+                val iconEffectsMotion = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
                 AnimatedContent(
                     targetState = currentExpanded.value(),
                     transitionSpec = {
@@ -247,6 +269,7 @@ public fun MenuFloatingActionButton(
                     visible = !expandedValue,
                     shape = shape,
                     renderInOverlayDuringTransition = false,
+                    boundsTransform = rememberMenuSharedBoundsTransform(expanded),
                 ) {
                     Spacer(Modifier.requiredSize(size))
                 }
@@ -265,25 +288,34 @@ public fun MenuFloatingActionButton(
                     expanded = expanded,
                     onDismissRequest = { onExpandedChange(false) },
                     popupPositionProvider = popupPositionProvider,
-                    // The shared bounds drive the appearance of the panel, so the panel itself
-                    // does not scale or fade.
-                    animatePanel = false,
+                    anchorSpacing = menuAnchorSpacing,
                     sharedContentState = sharedContentState,
                     shape = menuShape,
                     collapsedShape =
-                        remember(shape, size, density) {
-                            if (shape is CornerBasedShape) {
-                                val buttonSize =
-                                    with(density) { Size(size.width.toPx(), size.height.toPx()) }
-                                shape.copy(
-                                    topStart = CornerSize(shape.topStart.toPx(buttonSize, density)),
-                                    topEnd = CornerSize(shape.topEnd.toPx(buttonSize, density)),
-                                    bottomEnd =
-                                        CornerSize(shape.bottomEnd.toPx(buttonSize, density)),
-                                    bottomStart =
-                                        CornerSize(shape.bottomStart.toPx(buttonSize, density)),
-                                )
-                            } else shape
+                        if (sharedContentState == null) {
+                            menuShape
+                        } else {
+                            remember(shape, size, density) {
+                                if (shape is CornerBasedShape) {
+                                    // Resolve percentage corners against the button before
+                                    // interpolating them on the larger panel.
+                                    val buttonSize =
+                                        with(density) {
+                                            Size(size.width.toPx(), size.height.toPx())
+                                        }
+                                    shape.copy(
+                                        topStart =
+                                            CornerSize(shape.topStart.toPx(buttonSize, density)),
+                                        topEnd = CornerSize(shape.topEnd.toPx(buttonSize, density)),
+                                        bottomEnd =
+                                            CornerSize(shape.bottomEnd.toPx(buttonSize, density)),
+                                        bottomStart =
+                                            CornerSize(shape.bottomStart.toPx(buttonSize, density)),
+                                    )
+                                } else {
+                                    shape
+                                }
+                            }
                         },
                     containerColor = containerColor,
                     contentColor = contentColor,

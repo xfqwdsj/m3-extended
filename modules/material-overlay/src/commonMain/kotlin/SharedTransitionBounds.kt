@@ -1,6 +1,7 @@
 package top.ltfan.m3x.material.overlay
 
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.SharedTransitionScope.ResizeMode
 import androidx.compose.animation.SharedTransitionScope.SharedContentState
@@ -19,6 +20,9 @@ import top.ltfan.m3x.overlay.LocalSharedTransitionScope
 /**
  * Applies the M3X shared-bounds timing and crossfade. [shape] clips the bounds in the transition
  * overlay; `null` inherits the nearest parent clip.
+ *
+ * @param boundsTransform an optional direction-aware bounds animation, or `null` to use
+ *   [sharedBoundsSpec]
  */
 @Composable
 context(sharedTransitionScope: SharedTransitionScope)
@@ -28,12 +32,15 @@ public fun Modifier.sharedBoundsWithMotion(
     resizeMode: ResizeMode = ResizeMode.RemeasureToBounds,
     renderInOverlayDuringTransition: Boolean = true,
     shape: Shape? = null,
+    boundsTransform: BoundsTransform? = null,
 ): Modifier {
     val motionScheme = MaterialTheme.motionScheme
+    val effectiveBoundsTransform =
+        boundsTransform ?: BoundsTransform { _, _ -> motionScheme.sharedBoundsSpec() }
     return with(sharedTransitionScope) {
         if (shape == null) {
             this@sharedBoundsWithMotion.sharedBounds(
-                boundsTransform = { _, _ -> motionScheme.sharedBoundsSpec() },
+                boundsTransform = effectiveBoundsTransform,
                 enter = fadeIn(motionScheme.slowEffectsSpec()),
                 exit = fadeOut(motionScheme.slowEffectsSpec()),
                 sharedContentState = sharedContentState,
@@ -43,7 +50,7 @@ public fun Modifier.sharedBoundsWithMotion(
             )
         } else {
             this@sharedBoundsWithMotion.sharedBounds(
-                boundsTransform = { _, _ -> motionScheme.sharedBoundsSpec() },
+                boundsTransform = effectiveBoundsTransform,
                 enter = fadeIn(motionScheme.slowEffectsSpec()),
                 exit = fadeOut(motionScheme.slowEffectsSpec()),
                 sharedContentState = sharedContentState,
@@ -79,6 +86,8 @@ public fun Modifier.sharedBoundsWithMotion(
  *   while a shared animation is running. The overlay draws above every overlay entry, so pass
  *   `false` when the bounds should keep the order of the entry they are composed in, for example a
  *   menu whose button is lifted into an entry above the panel.
+ * @param boundsTransform an optional direction-aware bounds animation, or `null` to use
+ *   [sharedBoundsSpec]
  */
 @Composable
 public fun Modifier.overlaySharedBounds(
@@ -86,6 +95,7 @@ public fun Modifier.overlaySharedBounds(
     shape: Shape = RectangleShape,
     resizeMode: ResizeMode = ResizeMode.RemeasureToBounds,
     renderInOverlayDuringTransition: Boolean = true,
+    boundsTransform: BoundsTransform? = null,
 ): Modifier {
     if (sharedContentState == null || !SpatialMotionEnabled) return this
     val sharedTransitionScope = LocalSharedTransitionScope.current ?: return this
@@ -97,6 +107,7 @@ public fun Modifier.overlaySharedBounds(
             resizeMode = resizeMode,
             renderInOverlayDuringTransition = renderInOverlayDuringTransition,
             shape = shape,
+            boundsTransform = boundsTransform,
         )
     }
 }

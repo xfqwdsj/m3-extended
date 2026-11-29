@@ -7,6 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
@@ -19,10 +20,12 @@ import top.ltfan.m3x.overlay.OverlayHostState
 class OverlaySheetEnabledValuesTest {
 
     @Test
-    fun shortSheetRetainsEnabledPartialAnchorAtItsExpandedPosition() = runComposeUiTest {
+    fun shortSheetShowsHalfItsContentAtTheEnabledPartialAnchor() = runComposeUiTest {
         lateinit var state: OverlayBottomSheetState
         val contentHeight = mutableStateOf(80.dp)
+        var halfHeightPx = 0f
         setContent {
+            halfHeightPx = with(LocalDensity.current) { (contentHeight.value.roundToPx() / 2f) }
             ProvideM3xMaterialRendering {
                 MaterialTheme {
                     OverlayHost(remember { OverlayHostState() }) {
@@ -42,13 +45,18 @@ class OverlaySheetEnabledValuesTest {
         runOnIdle {
             assertTrue(state.hasPartiallyExpandedState)
             assertEquals(
-                state.anchorOffset(OverlayBottomSheetValue.Expanded),
+                state.anchorOffset(OverlayBottomSheetValue.Expanded) + halfHeightPx,
                 state.anchorOffset(OverlayBottomSheetValue.PartiallyExpanded),
             )
         }
-        runOnIdle { contentHeight.value = 800.dp }
-        waitUntil(timeoutMillis = 5_000) {
-            state.currentValue == OverlayBottomSheetValue.Expanded && !state.isAnimationRunning
+        runOnIdle { contentHeight.value = 160.dp }
+        waitForIdle()
+        runOnIdle {
+            assertEquals(OverlayBottomSheetValue.PartiallyExpanded, state.currentValue)
+            assertEquals(
+                state.anchorOffset(OverlayBottomSheetValue.Expanded) + halfHeightPx,
+                state.anchorOffset(OverlayBottomSheetValue.PartiallyExpanded),
+            )
         }
     }
 }

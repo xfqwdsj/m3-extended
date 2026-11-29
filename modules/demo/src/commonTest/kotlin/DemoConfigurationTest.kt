@@ -21,6 +21,7 @@ import top.ltfan.m3x.compose.ui.accessibility.AccessibilityPreferences
 import top.ltfan.m3x.datastore.compose.storeHost
 import top.ltfan.m3x.material.backdrop.BackdropPresets
 import top.ltfan.m3x.material.backdrop.theme.BackdropAdaptation
+import top.ltfan.m3x.overlay.DefaultSharedElementTransitionsEnabled
 import top.ltfan.m3x.settingspage.SettingsCommit
 import top.ltfan.m3x.settingspage.SettingsCommitResult
 import top.ltfan.m3x.settingspage.SettingsItem
@@ -247,6 +248,10 @@ class DemoConfigurationTest {
         assertTrue(prefs.effects.highlight && prefs.effects.shadow && prefs.effects.innerShadow)
         assertFalse(prefs.effects.adaptation)
         assertTrue(prefs.effects.interaction)
+        assertEquals(
+            DefaultSharedElementTransitionsEnabled,
+            prefs.effects.sharedElementTransitions,
+        )
         for ((preset, theme) in
             listOf(
                 MaterialPreset.Blur to BackdropPresets.MaterialBlur,

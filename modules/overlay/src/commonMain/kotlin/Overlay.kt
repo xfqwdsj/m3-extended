@@ -20,6 +20,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
@@ -201,6 +202,22 @@ public class OverlayHostState {
 public val LocalOverlayHost: ProvidableCompositionLocal<OverlayHostState?> =
     staticCompositionLocalOf {
         null
+    }
+
+/** The default value of [LocalSharedElementTransitionsEnabled]. */
+public const val DefaultSharedElementTransitionsEnabled: Boolean = false
+
+/**
+ * Controls whether M3X wrapper components opt into shared-element transitions.
+ *
+ * The default is [DefaultSharedElementTransitionsEnabled]. Settings editors and FAB menus use
+ * ordinary overlay transitions by default. Provide `true` to opt into shared bounds. Reduced motion
+ * bypasses shared transitions. Basic overlay components accept shared content states directly and
+ * apply the same motion policy.
+ */
+public val LocalSharedElementTransitionsEnabled: ProvidableCompositionLocal<Boolean> =
+    compositionLocalOf {
+        DefaultSharedElementTransitionsEnabled
     }
 
 /**
@@ -565,6 +582,7 @@ public fun Overlay(
     val accessibilitySettings = LocalAccessibilitySettings.current
     val blurEnabled = LocalBlurEnabled.current
     val blurAnimationEnabled = LocalBlurAnimationEnabled.current
+    val sharedElementTransitionsEnabled = LocalSharedElementTransitionsEnabled.current
     entry.provideCallerValues = { hostedContent ->
         provideCallerValues {
             CompositionLocalProvider(
@@ -572,6 +590,7 @@ public fun Overlay(
                 LocalAccessibilitySettings provides accessibilitySettings,
                 LocalBlurEnabled provides blurEnabled,
                 LocalBlurAnimationEnabled provides blurAnimationEnabled,
+                LocalSharedElementTransitionsEnabled provides sharedElementTransitionsEnabled,
                 content = hostedContent,
             )
         }

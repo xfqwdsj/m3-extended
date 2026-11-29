@@ -100,6 +100,7 @@ import top.ltfan.m3x.material.overlay.IconButtonWithTooltip
 import top.ltfan.m3x.material.theme.rememberAdaptiveCornerRadii
 import top.ltfan.m3x.material.theming.capsule.capsuleShapes
 import top.ltfan.m3x.material.theming.roundedShapes
+import top.ltfan.m3x.overlay.LocalSharedElementTransitionsEnabled
 import top.ltfan.m3x.overlay.OverlayHost
 import top.ltfan.m3x.overlay.OverlayHostState
 
@@ -140,6 +141,7 @@ private fun DemoAppContent(storeFile: StoreFile) {
         LocalProgressiveBlurMode provides prefs.effects.progressiveBlurMode(),
         LocalHighlightSdfSettings provides prefs.effects.highlightSdfSettings(),
         LocalBlurAnimationEnabled provides prefs.effects.blurAnimation,
+        LocalSharedElementTransitionsEnabled provides prefs.effects.sharedElementTransitions,
         LocalDensity provides
             Density(density.density, density.fontScale * prefs.appearance.fontScale),
     ) {

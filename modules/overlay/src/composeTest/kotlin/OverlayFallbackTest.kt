@@ -28,6 +28,17 @@ import top.ltfan.m3x.material.overlay.OverlayDialogProperties
 
 class OverlayFallbackTest {
     @Test
+    fun sharedElementTransitionsDefaultToThePublicConstant() = runComposeUiTest {
+        var observed: Boolean? = null
+        setContent {
+            val current = LocalSharedElementTransitionsEnabled.current
+            SideEffect { observed = current }
+        }
+        waitForIdle()
+        assertEquals(DefaultSharedElementTransitionsEnabled, observed)
+    }
+
+    @Test
     fun hiddenOverlayWithoutHostFailsOutsideInspectionMode() = runComposeUiTest {
         val error =
             assertFailsWith<IllegalStateException> {

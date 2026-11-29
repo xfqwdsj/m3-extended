@@ -84,19 +84,23 @@ public fun Modifier.blurTransition(
 
 /**
  * Registers blur and fading with the context visibility transition so exit content stays composed
- * until the animation completes. Set [fade] to false when an enclosing transition owns opacity.
+ * until the animation completes. [enterSpec] drives appearance and [exitSpec] drives disappearance.
+ * Set [fade] to false when an enclosing transition owns opacity.
  */
 @Composable
 context(scope: AnimatedVisibilityScope)
 public fun Modifier.blurEnterExit(
+    enterSpec: FiniteAnimationSpec<Float>,
+    exitSpec: FiniteAnimationSpec<Float>,
     maxRadius: Dp = DefaultEnterExitBlurRadius,
-    animationSpec: FiniteAnimationSpec<Float>,
     edgeTreatment: BlurredEdgeTreatment = BlurredEdgeTreatment.Unbounded,
     fade: Boolean = true,
 ): Modifier {
     val progress =
         scope.transition.animateFloat(
-            transitionSpec = { animationSpec },
+            transitionSpec = {
+                if (targetState == EnterExitState.Visible) enterSpec else exitSpec
+            },
             label = "BlurVisibility",
         ) {
             if (it == EnterExitState.Visible) 1f else 0f
@@ -112,21 +116,26 @@ public fun Modifier.blurEnterExit(
  */
 @Composable
 public fun AnimatedVisibilityScope.BlurEnterExit(
+    enterSpec: FiniteAnimationSpec<Float>,
+    exitSpec: FiniteAnimationSpec<Float>,
     modifier: Modifier = Modifier,
     maxRadius: Dp = DefaultEnterExitBlurRadius,
     edgeTreatment: BlurredEdgeTreatment = BlurredEdgeTreatment.Unbounded,
-    animationSpec: FiniteAnimationSpec<Float>,
     fade: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    Box(modifier.blurEnterExit(maxRadius, animationSpec, edgeTreatment, fade), content = content)
+    Box(
+        modifier.blurEnterExit(enterSpec, exitSpec, maxRadius, edgeTreatment, fade),
+        content = content,
+    )
 }
 
 /** Animates visibility with caller-owned spatial transitions and foreground optics. */
 @Composable
 context(transition: Transition<Boolean>)
 public fun AnimatedVisibilityWithBlur(
-    animationSpec: FiniteAnimationSpec<Float>,
+    enterSpec: FiniteAnimationSpec<Float>,
+    exitSpec: FiniteAnimationSpec<Float>,
     modifier: Modifier = Modifier,
     maxRadius: Dp = DefaultEnterExitBlurRadius,
     edgeTreatment: BlurredEdgeTreatment = BlurredEdgeTreatment.Unbounded,
@@ -142,7 +151,8 @@ public fun AnimatedVisibilityWithBlur(
         modifier = modifier,
     ) {
         BlurEnterExit(
-            animationSpec = animationSpec,
+            enterSpec = enterSpec,
+            exitSpec = exitSpec,
             maxRadius = maxRadius,
             edgeTreatment = edgeTreatment,
         ) {
@@ -155,7 +165,8 @@ public fun AnimatedVisibilityWithBlur(
 @Composable
 public fun AnimatedVisibilityWithBlur(
     visible: Boolean,
-    animationSpec: FiniteAnimationSpec<Float>,
+    enterSpec: FiniteAnimationSpec<Float>,
+    exitSpec: FiniteAnimationSpec<Float>,
     modifier: Modifier = Modifier,
     maxRadius: Dp = DefaultEnterExitBlurRadius,
     edgeTreatment: BlurredEdgeTreatment = BlurredEdgeTreatment.Unbounded,
@@ -173,7 +184,8 @@ public fun AnimatedVisibilityWithBlur(
         label = label,
     ) {
         BlurEnterExit(
-            animationSpec = animationSpec,
+            enterSpec = enterSpec,
+            exitSpec = exitSpec,
             maxRadius = maxRadius,
             edgeTreatment = edgeTreatment,
         ) {
@@ -186,7 +198,8 @@ public fun AnimatedVisibilityWithBlur(
 @Composable
 public fun <S> AnimatedContentWithBlur(
     targetState: S,
-    animationSpec: FiniteAnimationSpec<Float>,
+    enterSpec: FiniteAnimationSpec<Float>,
+    exitSpec: FiniteAnimationSpec<Float>,
     modifier: Modifier = Modifier,
     maxRadius: Dp = DefaultEnterExitBlurRadius,
     edgeTreatment: BlurredEdgeTreatment = BlurredEdgeTreatment.Unbounded,
@@ -208,7 +221,8 @@ public fun <S> AnimatedContentWithBlur(
         contentKey = contentKey,
     ) { state ->
         BlurEnterExit(
-            animationSpec = animationSpec,
+            enterSpec = enterSpec,
+            exitSpec = exitSpec,
             maxRadius = maxRadius,
             edgeTreatment = edgeTreatment,
         ) {

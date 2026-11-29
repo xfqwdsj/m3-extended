@@ -339,6 +339,10 @@ class OverlayScrimAnimationTest {
                 mainClock.advanceTimeBy(16)
                 assertNear(0f, sampleRed(), 0.02f)
             }
+            mainClock.advanceTimeUntil {
+                sheetState.currentValue == OverlayBottomSheetValue.PartiallyExpanded &&
+                    !sheetState.isAnimationRunning
+            }
         }
         val hiddenOffset = sheetState.anchorOffset(OverlayBottomSheetValue.Hidden)
         val shownOffset = sheetState.requireOffset()

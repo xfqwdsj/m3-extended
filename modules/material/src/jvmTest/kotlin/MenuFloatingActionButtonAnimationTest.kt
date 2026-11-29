@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.DropdownMenuPopupPositionProvider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -15,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
@@ -27,11 +30,11 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.PopupPositionProvider
 import kotlin.test.Test
 import kotlin.test.assertTrue
 import top.ltfan.m3x.material.bundle.ProvideM3xMaterialRendering
 import top.ltfan.m3x.material.overlay.MenuFloatingActionButton
+import top.ltfan.m3x.overlay.LocalSharedElementTransitionsEnabled
 import top.ltfan.m3x.overlay.OverlayHost
 import top.ltfan.m3x.overlay.OverlayHostState
 
@@ -93,35 +96,45 @@ class MenuFloatingActionButtonAnimationTest {
         var expanded by mutableStateOf(false)
         setContent {
             ProvideM3xMaterialRendering {
-                MaterialTheme {
-                    Box(Modifier.fillMaxSize().background(Color.White).testTag("layering-scene")) {
-                        OverlayHost(remember { OverlayHostState() }) {
-                            Box(Modifier.fillMaxSize()) {
-                                MenuFloatingActionButton(
-                                    expanded = { expanded },
-                                    onExpandedChange = { expanded = it },
-                                    modifier =
-                                        Modifier.align(Alignment.Center).testTag("layering-button"),
-                                    containerColor = Color.Blue,
-                                    contentColor = Color.White,
-                                    popupPositionProvider =
-                                        object : PopupPositionProvider {
-                                            override fun calculatePosition(
-                                                anchorBounds: IntRect,
-                                                windowSize: IntSize,
-                                                layoutDirection: LayoutDirection,
-                                                popupContentSize: IntSize,
-                                            ): IntOffset = anchorBounds.topLeft
+                CompositionLocalProvider(LocalSharedElementTransitionsEnabled provides true) {
+                    MaterialTheme {
+                        Box(
+                            Modifier.fillMaxSize()
+                                .background(Color.White)
+                                .testTag("layering-scene"),
+                        ) {
+                            OverlayHost(remember { OverlayHostState() }) {
+                                Box(Modifier.fillMaxSize()) {
+                                    MenuFloatingActionButton(
+                                        expanded = { expanded },
+                                        onExpandedChange = { expanded = it },
+                                        modifier =
+                                            Modifier.align(Alignment.Center)
+                                                .testTag("layering-button"),
+                                        containerColor = Color.Blue,
+                                        contentColor = Color.White,
+                                        popupPositionProvider =
+                                            object : DropdownMenuPopupPositionProvider {
+                                                override val transformOrigin =
+                                                    TransformOrigin.Center
+
+                                                override fun calculatePosition(
+                                                    anchorBounds: IntRect,
+                                                    windowSize: IntSize,
+                                                    layoutDirection: LayoutDirection,
+                                                    popupContentSize: IntSize,
+                                                ): IntOffset = anchorBounds.topLeft
+                                            },
+                                        buttonContent = {},
+                                        menuContent = {
+                                            Box(
+                                                Modifier.size(240.dp, 200.dp)
+                                                    .background(Color.Red)
+                                                    .testTag("layering-panel"),
+                                            )
                                         },
-                                    buttonContent = {},
-                                    menuContent = {
-                                        Box(
-                                            Modifier.size(240.dp, 200.dp)
-                                                .background(Color.Red)
-                                                .testTag("layering-panel"),
-                                        )
-                                    },
-                                )
+                                    )
+                                }
                             }
                         }
                     }
@@ -183,26 +196,28 @@ class MenuFloatingActionButtonAnimationTest {
         var expanded by mutableStateOf(false)
         setContent {
             ProvideM3xMaterialRendering {
-                MaterialTheme {
-                    Box(Modifier.fillMaxSize().background(Color.White).testTag("scene")) {
-                        OverlayHost(remember { OverlayHostState() }) {
-                            Box(Modifier.fillMaxSize().padding(80.dp)) {
-                                MenuFloatingActionButton(
-                                    expanded = { expanded },
-                                    onExpandedChange = { expanded = it },
-                                    modifier =
-                                        Modifier.align(Alignment.BottomEnd).testTag("menu-fab"),
-                                    containerColor = Color.White,
-                                    contentColor = Color.Black,
-                                    buttonContent = { Text("FAB") },
-                                    menuContent = {
-                                        Box(
-                                            Modifier.size(240.dp, 200.dp)
-                                                .background(Color.Red)
-                                                .testTag("panel"),
-                                        )
-                                    },
-                                )
+                CompositionLocalProvider(LocalSharedElementTransitionsEnabled provides true) {
+                    MaterialTheme {
+                        Box(Modifier.fillMaxSize().background(Color.White).testTag("scene")) {
+                            OverlayHost(remember { OverlayHostState() }) {
+                                Box(Modifier.fillMaxSize().padding(80.dp)) {
+                                    MenuFloatingActionButton(
+                                        expanded = { expanded },
+                                        onExpandedChange = { expanded = it },
+                                        modifier =
+                                            Modifier.align(Alignment.BottomEnd).testTag("menu-fab"),
+                                        containerColor = Color.White,
+                                        contentColor = Color.Black,
+                                        buttonContent = { Text("FAB") },
+                                        menuContent = {
+                                            Box(
+                                                Modifier.size(240.dp, 200.dp)
+                                                    .background(Color.Red)
+                                                    .testTag("panel"),
+                                            )
+                                        },
+                                    )
+                                }
                             }
                         }
                     }

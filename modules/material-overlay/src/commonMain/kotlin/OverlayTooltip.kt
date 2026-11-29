@@ -16,8 +16,10 @@
 
 package top.ltfan.m3x.material.overlay
 
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionScope.SharedContentState
-import androidx.compose.animation.scaleIn
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.MutatorMutex
@@ -35,11 +37,11 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
@@ -47,6 +49,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -55,6 +59,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -67,7 +72,6 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -77,14 +81,10 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.window.PopupPositionProvider
-import kotlin.jvm.JvmInline
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CoroutineScope
@@ -101,6 +101,7 @@ import top.ltfan.m3x.material.MaterialSurfaceEffects
 import top.ltfan.m3x.material.MaterialSurfaceRole
 import top.ltfan.m3x.material.materialSurface
 import top.ltfan.m3x.material.rememberSurfaceAppearance
+import top.ltfan.m3x.overlay.LocalOverlayAnimatedVisibilityScope
 import top.ltfan.m3x.overlay.OverlayBackHandler
 import top.ltfan.m3x.overlay.OverlayBounds
 import top.ltfan.m3x.overlay.OverlayHandle
@@ -128,9 +129,6 @@ public object OverlayTooltipDefaults {
     /** The default shape of a plain tooltip. */
     public val plainTooltipContainerShape: Shape
         @Composable inline get() = TooltipDefaults.plainTooltipContainerShape
-
-    /** The spacing between a tooltip and its anchor. */
-    public val SpacingBetweenTooltipAndAnchor: Dp = 4.dp
 
     internal val TooltipDuration = 1500.milliseconds
 
@@ -208,7 +206,8 @@ public fun OverlayPlainTooltip(
  * @param tooltip the content of the tooltip
  * @param state the state of the tooltip's visibility
  * @param modifier the [Modifier] to be applied to the anchor
- * @param positionProvider provides the position of the tooltip relative to the anchor
+ * @param positionProvider positions the tooltip relative to the anchor. By default,
+ *   [TooltipDefaults.rememberTooltipPositionProvider] prefers [TooltipAnchorPosition.Above].
  * @param onDismissRequest called when any touch or mouse button is pressed outside a focusable
  *   tooltip, or on Back or its accessible Dismiss action; by default the tooltip dismisses itself
  * @param focusable whether the tooltip takes the focus and covers the content around it while it is
@@ -226,12 +225,14 @@ public fun OverlayPlainTooltip(
  *   overlay, usually the shape of the tooltip
  * @param content the anchor content
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 public fun OverlayTooltipBox(
     tooltip: @Composable () -> Unit,
     state: OverlayTooltipState,
     modifier: Modifier = Modifier,
-    positionProvider: PopupPositionProvider = rememberOverlayTooltipPositionProvider(),
+    positionProvider: PopupPositionProvider =
+        TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
     onDismissRequest: (() -> Unit)? = null,
     focusable: Boolean = false,
     enableUserInput: Boolean = true,
@@ -280,9 +281,10 @@ public fun OverlayTooltipBox(
         }
     }
 
+    val effectiveSharedContentState = sharedContentState.takeIf { SpatialMotionEnabled }
     MaterialOverlay(
         entry = entry,
-        sharedContentState = sharedContentState.takeIf { SpatialMotionEnabled },
+        sharedContentState = effectiveSharedContentState,
         modal = false,
         // The host reads the tooltip state in its own composition. The tooltip transition starts in
         // the frame that state changes. A shared animation then reads the tooltip's bounds at the
@@ -305,17 +307,15 @@ public fun OverlayTooltipBox(
                     onCommit = dismissRequest,
                 )
             else null,
-        // The tooltip fades in and out like the platform tooltip.
-        enter =
-            scaleIn(
-                initialScale = 1f,
-                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-            ),
         exit =
-            scaleOut(
-                targetScale = 1f,
-                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-            ),
+            if (effectiveSharedContentState != null) {
+                scaleOut(
+                    targetScale = 1f,
+                    animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                )
+            } else {
+                ExitTransition.None
+            },
     ) {
         val paneDescription = OverlayStrings.tooltipPaneDescription()
         val dismissActionLabel = OverlayStrings.dismissTooltip()
@@ -326,7 +326,7 @@ public fun OverlayTooltipBox(
             paneDescription = paneDescription,
             dismissActionLabel = dismissActionLabel,
             onDismissRequest = dismissRequest,
-            sharedContentState = sharedContentState,
+            sharedContentState = effectiveSharedContentState,
             sharedClipShape = sharedClipShape,
             focusRequester = tooltipFocusRequester,
             isFocusable = isFocusable,
@@ -350,6 +350,11 @@ public fun OverlayTooltipBox(
         content = content,
     )
 
+    LaunchedEffect(state) {
+        if (state is OverlayTooltipStateImpl && state.consumePendingRestore()) {
+            state.show()
+        }
+    }
     DisposableEffect(state) { onDispose { state.onDispose() } }
 }
 
@@ -367,7 +372,19 @@ private fun TooltipPopup(
     isFocusable: () -> Boolean,
     tooltip: @Composable () -> Unit,
 ) {
-    val effectiveSharedContentState = sharedContentState.takeIf { SpatialMotionEnabled }
+    val motionScheme = MaterialTheme.motionScheme
+    val transition = LocalOverlayAnimatedVisibilityScope.current?.transition
+    val scale =
+        if (sharedContentState == null && SpatialMotionEnabled && transition != null) {
+            transition.animateFloat(
+                transitionSpec = { motionScheme.fastSpatialSpec() },
+                label = "TooltipScale",
+            ) {
+                if (it == EnterExitState.Visible) 1f else 0.8f
+            }
+        } else {
+            null
+        }
     val layoutDirection = LocalLayoutDirection.current
     val containerSize = LocalWindowInfo.current.containerSize
     // The tooltip only takes the focus while it is focusable: a plain tooltip stays out of the
@@ -402,8 +419,19 @@ private fun TooltipPopup(
             ),
         ) {
             Box(
-                Modifier.overlaySharedBounds(effectiveSharedContentState, sharedClipShape)
-                    .overlayBlur(fade = effectiveSharedContentState == null)
+                Modifier.overlaySharedBounds(sharedContentState, sharedClipShape)
+                    .overlayBlur(
+                        fade = sharedContentState == null,
+                        enterSpec = motionScheme.fastEffectsSpec(),
+                    )
+                    .then(
+                        if (scale == null) Modifier
+                        else
+                            Modifier.graphicsLayer {
+                                scaleX = scale.value
+                                scaleY = scale.value
+                            },
+                    )
                     .overlayContentBounds(bounds)
                     .then(focusModifier)
                     .semantics {
@@ -606,7 +634,7 @@ private fun Modifier.keyboardBehavior(
  */
 @Stable
 public interface OverlayTooltipState {
-    /** Whether the tooltip is currently being shown or animating out. */
+    /** Whether the host should show the tooltip. The host retains the panel during exit. */
     public val isVisible: Boolean
 
     /**
@@ -631,14 +659,18 @@ public interface OverlayTooltipState {
     public fun onDispose()
 }
 
-/** Creates and remembers a [OverlayTooltipState]. */
+/** Remembers tooltip state and restores visibility for an open persistent tooltip. */
 @Composable
 public fun rememberOverlayTooltipState(
     initialIsVisible: Boolean = false,
     isPersistent: Boolean = false,
     mutatorMutex: MutatorMutex = OverlayTooltipDefaults.GlobalMutatorMutex,
 ): OverlayTooltipState =
-    remember(isPersistent, mutatorMutex) {
+    rememberSaveable(
+        isPersistent,
+        mutatorMutex,
+        saver = OverlayTooltipStateImpl.saver(isPersistent, mutatorMutex),
+    ) {
         OverlayTooltipStateImpl(
             initialIsVisible = initialIsVisible,
             isPersistent = isPersistent,
@@ -656,9 +688,17 @@ private class OverlayTooltipStateImpl(
         private set
 
     /** The continuation used to clean up the show call. */
-    private var job: (CancellableContinuation<Unit>)? = null
+    private var job: CancellableContinuation<Unit>? = null
+    private var pendingShowOnRestore = false
+
+    fun consumePendingRestore(): Boolean {
+        val pending = pendingShowOnRestore
+        pendingShowOnRestore = false
+        return pending
+    }
 
     override suspend fun show(mutatePriority: MutatePriority) {
+        pendingShowOnRestore = false
         val cancellableShow: suspend () -> Unit = {
             suspendCancellableCoroutine { continuation ->
                 isVisible = true
@@ -682,6 +722,7 @@ private class OverlayTooltipStateImpl(
     }
 
     override fun dismiss() {
+        pendingShowOnRestore = false
         isVisible = false
         // Ends the show call of this tooltip: a persistent tooltip holds the mutator mutex until
         // its
@@ -694,155 +735,23 @@ private class OverlayTooltipStateImpl(
     override fun onDispose() {
         job?.cancel()
     }
-}
 
-/**
- * Remembers a [PopupPositionProvider] that places a tooltip relative to its anchor: horizontally it
- * centers on the anchor and falls back to the anchor edges, vertically it prefers to be above the
- * anchor and falls back to below it. A tooltip that fits on neither side is kept inside the window.
- *
- * @param positioning where the tooltip is placed relative to the anchor
- * @param spacingBetweenTooltipAndAnchor the spacing between the tooltip and the anchor
- */
-@Composable
-public fun rememberOverlayTooltipPositionProvider(
-    positioning: OverlayTooltipAnchorPosition = OverlayTooltipAnchorPosition.Above,
-    spacingBetweenTooltipAndAnchor: Dp = OverlayTooltipDefaults.SpacingBetweenTooltipAndAnchor,
-): PopupPositionProvider {
-    val tooltipAnchorSpacing =
-        with(LocalDensity.current) { spacingBetweenTooltipAndAnchor.roundToPx() }
-    return remember(tooltipAnchorSpacing, positioning) {
-        TooltipPositionProviderImpl(positioning, tooltipAnchorSpacing)
-    }
-}
-
-/** Where a tooltip is placed relative to its anchor. */
-@Immutable
-@JvmInline
-public value class OverlayTooltipAnchorPosition private constructor(private val value: Int) {
-    public companion object {
-        /** Places the tooltip above the anchor. */
-        public val Above: OverlayTooltipAnchorPosition = OverlayTooltipAnchorPosition(1)
-
-        /** Places the tooltip below the anchor. */
-        public val Below: OverlayTooltipAnchorPosition = OverlayTooltipAnchorPosition(2)
-
-        /** Places the tooltip to the left of the anchor. */
-        public val Left: OverlayTooltipAnchorPosition = OverlayTooltipAnchorPosition(3)
-
-        /** Places the tooltip to the right of the anchor. */
-        public val Right: OverlayTooltipAnchorPosition = OverlayTooltipAnchorPosition(4)
-    }
-
-    override fun toString(): String =
-        when (this) {
-            Above -> "Above"
-            Below -> "Below"
-            Left -> "Left"
-            Right -> "Right"
-            else -> "Invalid"
-        }
-}
-
-private class TooltipPositionProviderImpl(
-    private val positioning: OverlayTooltipAnchorPosition,
-    private val tooltipAnchorSpacing: Int,
-) : PopupPositionProvider {
-    override fun calculatePosition(
-        anchorBounds: IntRect,
-        windowSize: IntSize,
-        layoutDirection: LayoutDirection,
-        popupContentSize: IntSize,
-    ): IntOffset {
-        val position =
-            when (positioning) {
-                OverlayTooltipAnchorPosition.Left -> leftPositioning(anchorBounds, popupContentSize)
-                OverlayTooltipAnchorPosition.Right ->
-                    rightPositioning(anchorBounds, popupContentSize, windowSize)
-
-                OverlayTooltipAnchorPosition.Below ->
-                    belowPositioning(anchorBounds, popupContentSize, windowSize)
-
-                else -> abovePositioning(anchorBounds, popupContentSize, windowSize)
-            }
-        // A tooltip that does not fit next to its anchor on either side is kept inside the window,
-        // which can bring it over the anchor.
-        return IntOffset(
-            x =
-                position.x.coerceIn(
-                    0,
-                    (windowSize.width - popupContentSize.width).coerceAtLeast(0),
-                ),
-            y =
-                position.y.coerceIn(
-                    0,
-                    (windowSize.height - popupContentSize.height).coerceAtLeast(0),
-                ),
-        )
-    }
-
-    private fun leftPositioning(anchorBounds: IntRect, popupContentSize: IntSize): IntOffset {
-        // Horizontal preference: left -> right; vertical preference: center.
-        var x = anchorBounds.left - (popupContentSize.width + tooltipAnchorSpacing)
-        if (x < 0) {
-            // Flip the tooltip to the right when it collides with the left screen edge.
-            x = anchorBounds.right + tooltipAnchorSpacing
-        }
-        val y = (anchorBounds.top + anchorBounds.bottom - popupContentSize.height) / 2
-        return IntOffset(x, y)
-    }
-
-    private fun rightPositioning(
-        anchorBounds: IntRect,
-        popupContentSize: IntSize,
-        windowSize: IntSize,
-    ): IntOffset {
-        // Horizontal preference: right -> left; vertical preference: center.
-        var x = anchorBounds.right + tooltipAnchorSpacing
-        if (x + popupContentSize.width > windowSize.width) {
-            // Flip the tooltip to the left when it collides with the right screen edge.
-            x = anchorBounds.left - (popupContentSize.width + tooltipAnchorSpacing)
-        }
-        val y = (anchorBounds.top + anchorBounds.bottom - popupContentSize.height) / 2
-        return IntOffset(x, y)
-    }
-
-    private fun abovePositioning(
-        anchorBounds: IntRect,
-        popupContentSize: IntSize,
-        windowSize: IntSize,
-    ): IntOffset {
-        // Horizontal preference: middle -> start -> end; vertical preference: above -> below.
-        var x = anchorBounds.left + (anchorBounds.width - popupContentSize.width) / 2
-        if (x < 0) {
-            x = anchorBounds.left
-        } else if (x + popupContentSize.width > windowSize.width) {
-            x = anchorBounds.right - popupContentSize.width
-        }
-
-        var y = anchorBounds.top - popupContentSize.height - tooltipAnchorSpacing
-        if (y < 0) y = anchorBounds.bottom + tooltipAnchorSpacing
-        return IntOffset(x, y)
-    }
-
-    private fun belowPositioning(
-        anchorBounds: IntRect,
-        popupContentSize: IntSize,
-        windowSize: IntSize,
-    ): IntOffset {
-        // Horizontal preference: middle -> start -> end; vertical preference: below -> above.
-        var x = anchorBounds.left + (anchorBounds.width - popupContentSize.width) / 2
-        if (x < 0) {
-            x = anchorBounds.left
-        } else if (x + popupContentSize.width > windowSize.width) {
-            x = anchorBounds.right - popupContentSize.width
-        }
-
-        var y = anchorBounds.bottom + tooltipAnchorSpacing
-        if (y + popupContentSize.height > windowSize.height) {
-            y = anchorBounds.top - popupContentSize.height - tooltipAnchorSpacing
-        }
-        return IntOffset(x, y)
+    companion object {
+        fun saver(
+            isPersistent: Boolean,
+            mutatorMutex: MutatorMutex,
+        ): Saver<OverlayTooltipStateImpl, Boolean> =
+            Saver(
+                save = { it.isPersistent && it.isVisible },
+                restore = {
+                    OverlayTooltipStateImpl(
+                            initialIsVisible = false,
+                            isPersistent = isPersistent,
+                            mutatorMutex = mutatorMutex,
+                        )
+                        .apply { pendingShowOnRestore = it }
+                },
+            )
     }
 }
 

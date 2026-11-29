@@ -173,6 +173,8 @@
     <string name="demo_visual_effects">Visual effects</string>
     <string name="demo_blur">Blur</string>
     <string name="demo_blur_animation">Blur animations</string>
+    <string name="demo_shared_element_transitions">Shared element animations</string>
+    <string name="demo_shared_element_transitions_description">Animate matching settings rows and menu buttons into their overlays with shared bounds. Reduced motion still overrides this setting.</string>
     <string name="demo_progressive_blur">Progressive blur</string>
     <string name="demo_progressive_blur_description">Auto falls back to layered blur. Full draws no material background when its shader is unsupported. Alpha varies opacity instead of blur radius.</string>
     <string name="demo_progressive_auto">Auto</string>

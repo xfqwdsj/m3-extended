@@ -210,9 +210,8 @@ public fun OverlaySnackbarHost(
 }
 
 /**
- * Shows [current] with the structure used by the platform snackbar host. Each snackbar is composed
- * at its own size. Alpha and scale animate on a graphics layer, keeping the layout stable between
- * frames. A new snackbar appears without waiting for a remeasure.
+ * Each snackbar keeps its measured size while its layers animate foreground blur, opacity, and
+ * scale. Retain outgoing messages until their animations finish.
  */
 @Composable
 private fun OverlaySnackbarTransition(
@@ -234,29 +233,25 @@ private fun OverlaySnackbarTransition(
                 val alpha = remember { Animatable(0f) }
                 val scale = remember { Animatable(0.8f) }
                 LaunchedEffect(visible, spatialMotion) {
-                    if (visible) {
-                        // Both properties animate at the same time, so a snackbar never rests
-                        // in
-                        // its small state while one of them finishes first.
-                        coroutineScope {
-                            launch { alpha.animateTo(1f, motionScheme.fastEffectsSpec()) }
-                            launch {
-                                if (spatialMotion)
-                                    scale.animateTo(1f, motionScheme.fastSpatialSpec())
-                                else scale.snapTo(1f)
+                    coroutineScope {
+                        launch {
+                            alpha.animateTo(
+                                if (visible) 1f else 0f,
+                                motionScheme.fastEffectsSpec(),
+                            )
+                        }
+                        launch {
+                            if (spatialMotion) {
+                                scale.animateTo(
+                                    if (visible) 1f else 0.8f,
+                                    motionScheme.fastSpatialSpec(),
+                                )
+                            } else {
+                                scale.snapTo(1f)
                             }
                         }
-                    } else {
-                        coroutineScope {
-                            launch { alpha.animateTo(0f, motionScheme.fastEffectsSpec()) }
-                            launch {
-                                if (spatialMotion)
-                                    scale.animateTo(0.8f, motionScheme.fastSpatialSpec())
-                                else scale.snapTo(1f)
-                            }
-                        }
-                        items.remove(item)
                     }
+                    if (!visible) items.remove(item)
                 }
                 Box(
                     Modifier.blurTransition(

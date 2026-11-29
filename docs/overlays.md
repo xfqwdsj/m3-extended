@@ -36,9 +36,24 @@ remaining a pointer target, including over the former panel area.
 `ProvideLocalSharedTransitionScope`; hosted modal editors still need an overlay host.
 Use the public shared-bounds and anchor helpers to coordinate endpoints.
 
+`SettingsPage` and `MenuFloatingActionButton` use ordinary transitions by default. Provide
+`LocalSharedElementTransitionsEnabled` with a value of `true` around these components to enable
+shared bounds. Use the public `DefaultSharedElementTransitionsEnabled` constant as the default for
+your application's saved preference. Reduced motion uses the ordinary fade. For dialogs, sheets,
+tooltips, and menus, pass a shared content state directly to opt into shared bounds.
+
+Choose a menu's preferred direction with `MenuAnchorPosition` and pass the provider from
+`MenuDefaults.rememberDropdownMenuPopupPositionProvider` to the menu. The provider selects a
+fallback when space is limited. The FAB menu prefers placement above its button and applies
+`MenuFloatingActionButtonDefaults.AnchorSpacing` along the resolved edge, limited by available
+space. For tooltips, use `TooltipDefaults.rememberTooltipPositionProvider`.
+
 Sources: [host and lifetime](../modules/overlay/src/commonMain/kotlin/Overlay.kt),
 [shared bounds](../modules/material-overlay/src/commonMain/kotlin/SharedTransitionBounds.kt), and
 [anchors](../modules/material-overlay/src/commonMain/kotlin/SharedTransitionAnchor.kt).
+Menu motion and direction regressions:
+[ordinary transition](../modules/material-overlay/src/jvmTest/kotlin/MenuOrdinaryTransitionTest.kt)
+and [anchor edges](../modules/material-overlay/src/jvmTest/kotlin/MenuTransitionShapeTest.kt).
 
 ## Dismissal contract
 

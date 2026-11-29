@@ -17,12 +17,12 @@
 package top.ltfan.m3x.material.overlay
 
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionScope.SharedContentState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
@@ -51,8 +51,10 @@ import androidx.compose.foundation.style.styleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CheckableDropdownMenuItem as MaterialCheckableDropdownMenuItem
 import androidx.compose.material3.DropdownMenuItem as MaterialDropdownMenuItem
+import androidx.compose.material3.DropdownMenuPopupPositionProvider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorPosition
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.MenuGroupShapes
 import androidx.compose.material3.MenuItemColors
@@ -68,11 +70,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -99,16 +101,14 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
-import androidx.compose.ui.window.PopupPositionProvider
-import kotlin.math.max
-import kotlin.math.min
+import androidx.compose.ui.util.lerp
+import kotlin.math.sqrt
 import top.ltfan.m3x.compose.foundation.keepSizeWhenLookingAhead
 import top.ltfan.m3x.compose.ui.accessibility.SpatialMotionEnabled
 import top.ltfan.m3x.material.MaterialSurfaceEffects
@@ -130,102 +130,85 @@ internal val OverlayMenuVerticalPadding = 8.dp
 // Menu open/close animation.
 private const val ExpandedScaleTarget = 1f
 private const val ClosedScaleTarget = 0.8f
+private val AnimatedPanelOffset = 10.dp
 
-/**
- * Calculates the transform origin of a menu relative to its anchor, so the menu grows out of the
- * anchor edge it is aligned with.
- *
- * @param anchorBounds the bounds of the anchor in window coordinates
- * @param menuBounds the bounds of the menu in window coordinates
- */
-internal fun calculateMenuTransformOrigin(
-    anchorBounds: IntRect,
-    menuBounds: IntRect,
-): TransformOrigin =
-    TransformOrigin(
-        pivot(
-            menuStart = menuBounds.left,
-            menuEnd = menuBounds.right,
-            anchorStart = anchorBounds.left,
-            anchorEnd = anchorBounds.right,
-        ),
-        pivot(
-            menuStart = menuBounds.top,
-            menuEnd = menuBounds.bottom,
-            anchorStart = anchorBounds.top,
-            anchorEnd = anchorBounds.bottom,
-        ),
-    )
-
-/**
- * The fractional position of the anchor inside the menu along one axis: the menu edge nearest the
- * anchor when the anchor lies outside the menu, and the center of their intersection when they
- * overlap.
- */
-private fun pivot(
-    menuStart: Int,
-    menuEnd: Int,
-    anchorStart: Int,
-    anchorEnd: Int,
-): Float =
-    when {
-        menuStart >= anchorEnd -> 0f
-        menuEnd <= anchorStart -> 1f
-        menuEnd - menuStart == 0 -> 0f
-        else -> {
-            val intersectionCenter = (max(anchorStart, menuStart) + min(anchorEnd, menuEnd)) / 2
-            (intersectionCenter - menuStart).toFloat() / (menuEnd - menuStart)
+/** Unit vector pointing from the placed panel back toward its anchor. */
+internal fun menuTransitionDirection(anchor: IntRect, panel: IntRect): Offset {
+    val x =
+        when {
+            panel.right <= anchor.left -> 1f
+            panel.left >= anchor.right -> -1f
+            else -> 0f
         }
-    }
+    val y =
+        when {
+            panel.bottom <= anchor.top -> 1f
+            panel.top >= anchor.bottom -> -1f
+            else -> 0f
+        }
+    val length = sqrt(x * x + y * y)
+    return if (length > 0f) Offset(x / length, y / length) else Offset.Zero
+}
 
 /**
- * Remembers a [PopupPositionProvider] that places a menu relative to its anchor: it tries to align
- * the menu with the anchor, then to place it on the window edge closer to the anchor, and keeps it
- * inside the window.
- *
- * @param horizontalAlignment the horizontal alignment the menu prefers
- * @param contentOffset the offset from the original position of the menu
- * @param anchorSpacing the spacing between the menu and its anchor
+ * Delegates the official menu positioning result and moves the menu away from the edge it actually
+ * shares with the anchor. Keeping the correction after upstream fallback makes the same spacing
+ * work above, below, before, and after the anchor.
  */
-@Composable
-public fun rememberOverlayMenuPositionProvider(
-    horizontalAlignment: Alignment.Horizontal = Alignment.Start,
-    contentOffset: DpOffset = DpOffset.Zero,
-    anchorSpacing: Dp = OverlayMenuAnchorSpacing,
-): PopupPositionProvider {
-    val density = LocalDensity.current
-    val positionProvider =
-        remember(density, horizontalAlignment, contentOffset, anchorSpacing) {
-            OverlayMenuPositionProvider(
-                contentOffset = contentOffset,
-                density = density,
-                horizontalAlignment = horizontalAlignment,
-                anchorSpacing = with(density) { anchorSpacing.roundToPx() },
+internal class AnchoredDropdownMenuPositionProvider(
+    private val delegate: DropdownMenuPopupPositionProvider,
+    private val anchorSpacing: Int,
+) : DropdownMenuPopupPositionProvider by delegate {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val position =
+            delegate.calculatePosition(
+                anchorBounds = anchorBounds,
+                windowSize = windowSize,
+                layoutDirection = layoutDirection,
+                popupContentSize = popupContentSize,
             )
-        }
-    return remember(positionProvider) {
-        object : PopupPositionProvider {
-            override fun calculatePosition(
-                anchorBounds: IntRect,
-                windowSize: IntSize,
-                layoutDirection: LayoutDirection,
-                popupContentSize: IntSize,
-            ): IntOffset =
-                positionProvider.calculatePosition(
-                    anchorBounds = anchorBounds,
-                    windowSize = windowSize,
-                    layoutDirection = layoutDirection,
-                    menuSize = popupContentSize,
-                )
-        }
+        val menuBounds = IntRect(offset = position, size = popupContentSize)
+        val horizontalAdjustment =
+            when {
+                menuBounds.right <= anchorBounds.left -> -anchorSpacing
+                menuBounds.left >= anchorBounds.right -> anchorSpacing
+                else -> 0
+            }
+        val verticalAdjustment =
+            when {
+                menuBounds.bottom <= anchorBounds.top -> -anchorSpacing
+                menuBounds.top >= anchorBounds.bottom -> anchorSpacing
+                else -> 0
+            }
+        return IntOffset(
+            x =
+                position.x +
+                    horizontalAdjustment.coerceIn(
+                        minOf(0, -menuBounds.left),
+                        maxOf(0, windowSize.width - menuBounds.right),
+                    ),
+            y =
+                position.y +
+                    verticalAdjustment.coerceIn(
+                        minOf(0, -menuBounds.top),
+                        maxOf(0, windowSize.height - menuBounds.bottom),
+                    ),
+        )
     }
 }
 
 /**
  * An in-window menu anchored to its parent layout.
  *
- * The menu scales and fades around a transform origin derived from its anchor. Arrow keys move
- * focus between its items. An outside press or a back press dismisses the menu.
+ * An unshared menu translates from its actual anchor-relative direction and scales around a
+ * transform origin derived from that placement. The surface blur layer owns its alpha transition.
+ * Reduced motion keeps only that alpha transition. Arrow keys move focus between its items. An
+ * outside press or a back press dismisses the menu.
  *
  * The items draw on a renderer-selected panel. The enclosing [OverlayHost] hosts the panel and its
  * interception layer as one overlay entry. They appear and disappear together.
@@ -238,13 +221,16 @@ public fun rememberOverlayMenuPositionProvider(
  * backdrop stacking.
  *
  * The menu is positioned with [popupPositionProvider], which the caller usually obtains from
- * [rememberOverlayMenuPositionProvider].
+ * [MenuDefaults.rememberDropdownMenuPopupPositionProvider] and an explicit [MenuAnchorPosition].
  *
  * @param expanded reads whether the menu is expanded, usually `expanded = { state }`
  * @param onDismissRequest called on a press outside the menu, including any mouse button, or on
  *   Back or the accessible Dismiss action when enabled
  * @param modifier the [Modifier] to be applied to the menu's content
- * @param popupPositionProvider provides the screen position of the menu
+ * @param popupPositionProvider the official Material 3 menu position provider, usually remembered
+ *   from [MenuDefaults.rememberDropdownMenuPopupPositionProvider] with a [MenuAnchorPosition]
+ * @param anchorSpacing the gap added on the edge where the upstream position provider places the
+ *   menu next to its anchor
  * @param scrollState a [ScrollState] to be used by the menu's content for item scrolling
  * @param shape the shape of the menu
  * @param containerColor the container color of the menu
@@ -255,12 +241,12 @@ public fun rememberOverlayMenuPositionProvider(
  * @param dismissOnClickOutside whether any touch or mouse button press outside the menu requests
  *   dismissal immediately
  * @param dismissOnBackPress whether the menu is dismissed by a back press
- * @param animatePanel whether the panel scales and fades in and out on its own. It is skipped while
- *   [sharedContentState] is set, because the shared bounds drive the appearance of the panel then.
+ * @param animatePanel whether the ordinary panel animates its opacity, blur, translation, and
+ *   scale. Reduced motion keeps opacity. Shared bounds use their own appearance transition.
  * @param sharedContentState the state of the shared bounds between the panel and the page element
  *   the menu grows out of, usually created with `rememberSharedContentState`. The page element is
  *   marked with [SharedTransitionAnchor] or with the same bounds API. When it is `null` the menu
- *   keeps its own appearance animation.
+ *   keeps its ordinary appearance animation.
  * @param collapsedShape the panel shape at the hidden endpoint of its visibility transition
  * @param content the content of this menu, typically [OverlayMenuGroup]s of menu items
  */
@@ -269,7 +255,9 @@ public fun OverlayMenu(
     expanded: () -> Boolean,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
-    popupPositionProvider: PopupPositionProvider = rememberOverlayMenuPositionProvider(),
+    popupPositionProvider: DropdownMenuPopupPositionProvider =
+        MenuDefaults.rememberDropdownMenuPopupPositionProvider(MenuAnchorPosition.Below),
+    anchorSpacing: Dp = 0.dp,
     scrollState: ScrollState = rememberScrollState(),
     shape: Shape = MenuDefaults.shape,
     containerColor: Color = MenuDefaults.containerColor,
@@ -286,15 +274,28 @@ public fun OverlayMenu(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val effectiveSharedContentState = sharedContentState.takeIf { SpatialMotionEnabled }
+    val motionScheme = MaterialTheme.motionScheme
+    val sharedBoundsTransform =
+        if (effectiveSharedContentState == null) null
+        else rememberMenuSharedBoundsTransform(expanded)
     val entry = remember { OverlayHandle() }
     val bounds = remember { OverlayBounds() }
     val dismissActionLabel = OverlayStrings.dismissMenu()
     val anchorBounds = remember { mutableStateOf(IntRect.Zero) }
     val stableMenuSize = remember { mutableStateOf(IntSize.Zero) }
-    // The panel scales out of the anchor: the origin is calculated from the bounds of the anchor
-    // and
-    // the placed panel, so it does not depend on the position provider the caller passes in.
+    val anchorSpacingPx = with(LocalDensity.current) { anchorSpacing.roundToPx() }
+    val effectivePositionProvider =
+        remember(popupPositionProvider, anchorSpacingPx) {
+            if (anchorSpacingPx == 0) {
+                popupPositionProvider
+            } else {
+                AnchoredDropdownMenuPositionProvider(popupPositionProvider, anchorSpacingPx)
+            }
+        }
+    // The panel scales around the official provider's transform origin, which follows the actual
+    // position chosen after upstream fallback.
     val transformOriginState = remember { mutableStateOf(TransformOrigin.Center) }
+    val direction = remember { mutableStateOf(Offset.Zero) }
 
     // The anchor is tracked for as long as the menu exists, so the first frame of the opening
     // animation already knows where the button is.
@@ -321,34 +322,22 @@ public fun OverlayMenu(
                 primaryButtonOnly = false,
                 onDismissRequest = onDismissRequest,
             ),
-        // Shared bounds carry the panel's appearance, so its exit stays visible until the bounds
-        // finish traveling. Without shared bounds, the panel uses its own fade.
-        enter =
-            if (effectiveSharedContentState != null) EnterTransition.None
-            else
-                scaleIn(
-                    initialScale = 1f,
-                    animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-                ),
+        // The panel adds its spatial and optical animations to the hosted visibility transition.
+        // Shared bounds also need a leaving endpoint even when ordinary motion is disabled.
         exit =
             if (effectiveSharedContentState != null) {
-                scaleOut(
-                    targetScale = 1f,
-                    animationSpec = MaterialTheme.motionScheme.slowSpatialSpec(),
-                )
+                scaleOut(targetScale = 1f, animationSpec = motionScheme.fastEffectsSpec())
             } else {
-                scaleOut(
-                    targetScale = 1f,
-                    animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-                )
+                ExitTransition.None
             },
     ) {
         OverlayMenuPanel(
             anchorBounds = anchorBounds.value,
             bounds = bounds,
-            popupPositionProvider = popupPositionProvider,
+            popupPositionProvider = effectivePositionProvider,
             stableMenuSize = stableMenuSize,
             transformOriginState = transformOriginState,
+            direction = direction,
             scrollState = scrollState,
             shape =
                 rememberMenuTransitionShape(
@@ -369,6 +358,7 @@ public fun OverlayMenu(
             dismissActionLabel = dismissActionLabel,
             onDismissRequest = onDismissRequest,
             sharedContentState = effectiveSharedContentState,
+            sharedBoundsTransform = sharedBoundsTransform,
             animatePanel = animatePanel && effectiveSharedContentState == null,
             effects = effects,
             content = content,
@@ -410,9 +400,10 @@ private fun AnchorBoundsTracker(bounds: MutableState<IntRect>) {
 private fun OverlayMenuPanel(
     anchorBounds: IntRect,
     bounds: OverlayBounds,
-    popupPositionProvider: PopupPositionProvider,
+    popupPositionProvider: DropdownMenuPopupPositionProvider,
     stableMenuSize: MutableState<IntSize>,
     transformOriginState: MutableState<TransformOrigin>,
+    direction: MutableState<Offset>,
     scrollState: ScrollState,
     shape: Shape,
     containerColor: Color,
@@ -425,6 +416,7 @@ private fun OverlayMenuPanel(
     dismissActionLabel: String,
     onDismissRequest: () -> Unit,
     sharedContentState: SharedContentState?,
+    sharedBoundsTransform: BoundsTransform?,
     animatePanel: Boolean,
     effects: MaterialSurfaceEffects? = null,
     content: @Composable ColumnScope.() -> Unit,
@@ -448,13 +440,14 @@ private fun OverlayMenuPanel(
             layoutDirection = layoutDirection,
             stableSize = stableMenuSize,
             onPlaced = { position, size ->
-                transformOriginState.value =
-                    calculateMenuTransformOrigin(anchorBounds, IntRect(position, size))
+                transformOriginState.value = popupPositionProvider.transformOrigin
+                direction.value = menuTransitionDirection(anchorBounds, IntRect(position, size))
             },
         ),
     ) {
         OverlayMenuSurface(
             transformOriginState = transformOriginState,
+            direction = direction,
             scrollState = scrollState,
             shape = shape,
             containerColor = containerColor,
@@ -487,6 +480,7 @@ private fun OverlayMenuPanel(
                     // order. The button occupies an entry above the menu. It stays above the panel
                     // while the panel grows out of it and shrinks back into it.
                     renderInOverlayDuringTransition = false,
+                    boundsTransform = sharedBoundsTransform,
                 ),
             animatePanel = animatePanel,
             sharedContainer = sharedContentState != null,
@@ -497,12 +491,13 @@ private fun OverlayMenuPanel(
 }
 
 /**
- * The renderer-selected panel of a menu: it scales and fades with the menu transition and grows out
- * of the transform origin.
+ * The menu panel translates along its resolved placement and scales around the provider's transform
+ * origin. Reduced motion keeps the visibility fade.
  */
 @Composable
 private fun OverlayMenuSurface(
     transformOriginState: MutableState<TransformOrigin>,
+    direction: MutableState<Offset>,
     scrollState: ScrollState,
     shape: Shape,
     containerColor: Color,
@@ -519,28 +514,45 @@ private fun OverlayMenuSurface(
 ) {
     val transition = LocalOverlayAnimatedVisibilityScope.current?.transition
     val motionScheme = MaterialTheme.motionScheme
-    val scale =
-        transition
-            ?.animateFloat(
-                label = "OverlayMenuScale",
-                transitionSpec = { motionScheme.defaultSpatialSpec() },
+    val spatialMotion = SpatialMotionEnabled && animatePanel
+    val progress =
+        if (spatialMotion && transition != null) {
+            transition.animateFloat(
+                label = "OverlayMenuProgress",
+                transitionSpec = {
+                    if (targetState == EnterExitState.Visible) {
+                        motionScheme.defaultSpatialSpec()
+                    } else {
+                        motionScheme.fastEffectsSpec()
+                    }
+                },
             ) { state ->
-                if (state == EnterExitState.Visible) ExpandedScaleTarget else ClosedScaleTarget
+                if (state == EnterExitState.Visible) 1f else 0f
             }
-            ?.value ?: ExpandedScaleTarget
-    val spatialMotion = SpatialMotionEnabled
+        } else {
+            null
+        }
     val panelBackdrop = rememberMaterialSurfaceLayer()
-    val transformOrigin = transformOriginState.value
 
     Surface(
         modifier =
-            panelModifier.overlayBlur(!sharedContainer).graphicsLayer {
-                if (animatePanel && spatialMotion) {
-                    scaleX = scale
-                    scaleY = scale
-                }
-                this.transformOrigin = transformOrigin
-            },
+            panelModifier
+                .overlayBlur(enabled = animatePanel)
+                .then(
+                    if (progress == null) Modifier
+                    else
+                        Modifier.graphicsLayer {
+                            val fraction = progress.value
+                            val scale = lerp(ClosedScaleTarget, ExpandedScaleTarget, fraction)
+                            val translation =
+                                direction.value * (AnimatedPanelOffset.toPx() * (1f - fraction))
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = translation.x
+                            translationY = translation.y
+                            transformOrigin = transformOriginState.value
+                        },
+                ),
         shape = shape,
         color = Color.Transparent,
         contentColor = contentColor,

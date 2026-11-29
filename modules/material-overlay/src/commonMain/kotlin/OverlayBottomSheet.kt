@@ -838,10 +838,9 @@ private fun BoxScope.OverlayBottomSheetContent(
                                 val newAnchors = DraggableAnchors {
                                     if (!sheetState.skipHiddenState)
                                         OverlayBottomSheetValue.Hidden at fullHeight
-                                    if (!sheetState.skipPartiallyExpanded) {
+                                    if (!sheetState.skipPartiallyExpanded && size.height != 0) {
                                         OverlayBottomSheetValue.PartiallyExpanded at
-                                            fullHeight -
-                                                minOf(fullHeight / 2f, size.height.toFloat())
+                                            fullHeight - minOf(fullHeight / 2f, size.height / 2f)
                                     }
                                     if (size.height != 0) {
                                         OverlayBottomSheetValue.Expanded at
@@ -854,43 +853,14 @@ private fun BoxScope.OverlayBottomSheetContent(
                                         OverlayBottomSheetValue.Hidden ->
                                             OverlayBottomSheetValue.Hidden
                                         OverlayBottomSheetValue.PartiallyExpanded -> {
-                                            val hasPartiallyExpandedState =
+                                            when {
                                                 newAnchors.hasAnchorFor(
                                                     OverlayBottomSheetValue.PartiallyExpanded,
-                                                )
-                                            val wasConverged =
-                                                sheetState.anchoredDraggableState.anchors.let {
-                                                    it.hasAnchorFor(
-                                                        OverlayBottomSheetValue.PartiallyExpanded,
-                                                    ) &&
-                                                        it.hasAnchorFor(
-                                                            OverlayBottomSheetValue.Expanded,
-                                                        ) &&
-                                                        it.positionOf(
-                                                            OverlayBottomSheetValue
-                                                                .PartiallyExpanded,
-                                                        ) ==
-                                                            it.positionOf(
-                                                                OverlayBottomSheetValue.Expanded,
-                                                            )
-                                                }
-                                            if (
-                                                wasConverged &&
-                                                    newAnchors.hasAnchorFor(
-                                                        OverlayBottomSheetValue.Expanded,
-                                                    )
-                                            ) {
-                                                OverlayBottomSheetValue.Expanded
-                                            } else if (hasPartiallyExpandedState) {
-                                                OverlayBottomSheetValue.PartiallyExpanded
-                                            } else if (
+                                                ) -> OverlayBottomSheetValue.PartiallyExpanded
                                                 newAnchors.hasAnchorFor(
                                                     OverlayBottomSheetValue.Expanded,
-                                                )
-                                            ) {
-                                                OverlayBottomSheetValue.Expanded
-                                            } else {
-                                                OverlayBottomSheetValue.Hidden
+                                                ) -> OverlayBottomSheetValue.Expanded
+                                                else -> OverlayBottomSheetValue.Hidden
                                             }
                                         }
 
@@ -998,10 +968,6 @@ private fun ColumnScope.DragHandleWithTooltip(content: @Composable (() -> Unit))
     // anchor.
     Box(Modifier.align(Alignment.CenterHorizontally)) {
         OverlayTooltipBox(
-            positionProvider =
-                rememberOverlayTooltipPositionProvider(
-                    positioning = OverlayTooltipAnchorPosition.Above,
-                ),
             tooltip = { OverlayPlainTooltip { Text(dragHandleDescription) } },
             state = rememberOverlayTooltipState(),
             content = content,

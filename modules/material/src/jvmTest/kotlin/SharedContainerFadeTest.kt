@@ -33,6 +33,7 @@ import top.ltfan.m3x.material.overlay.MenuFloatingActionButton
 import top.ltfan.m3x.material.overlay.OverlayDialog
 import top.ltfan.m3x.material.overlay.OverlayDialogProperties
 import top.ltfan.m3x.material.overlay.SharedTransitionAnchor
+import top.ltfan.m3x.overlay.LocalSharedElementTransitionsEnabled
 import top.ltfan.m3x.overlay.LocalSharedTransitionScope
 import top.ltfan.m3x.overlay.OverlayHost
 import top.ltfan.m3x.overlay.OverlayHostState
@@ -62,6 +63,7 @@ class SharedContainerFadeTest {
                 ProvideM3xMaterialRendering {
                     CompositionLocalProvider(
                         LocalBlurAnimationEnabled provides blurEnabled,
+                        LocalSharedElementTransitionsEnabled provides true,
                         LocalAccessibilitySettings provides
                             AccessibilitySettings(reduceMotion = reduceMotion),
                     ) {

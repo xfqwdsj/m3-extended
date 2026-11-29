@@ -161,8 +161,18 @@ Selection placement keeps tinted content aligned with its source when motion sna
 position. Velocity-driven deformation returns to zero when position motion completes, including
 interrupted or reversed drags. A queued velocity update cannot replace that final resting target.
 
-Shared container geometry and matched text use the caller's slow spatial spec. Their crossfades
-and modal scrims use slow effects specs. Use effects specs without overshoot for bounded values.
+Shared container geometry and matched text use the caller's slow spatial spec. A shared FAB menu
+uses fast effects for its return to the button. Shared container crossfades and modal scrims use slow
+effects. Wrapped shared transitions are opt-in through `LocalSharedElementTransitionsEnabled`.
+Reduced motion uses the ordinary fade.
+
+An ordinary menu translates along its resolved placement and scales around the provider's transform
+origin. Its geometry uses default spatial motion on entry and fast effects on exit. Menu and dialog
+opacity uses default effects on entry and fast effects on exit.
+
+Ordinary dialogs enter from 20dp below and exit 10dp upward, matching the Material window offsets.
+Translation and opacity use the same motion specs. Reduced motion keeps the opacity transition.
+Source: [Material window offsets](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/res/res/values/dimens.xml#1129).
 
 Menus and settings editors interpolate shapes on their visibility transitions using effects motion.
 The surface and shared bounds clip use the same interpolated shape. In settings, the shared
@@ -175,9 +185,9 @@ A zero radius preserves fading without a render effect. Theme inheritance follow
 [theme composition](theme.md#t3-nested-themes-inherit-by-input-domain).
 
 `Modifier.blurTransition` applies optical progress without owning layout or input. The context-bound
-`Modifier.blurEnterExit` registers its animation with visibility so exiting content remains
-composed until it finishes. Custom transitions supply spatial motion or explicitly take over
-opacity with `fade = false` to avoid multiplying fades.
+`Modifier.blurEnterExit` takes explicit `enterSpec` and `exitSpec` parameters and registers them
+with the visibility transition so exiting content stays composed until the animation finishes.
+Custom transitions supply spatial motion. Set `fade = false` when another layer owns opacity.
 
 Sources: [optical helpers](../../modules/animation/src/commonMain/kotlin/BlurAnimation.kt),
 [shape interpolation](../../modules/animation/src/commonMain/kotlin/InterpolatedShape.kt),

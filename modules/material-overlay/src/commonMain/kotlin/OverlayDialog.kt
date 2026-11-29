@@ -4,7 +4,7 @@ import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionScope.SharedContentState
-import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.focusGroup
@@ -67,12 +67,6 @@ import top.ltfan.m3x.overlay.overlayContainerBounds
 import top.ltfan.m3x.overlay.overlayContentBounds
 import top.ltfan.m3x.overlay.rememberOverlayFocusRequester
 
-/** Distance the dialog content travels while it appears or disappears. */
-private val AnimatedLayerOffset = 10.dp
-
-/** Scale difference of the dialog content at the low point of the transition. */
-private const val AnimatedLayerScale = 0.05f
-
 /**
  * Properties used to customize the behavior of a [OverlayDialog].
  *
@@ -86,7 +80,8 @@ private const val AnimatedLayerScale = 0.05f
  *   keyboard
  * @property scrimColor color of the scrim that obscures the content under the dialog, or
  *   [Color.Unspecified] to use [ScrimDefaults.color]
- * @property animateTransition whether the appearance and disappearance of the dialog are animated
+ * @property animateTransition whether to animate the ordinary panel and scrim. Shared bounds retain
+ *   their own geometry and crossfade and use this flag for foreground blur.
  */
 @Immutable
 public class OverlayDialogProperties(
@@ -138,6 +133,9 @@ public class OverlayDialogProperties(
  * available while either dismissal route is enabled. The configured appearance transition applies
  * to ordinary dismissal and Back previews.
  *
+ * An ordinary dialog enters from 20dp below and exits 10dp upward. Reduced motion keeps the opacity
+ * transition at the settled position.
+ *
  * @param onDismissRequest called when the user requests to dismiss the dialog
  * @param modifier the [Modifier] to be applied to the dialog content
  * @param properties the behavior of the dialog
@@ -147,7 +145,9 @@ public class OverlayDialogProperties(
  * @param sharedContentState the state of the shared bounds between the dialog content and the page
  *   element it grows out of, usually created with `rememberSharedContentState`. When it is `null`
  *   the dialog keeps its own appearance animation.
- * @param navigationTransition caller-owned motion shared by this dialog and its page endpoints
+ * @param navigationTransition caller-owned presentation timeline
+ * @param navigationContentKey identifies this dialog on the caller-owned timeline. Defaults to the
+ *   shared content key when one is supplied.
  * @param sharedClipShape the shape of the panel, used to clip the shared bounds while they are
  *   drawn in the overlay and to draw its backdrop
  * @param containerColor the container color of the panel of the dialog. When it is
@@ -164,6 +164,7 @@ public fun OverlayDialog(
     visible: () -> Boolean = { true },
     sharedContentState: SharedContentState? = null,
     navigationTransition: OverlayNavigationTransition? = null,
+    navigationContentKey: Any? = sharedContentState?.key,
     sharedClipShape: Shape = RectangleShape,
     containerColor: Color = Color.Unspecified,
     effects: MaterialSurfaceEffects? = null,
@@ -177,14 +178,9 @@ public fun OverlayDialog(
     val bounds = remember { OverlayBounds() }
     val currentOnDismissRequest by rememberUpdatedState(onDismissRequest)
     val currentProperties by rememberUpdatedState(properties)
-    // The shared bounds drive the appearance of the dialog while it is set, so the dialog does
-    // not run its own appearance transition then.
-    val currentOwnTransition by
-        rememberUpdatedState(properties.animateTransition && effectiveSharedContentState == null)
-
     MaterialOverlay(
         navigationTransition = navigationTransition,
-        navigationContentKey = sharedContentState?.key,
+        navigationContentKey = navigationContentKey,
         sharedContentState = effectiveSharedContentState,
         entry = entry,
         modal = true,
@@ -220,19 +216,15 @@ public fun OverlayDialog(
             when {
                 effectiveSharedContentState != null -> EnterTransition.None
                 currentProperties.animateTransition ->
-                    scaleIn(initialScale = 1f, animationSpec = motionScheme.defaultSpatialSpec())
+                    scaleIn(initialScale = 1f, animationSpec = motionScheme.defaultEffectsSpec())
 
                 else -> EnterTransition.None
             },
         exit =
-            when {
-                effectiveSharedContentState != null ->
-                    scaleOut(targetScale = 1f, animationSpec = motionScheme.slowSpatialSpec())
-
-                currentProperties.animateTransition ->
-                    scaleOut(targetScale = 1f, animationSpec = motionScheme.fastSpatialSpec())
-
-                else -> ExitTransition.None
+            if (effectiveSharedContentState != null || currentProperties.animateTransition) {
+                scaleOut(targetScale = 1f, animationSpec = motionScheme.fastEffectsSpec())
+            } else {
+                ExitTransition.None
             },
     ) {
         var placed by remember { mutableStateOf(false) }
@@ -240,33 +232,6 @@ public fun OverlayDialog(
         val insets = rememberDialogInsets(currentProperties)
         val panelBackdrop = rememberMaterialSurfaceLayer()
 
-        // Only an unshared panel uses this spatial progress. Shared bounds carry the
-        // container's geometry while its inner content owns defocus.
-        val entryVisibility = LocalOverlayAnimatedVisibilityScope.current
-        val dialogProgress: Float =
-            if (
-                currentOwnTransition &&
-                    SpatialMotionEnabled &&
-                    entryVisibility != null &&
-                    effectiveSharedContentState == null
-            ) {
-                val currentProgress by
-                    entryVisibility.transition.animateFloat(
-                        label = "OverlayDialogProgress",
-                        transitionSpec = {
-                            if (targetState == EnterExitState.Visible) {
-                                motionScheme.defaultSpatialSpec()
-                            } else {
-                                motionScheme.fastSpatialSpec()
-                            }
-                        },
-                    ) { enterExitState ->
-                        if (enterExitState == EnterExitState.Visible) 1f else 0f
-                    }
-                currentProgress
-            } else {
-                1f
-            }
         Box(
             modifier =
                 Modifier.fillMaxSize()
@@ -292,8 +257,7 @@ public fun OverlayDialog(
                 usePlatformDefaultWidth = currentProperties.usePlatformDefaultWidth,
                 modifier = modifier,
                 bounds = bounds,
-                progress = dialogProgress,
-                animateOptics = currentProperties.animateTransition,
+                animateTransition = currentProperties.animateTransition,
                 sharedContentState = effectiveSharedContentState,
                 sharedClipShape = sharedClipShape,
                 containerColor = containerColor,
@@ -371,8 +335,7 @@ private fun DialogLayout(
     usePlatformDefaultWidth: Boolean,
     modifier: Modifier,
     bounds: OverlayBounds,
-    progress: Float,
-    animateOptics: Boolean,
+    animateTransition: Boolean,
     sharedContentState: SharedContentState?,
     sharedClipShape: Shape,
     containerColor: Color,
@@ -381,6 +344,12 @@ private fun DialogLayout(
     effects: MaterialSurfaceEffects? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val panelTranslation =
+        if (sharedContentState == null && animateTransition && SpatialMotionEnabled) {
+            Modifier.dialogTranslation()
+        } else {
+            Modifier
+        }
     Layout(
         content = {
             // The panel spans the bounds a shared animation gives the dialog and draws the backdrop
@@ -395,21 +364,17 @@ private fun DialogLayout(
                 effects = effects,
                 modifier =
                     Modifier.overlaySharedBounds(sharedContentState, sharedClipShape)
-                        .overlayBlur(sharedContentState == null && animateOptics)
-                        .overlayContentBounds(bounds)
-                        // Spatial motion stays separate from the panel's optical layer.
-                        .graphicsLayer {
-                            val reversedProgress = 1f - progress
-                            val scale = 1f - reversedProgress * AnimatedLayerScale
-                            scaleX = scale
-                            scaleY = scale
-                            translationY = AnimatedLayerOffset.toPx() * reversedProgress
-                        },
+                        .then(panelTranslation)
+                        .overlayBlur(sharedContentState == null && animateTransition)
+                        .overlayContentBounds(bounds),
             ) {
                 Box(
                     modifier =
                         Modifier.keepSizeWhenLookingAhead()
-                            .overlayBlur(sharedContentState != null && animateOptics, fade = false)
+                            .overlayBlur(
+                                sharedContentState != null && animateTransition,
+                                fade = false,
+                            )
                             .then(modifier),
                     content = content,
                 )
@@ -418,6 +383,31 @@ private fun DialogLayout(
         modifier = Modifier.fillMaxSize().consumeWindowInsets(insets.paddingValues),
         measurePolicy = dialogMeasurePolicy(insets, usePlatformDefaultWidth),
     )
+}
+
+@Composable
+private fun Modifier.dialogTranslation(): Modifier {
+    val transition = LocalOverlayAnimatedVisibilityScope.current?.transition ?: return this
+    val motionScheme = MaterialTheme.motionScheme
+    val offset =
+        transition.animateDp(
+            transitionSpec = {
+                if (targetState == EnterExitState.Visible) {
+                    motionScheme.defaultEffectsSpec()
+                } else {
+                    motionScheme.fastEffectsSpec()
+                }
+            },
+            label = "OverlayDialogTranslation",
+        ) { state ->
+            // The Material window offsets move upward on both entrance and exit.
+            when (state) {
+                EnterExitState.PreEnter -> 20.dp
+                EnterExitState.Visible -> 0.dp
+                EnterExitState.PostExit -> (-10).dp
+            }
+        }
+    return graphicsLayer { translationY = offset.value.toPx() }
 }
 
 private fun dialogMeasurePolicy(

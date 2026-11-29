@@ -80,6 +80,8 @@ import top.ltfan.m3x.demo.generated.resources.demo_sdf_on
 import top.ltfan.m3x.demo.generated.resources.demo_sdf_progressive
 import top.ltfan.m3x.demo.generated.resources.demo_shadows
 import top.ltfan.m3x.demo.generated.resources.demo_shape_family
+import top.ltfan.m3x.demo.generated.resources.demo_shared_element_transitions
+import top.ltfan.m3x.demo.generated.resources.demo_shared_element_transitions_description
 import top.ltfan.m3x.demo.generated.resources.demo_shared_interaction_light
 import top.ltfan.m3x.demo.generated.resources.demo_single_row
 import top.ltfan.m3x.demo.generated.resources.demo_surface_blur_override_description
@@ -90,6 +92,7 @@ import top.ltfan.m3x.demo.generated.resources.demo_top_app_bar
 import top.ltfan.m3x.demo.generated.resources.demo_ui_palette
 import top.ltfan.m3x.demo.generated.resources.demo_vibrancy
 import top.ltfan.m3x.demo.generated.resources.demo_visual_effects
+import top.ltfan.m3x.overlay.DefaultSharedElementTransitionsEnabled
 import top.ltfan.m3x.resource.Resource
 import top.ltfan.m3x.settingspage.RangeBasedNumberInfo.Type.Slider
 import top.ltfan.m3x.settingspage.SettingsResetMode
@@ -138,6 +141,8 @@ data class DemoPreferences(
     data class Effects(
         @SettingsItem(BlurLabel::class) val blur: Boolean = true,
         @SettingsItem(BlurAnimationLabel::class) val blurAnimation: Boolean = true,
+        @SettingsItem(SharedElementTransitionsLabel::class)
+        val sharedElementTransitions: Boolean = DefaultSharedElementTransitionsEnabled,
         @SettingsItem(ProgressiveBlurLabel::class, dependsOn = ["blur"])
         val progressiveBlur: DemoProgressiveBlurMode = DemoProgressiveBlurMode.Auto,
         @SettingsItem(LayeredBlurLevelsLabel::class, dependsOn = ["blur"])
@@ -353,6 +358,12 @@ object BackgroundLabel : SettingsResources {
 
 object BlurAnimationLabel : SettingsResources {
     override val label: Resource<String> = demoResource(MR.strings.demo_blur_animation)
+}
+
+object SharedElementTransitionsLabel : SettingsResources {
+    override val label: Resource<String> = demoResource(MR.strings.demo_shared_element_transitions)
+    override val description: Resource<String?> =
+        demoResource(MR.strings.demo_shared_element_transitions_description)
 }
 
 object BlurLabel : SettingsResources {

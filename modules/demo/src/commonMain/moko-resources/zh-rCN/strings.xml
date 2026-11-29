@@ -173,6 +173,8 @@
     <string name="demo_visual_effects">视觉效果</string>
     <string name="demo_blur">模糊</string>
     <string name="demo_blur_animation">模糊动画</string>
+    <string name="demo_shared_element_transitions">共享元素动画</string>
+    <string name="demo_shared_element_transitions_description">让设置项和菜单按钮通过共享动画过渡到浮层。启用减少动态效果时，使用普通过渡。</string>
     <string name="demo_progressive_blur">渐进式模糊</string>
     <string name="demo_progressive_blur_description">自动模式可回退到层叠模糊。完整模式在不支持着色器时不绘制材质背景。Alpha模式改变透明度而非模糊半径。</string>
     <string name="demo_progressive_auto">自动</string>

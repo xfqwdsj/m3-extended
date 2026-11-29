@@ -82,6 +82,7 @@ import top.ltfan.m3x.material.PlainMaterialSurfaceRenderer
 import top.ltfan.m3x.material.bundle.ProvideM3xMaterialRendering
 import top.ltfan.m3x.material.theme.toMaterialShapes
 import top.ltfan.m3x.material.theming.capsule.capsuleShapes
+import top.ltfan.m3x.overlay.LocalSharedElementTransitionsEnabled
 import top.ltfan.m3x.overlay.OverlayHost
 import top.ltfan.m3x.overlay.OverlayHostState
 import top.ltfan.m3x.resource.Resource
@@ -138,6 +139,7 @@ class SettingsPageTest {
                 CompositionLocalProvider(
                     LocalNavigationEventDispatcherOwner provides owner,
                     LocalBlurAnimationEnabled provides false,
+                    LocalSharedElementTransitionsEnabled provides true,
                 ) {
                     MaterialTheme(
                         colorScheme = lightColorScheme(surfaceContainerHigh = Color.Red),
@@ -297,7 +299,10 @@ class SettingsPageTest {
             }
         setContent {
             ProvideM3xMaterialRendering {
-                CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides owner) {
+                CompositionLocalProvider(
+                    LocalNavigationEventDispatcherOwner provides owner,
+                    LocalSharedElementTransitionsEnabled provides true,
+                ) {
                     MaterialTheme(
                         colorScheme = lightColorScheme(surfaceContainerHigh = Color.Red),
                         motionScheme = motion,
@@ -415,6 +420,7 @@ class SettingsPageTest {
                 CompositionLocalProvider(
                     LocalNavigationEventDispatcherOwner provides owner,
                     LocalBlurAnimationEnabled provides blurEnabled,
+                    LocalSharedElementTransitionsEnabled provides true,
                 ) {
                     MaterialTheme(
                         colorScheme = lightColorScheme(surfaceContainerHigh = Color.Red),
@@ -528,6 +534,43 @@ class SettingsPageTest {
     }
 
     @Test
+    fun disabledSharedElementTransitionsKeepTheOpenedRowInPlace() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        val item = TextItem()
+        val tree =
+            object : SettingsTree {
+                override val items: List<SettingsItem> = listOf(item)
+            }
+        setContent {
+            ProvideM3xMaterialRendering {
+                MaterialTheme {
+                    Box(Modifier.size(480.dp, 640.dp)) {
+                        OverlayHost(remember { OverlayHostState() }) {
+                            SettingsPage(
+                                tree,
+                                labels = SettingsPageLabels(save = Resource.Global.Static("Save")),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        mainClock.advanceTimeBy(1_000)
+        val rowTag = "settings-row:${item.id}"
+        val initial = onNodeWithTag(rowTag).fetchSemanticsNode().boundsInRoot
+        onNodeWithText("Name").performClick()
+        mainClock.advanceTimeBy(1_000)
+
+        val rows =
+            onAllNodesWithTag(rowTag, useUnmergedTree = true)
+                .fetchSemanticsNodes(atLeastOneRootRequired = true)
+        assertEquals(1, rows.size, "The opened row must remain in the list")
+        assertEquals(initial, rows.single().boundsInRoot)
+        onNodeWithText("Save").assertIsDisplayed()
+        mainClock.autoAdvance = true
+    }
+
+    @Test
     fun sharedEditorKeepsItsPositionDuringRapidReversals() =
         rapidEditorReversals(MotionScheme.expressive())
 
@@ -541,7 +584,10 @@ class SettingsPageTest {
             }
         setContent {
             ProvideM3xMaterialRendering {
-                CompositionLocalProvider(LocalBlurAnimationEnabled provides false) {
+                CompositionLocalProvider(
+                    LocalBlurAnimationEnabled provides false,
+                    LocalSharedElementTransitionsEnabled provides true,
+                ) {
                     MaterialTheme(
                         colorScheme = lightColorScheme(surfaceContainerHigh = Color.Red),
                         motionScheme = motion,
@@ -620,7 +666,10 @@ class SettingsPageTest {
             }
         setContent {
             ProvideM3xMaterialRendering {
-                CompositionLocalProvider(LocalBlurAnimationEnabled provides blurEnabled.value) {
+                CompositionLocalProvider(
+                    LocalBlurAnimationEnabled provides blurEnabled.value,
+                    LocalSharedElementTransitionsEnabled provides true,
+                ) {
                     MaterialTheme(
                         colorScheme = lightColorScheme(surfaceContainerHigh = Color.Red),
                     ) {
@@ -768,7 +817,10 @@ class SettingsPageTest {
                     lightColorScheme(surface = Color.Green, surfaceContainerHigh = Color.Red),
             ) {
                 Box(Modifier.size(480.dp, 640.dp).background(Color.Blue).testTag("settlement")) {
-                    CompositionLocalProvider(LocalMaterialSurfaceRenderer provides renderer) {
+                    CompositionLocalProvider(
+                        LocalMaterialSurfaceRenderer provides renderer,
+                        LocalSharedElementTransitionsEnabled provides true,
+                    ) {
                         OverlayHost(remember { OverlayHostState() }) {
                             val editorShape =
                                 if (useCapsule) shapeRoles.extraLarge else RoundedCornerShape(40.dp)
@@ -880,12 +932,14 @@ class SettingsPageTest {
         }
         setContent {
             MaterialTheme {
-                Box(Modifier.size(520.dp, 720.dp)) {
-                    OverlayHost(remember { OverlayHostState() }) {
-                        SettingsPage(
-                            tree,
-                            presentation = presentation,
-                        )
+                CompositionLocalProvider(LocalSharedElementTransitionsEnabled provides true) {
+                    Box(Modifier.size(520.dp, 720.dp)) {
+                        OverlayHost(remember { OverlayHostState() }) {
+                            SettingsPage(
+                                tree,
+                                presentation = presentation,
+                            )
+                        }
                     }
                 }
             }
@@ -994,11 +1048,13 @@ class SettingsPageTest {
         setContent {
             ProvideM3xMaterialRendering {
                 MaterialTheme(colorScheme = lightColorScheme(onSurface = Color.Red)) {
-                    Box(Modifier.size(320.dp, 480.dp).background(Color.Blue)) {
-                        OverlayHost(remember { OverlayHostState() }) {
-                            SettingsPage(
-                                tree,
-                            )
+                    CompositionLocalProvider(LocalSharedElementTransitionsEnabled provides true) {
+                        Box(Modifier.size(320.dp, 480.dp).background(Color.Blue)) {
+                            OverlayHost(remember { OverlayHostState() }) {
+                                SettingsPage(
+                                    tree,
+                                )
+                            }
                         }
                     }
                 }
@@ -1553,12 +1609,18 @@ class SettingsPageTest {
         setContent {
             ProvideM3xMaterialRendering {
                 MaterialTheme(colorScheme = lightColorScheme(primary = Color.Red)) {
-                    val source = rememberBackdropLayer()
-                    Box(Modifier.size(320.dp, 480.dp)) {
-                        Box(Modifier.fillMaxSize().captureBackdrop(source).background(Color.Blue))
-                        BackdropHost(source) {
-                            OverlayHost(remember { OverlayHostState() }) {
-                                SettingsPage(tree)
+                    CompositionLocalProvider(LocalSharedElementTransitionsEnabled provides true) {
+                        val source = rememberBackdropLayer()
+                        Box(Modifier.size(320.dp, 480.dp)) {
+                            Box(
+                                Modifier.fillMaxSize()
+                                    .captureBackdrop(source)
+                                    .background(Color.Blue),
+                            )
+                            BackdropHost(source) {
+                                OverlayHost(remember { OverlayHostState() }) {
+                                    SettingsPage(tree)
+                                }
                             }
                         }
                     }

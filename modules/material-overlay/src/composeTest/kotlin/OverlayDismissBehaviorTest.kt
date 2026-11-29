@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -596,6 +597,47 @@ class OverlayDismissBehaviorTest {
         runOnIdle { input.backCompleted() }
         waitUntil(timeoutMillis = 5_000) { !sheetState.isVisible }
         runOnIdle { assertEquals(2, dismissals) }
+    }
+
+    @Test
+    fun visiblePersistentTooltipRestartsItsShowSessionAfterStateRestoration() = runComposeUiTest {
+        var anchorPresent by mutableStateOf(true)
+        lateinit var tooltipState: OverlayTooltipState
+        lateinit var scope: CoroutineScope
+        setContent {
+            MaterialTheme {
+                val savedState = rememberSaveableStateHolder()
+                OverlayHost(remember { OverlayHostState() }) {
+                    if (anchorPresent) {
+                        savedState.SaveableStateProvider("persistent-tooltip") {
+                            tooltipState = rememberOverlayTooltipState(isPersistent = true)
+                            scope = rememberCoroutineScope()
+                            OverlayTooltipBox(
+                                tooltip = {
+                                    Text("Persistent tooltip", Modifier.testTag("restored-tooltip"))
+                                },
+                                state = tooltipState,
+                            ) {
+                                Text("Tooltip anchor")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        runOnIdle { scope.launch { tooltipState.show() } }
+        waitUntil(timeoutMillis = 5_000) { tooltipState.isVisible }
+        onNodeWithTag("restored-tooltip").assertExists()
+        runOnIdle { anchorPresent = false }
+        waitForIdle()
+        onNodeWithTag("restored-tooltip").assertDoesNotExist()
+        runOnIdle { anchorPresent = true }
+        waitUntil(timeoutMillis = 5_000) { tooltipState.isVisible }
+        onNodeWithTag("restored-tooltip").assertExists()
+        runOnIdle { tooltipState.dismiss() }
+        waitForIdle()
+        onNodeWithTag("restored-tooltip").assertDoesNotExist()
     }
 
     @Test

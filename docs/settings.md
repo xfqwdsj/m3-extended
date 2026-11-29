@@ -80,11 +80,15 @@ The key instance determines which registration applies. Its ID is used in missin
 diagnostics. See the [demo's accent editor](../modules/demo/src/commonMain/kotlin/DemoPages.kt).
 
 `SettingsPage` draws Material segmented rows and category headings in a grouped lazy list.
-Use `groupSpacing` to set the distance between sections. The page pairs rows and editors by stable
-item ID in the shared transition scope from `OverlayHost`. Switch rows retain their checked state and
-interaction semantics while the settings renderer removes the selected container, content, and
-shape treatment by default. Set row shapes and colors independently to override those defaults.
-Explicit shapes apply to the whole row, including its outline at a group edge.
+Use `groupSpacing` to set the distance between sections. By default, each row stays in place when
+its editor opens with the ordinary `OverlayDialog` transition. Provide
+`LocalSharedElementTransitionsEnabled` with a value of `true` to pair rows and editors by stable item
+ID through `OverlayHost`. Reduced motion keeps the ordinary transition.
+
+Switch rows retain their checked state and interaction semantics while the settings renderer
+removes the selected container, content, and shape treatment by default. Set row shapes and colors
+independently to override those defaults. Explicit shapes apply to the whole row, including its
+outline at a group edge.
 
 ## Customize item appearance
 

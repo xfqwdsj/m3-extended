@@ -15,8 +15,6 @@ import androidx.compose.animation.core.createChildTransition
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -42,11 +40,14 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.DropdownMenuPopupPositionProvider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorPosition
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
@@ -113,12 +114,12 @@ import androidx.compose.ui.util.fastLastOrNull
 import androidx.compose.ui.util.fastMap
 import androidx.compose.ui.util.fastMapNotNull
 import androidx.compose.ui.util.fastMapTo
-import androidx.compose.ui.window.PopupPositionProvider
 import dev.icerock.moko.resources.compose.stringResource
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.drop
 import top.ltfan.m3x.compose.animation.BlurEnterExit
+import top.ltfan.m3x.compose.animation.blurEnterExit
 import top.ltfan.m3x.compose.animation.blurTransition
 import top.ltfan.m3x.compose.animation.core.withDefaultVisibilityThreshold
 import top.ltfan.m3x.compose.animation.rememberInterpolatedShape
@@ -136,11 +137,11 @@ import top.ltfan.m3x.material.overlay.OverlayAlertDialogContent
 import top.ltfan.m3x.material.overlay.OverlayDialog
 import top.ltfan.m3x.material.overlay.OverlayMenu
 import top.ltfan.m3x.material.overlay.OverlayMenuItem
-import top.ltfan.m3x.material.overlay.rememberOverlayMenuPositionProvider
 import top.ltfan.m3x.material.overlay.sharedBoundsWithMotion
 import top.ltfan.m3x.material.segmentedListGroup
 import top.ltfan.m3x.material.theme.extended
 import top.ltfan.m3x.overlay.LocalOverlayAnimatedVisibilityScope
+import top.ltfan.m3x.overlay.LocalSharedElementTransitionsEnabled
 import top.ltfan.m3x.overlay.OverlayNavigationTransition
 import top.ltfan.m3x.overlay.localSharedTransitionScope
 import top.ltfan.m3x.overlay.rememberOverlayNavigationTransition
@@ -261,7 +262,7 @@ public class SettingsPageLabels(
  * The page discards a draft whenever the active editor closes without confirmation. Keep the same
  * instance across recompositions to preserve presentation state and the current draft.
  *
- * @property transitionState shared-transition target keyed by active item ID
+ * @property transitionState editor presentation target keyed by active item ID
  * @property editSession the current item, draft, validation, and commit result
  * @property activeItem the item whose editor is presented, or `null`
  * @property draft the current uncommitted draft, or `null` without a session
@@ -595,6 +596,7 @@ private fun visibilitySnapshot(
 /** Page state and presentation dependencies shared by the settings rows. */
 private class SettingsPageContext(
     val sharedTransition: SharedTransitionScope,
+    val sharedElementTransitionsEnabled: Boolean,
     val state: SettingsPageState,
     val transition: Transition<String?>,
     val navigationTransition: OverlayNavigationTransition,
@@ -615,6 +617,9 @@ private class SettingsPageContext(
  * - Mount the page in the application's Material theme.
  * - Mount interactive pages inside an `OverlayHost`, which owns editor presentation and Back
  *   handling.
+ * - Shared row/editor transitions are opt-in through [LocalSharedElementTransitionsEnabled] and are
+ *   disabled by default and by reduced motion. Without them, an open editor leaves its row in place
+ *   and uses the ordinary [OverlayDialog] presentation.
  * - Keep a generated describer stable for as long as the page displays its tree.
  *
  * ### Presentation configuration
@@ -628,11 +633,12 @@ private class SettingsPageContext(
  *
  * @param store the settings tree to render
  * @param modifier the modifier applied to the page container
- * @param state retained editor and shared-transition state for this page
+ * @param state retained editor and presentation-transition state for this page
  * @param lazyListState state for observing and controlling the grouped list
  * @param contentPadding padding around the list content
  * @param groupSpacing space between independently animated setting groups
- * @param editorShape the dialog shape used when no shared row shape is being interpolated
+ * @param editorShape the dialog shape, also used as the shared row endpoint when shared transitions
+ *   are enabled
  * @param labels localized action text and presentation-error labels
  * @param presentation local overrides for this settings content
  * @param onError receives structured failures without coupling the page to an error UI
@@ -677,6 +683,8 @@ private fun SettingsPageContent(
     labels: SettingsPageLabels,
     onError: (SettingsPresentationError) -> Unit,
 ) {
+    val sharedElementTransitionsEnabled =
+        LocalSharedElementTransitionsEnabled.current && SpatialMotionEnabled
     DisposableEffect(state) {
         onDispose { state.releasePresentation() }
     }
@@ -790,7 +798,7 @@ private fun SettingsPageContent(
         }
         val motionScheme = MaterialTheme.motionScheme
         val sharedShapes =
-            if (SpatialMotionEnabled) {
+            if (sharedElementTransitionsEnabled) {
                 editors.keys
                     .mapNotNull { id ->
                         key(id) {
@@ -823,6 +831,7 @@ private fun SettingsPageContent(
         val pageContext =
             SettingsPageContext(
                 sharedTransition = this,
+                sharedElementTransitionsEnabled = sharedElementTransitionsEnabled,
                 state = state,
                 transition = transition,
                 navigationTransition = navigationTransition,
@@ -1111,7 +1120,8 @@ private fun SharedTransitionScope.SettingsRowEntry(
         ) {
             BlurEnterExit(
                 maxRadius = MaterialTheme.extended.enterExitBlurRadius,
-                animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+                enterSpec = motionScheme.defaultEffectsSpec(),
+                exitSpec = motionScheme.fastEffectsSpec(),
             ) {
                 Box {
                     Box(Modifier.alpha(0f).clearAndSetSemantics {}) {
@@ -1130,26 +1140,29 @@ private fun SharedTransitionScope.SettingsRowEntry(
                         )
                     }
                     context.transition.AnimatedVisibility(
-                        visible = { it != entry.id },
-                        enter =
-                            if (reduceMotion) fadeIn(motionScheme.fastEffectsSpec())
-                            else EnterTransition.None,
-                        exit =
-                            if (reduceMotion) fadeOut(motionScheme.fastEffectsSpec())
-                            else ExitTransition.None,
+                        visible = {
+                            !context.sharedElementTransitionsEnabled || it != entry.id
+                        },
+                        enter = EnterTransition.None,
+                        exit = ExitTransition.None,
                     ) {
-                        val sharedState = rememberSharedContentState("setting:${entry.id}")
+                        val sharedState =
+                            if (context.sharedElementTransitionsEnabled) {
+                                rememberSharedContentState("setting:${entry.id}")
+                            } else {
+                                null
+                            }
                         val morph = sharedShape.takeIf {
-                            isTransitionActive && sharedState.isMatchFound
+                            sharedState != null && isTransitionActive && sharedState.isMatchFound
                         }
                         val containerShape = morph ?: shapes.shape
                         val rowSharedText =
-                            if (!SpatialMotionEnabled) null
+                            if (sharedState == null) null
                             else SettingsSharedText("setting:${entry.id}", this)
 
                         Box(
                             Modifier.then(
-                                    if (reduceMotion) Modifier
+                                    if (sharedState == null) Modifier
                                     else
                                         Modifier.sharedBoundsWithMotion(
                                             sharedContentState = sharedState,
@@ -1176,10 +1189,15 @@ private fun SharedTransitionScope.SettingsRowEntry(
                                     else Modifier.clearAndSetSemantics {},
                                 ),
                         ) {
-                            BlurEnterExit(
-                                maxRadius = MaterialTheme.extended.enterExitBlurRadius,
-                                animationSpec = motionScheme.fastEffectsSpec(),
-                                fade = false,
+                            Box(
+                                if (sharedState == null) Modifier
+                                else
+                                    Modifier.blurEnterExit(
+                                        maxRadius = MaterialTheme.extended.enterExitBlurRadius,
+                                        enterSpec = motionScheme.defaultEffectsSpec(),
+                                        exitSpec = motionScheme.fastEffectsSpec(),
+                                        fade = false,
+                                    ),
                             ) {
                                 SettingsRow(
                                     entry,
@@ -1208,15 +1226,12 @@ private fun SharedTransitionScope.SettingsRowEntry(
 }
 
 /**
- * The dialog that edits the active item. Its texts share their strings with the row the editor was
- * opened from.
+ * The dialog that edits the active item. When shared transitions are enabled, its texts share their
+ * strings with the row the editor was opened from.
  *
- * The overlay host keeps the content of an entry composed through its exit animation, and it
- * invokes the content lambda it last received rather than the newest one. [eligible] is therefore a
- * provider: the content reads the current value while the host composes it, so hiding an ancestor
- * disables the editor immediately. [session] is the opposite case: the page passes the session of
- * the composition that opened the editor, so the retiring draft stays readable while the dialog
- * finishes drawing.
+ * The hosted content reads [eligible] live so hiding an ancestor disables editor actions
+ * immediately. It keeps the supplied [session] readable through exit after the page clears its
+ * active editor.
  */
 @Composable
 private fun SharedTransitionScope.SettingsEditorDialog(
@@ -1230,10 +1245,16 @@ private fun SharedTransitionScope.SettingsEditorDialog(
     val state = context.state
     val labels = context.labels
     val currentPresentation by rememberUpdatedState(LocalSettingsPresentation.current)
-    val sharedState = rememberSharedContentState("setting:${active.id}")
+    val sharedState =
+        if (context.sharedElementTransitionsEnabled) {
+            rememberSharedContentState("setting:${active.id}")
+        } else {
+            null
+        }
     val sharedShape = context.sharedShapes[active.id]
     OverlayDialog(
         navigationTransition = context.navigationTransition,
+        navigationContentKey = "setting:${active.id}",
         onDismissRequest = onDismiss,
         modifier = Modifier.imePadding().widthIn(min = 280.dp, max = 560.dp).fillMaxWidth(),
         visible = { state.activeItem?.id == active.id },
@@ -1248,7 +1269,7 @@ private fun SharedTransitionScope.SettingsEditorDialog(
         val reduceMotion = !SpatialMotionEnabled
         val overlayVisibility = LocalOverlayAnimatedVisibilityScope.current
         val editorSharedText =
-            if (overlayVisibility == null || reduceMotion) null
+            if (sharedState == null || overlayVisibility == null || reduceMotion) null
             else SettingsSharedText("setting:${active.id}", overlayVisibility)
         val save: () -> Unit = {
             if (eligible() && state.confirm()) onDismiss() else state.error?.let(context.onError)
@@ -1479,16 +1500,11 @@ private fun SettingsRestoreDefaultMenu(
     onRestore: () -> Unit,
 ) {
     val currentAnchor = rememberUpdatedState(anchor)
-    val defaultPositionProvider = rememberOverlayMenuPositionProvider()
-    val pointerOnlyPositionProvider = rememberOverlayMenuPositionProvider(anchorSpacing = 0.dp)
+    val positionProvider =
+        MenuDefaults.rememberDropdownMenuPopupPositionProvider(MenuAnchorPosition.Below)
     val pointerPositionProvider =
-        remember(defaultPositionProvider, pointerOnlyPositionProvider) {
-            pointerMenuPositionProvider(
-                defaultPositionProvider,
-                pointerOnlyPositionProvider,
-            ) {
-                currentAnchor.value()
-            }
+        remember(positionProvider) {
+            pointerMenuPositionProvider(positionProvider) { currentAnchor.value() }
         }
     OverlayMenu(
         expanded = expanded,
@@ -1515,11 +1531,10 @@ private fun SettingsRestoreDefaultMenu(
  * captured when the menu is composed.
  */
 private fun pointerMenuPositionProvider(
-    fallback: PopupPositionProvider,
-    pointerOnly: PopupPositionProvider,
+    positionProvider: DropdownMenuPopupPositionProvider,
     pointer: () -> Offset?,
-): PopupPositionProvider =
-    object : PopupPositionProvider {
+): DropdownMenuPopupPositionProvider =
+    object : DropdownMenuPopupPositionProvider by positionProvider {
         override fun calculatePosition(
             anchorBounds: IntRect,
             windowSize: IntSize,
@@ -1527,17 +1542,13 @@ private fun pointerMenuPositionProvider(
             popupContentSize: IntSize,
         ): IntOffset {
             val anchor =
-                pointer()
-                    ?: return fallback.calculatePosition(
-                        anchorBounds,
-                        windowSize,
-                        layoutDirection,
-                        popupContentSize,
-                    )
-            val x = anchorBounds.left + anchor.x.roundToInt()
-            val y = anchorBounds.top + anchor.y.roundToInt()
-            return pointerOnly.calculatePosition(
-                IntRect(x, y, x, y),
+                pointer()?.let {
+                    val x = anchorBounds.left + it.x.roundToInt()
+                    val y = anchorBounds.top + it.y.roundToInt()
+                    IntRect(x, y, x, y)
+                } ?: anchorBounds
+            return positionProvider.calculatePosition(
+                anchor,
                 windowSize,
                 layoutDirection,
                 popupContentSize,
