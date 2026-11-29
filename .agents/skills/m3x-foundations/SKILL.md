@@ -51,8 +51,9 @@ API, and do not treat a foundation module as a second design-system host.
 
 - Build grouped lists with the public `group`, `item`, `items`, and `stickyHeader` DSL.
 - Keep item keys stable and unique within the list.
-- In Material integrations, `segmentedListGroup` supplies both row shape state and spacing. Apply
-  both to each segmented row and keep headers outside the segment count.
+- In Material integrations, `segmentedListGroup` supplies row shape state and registers the row
+  arrangement. Apply the shapes to each segmented row and keep headers outside the segment count;
+  grouped-list measurement owns the boundary spacing.
 - `inspectDragGestures` observes the initial down, pointer replacement, consumption, release, and
   cancellation. Do not duplicate its gesture state machine in a component.
 - `DampedDragState` coordinates bounded value, press response, and velocity. Component-specific

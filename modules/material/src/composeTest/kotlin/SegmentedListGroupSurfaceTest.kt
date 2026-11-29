@@ -50,9 +50,8 @@ class SegmentedListGroupSurfaceTest {
                 CompositionLocalProvider(LocalMaterialSurfaceRenderer provides renderer) {
                     GroupedLazyColumn(Modifier.height(160.dp)) {
                         segmentedListGroup {
-                            items(listOf("First", "Second"), key = { it }) { label, modifier, shapes
-                                ->
-                                SegmentedListItem(modifier = modifier, shapes = shapes) {
+                            items(listOf("First", "Second"), key = { it }) { label, shapes ->
+                                SegmentedListItem(shapes = shapes) {
                                     Text(label)
                                 }
                             }

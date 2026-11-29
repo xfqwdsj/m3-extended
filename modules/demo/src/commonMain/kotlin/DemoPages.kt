@@ -186,7 +186,7 @@ internal fun ComponentsPage() {
         GroupedLazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = DemoContentPadding,
-            spacing = 12.dp,
+            groupArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
                 DemoPageIntro(
@@ -196,8 +196,8 @@ internal fun ComponentsPage() {
             }
             segmentedListGroup {
                 header { Text(demoText(MR.strings.demo_container_shape)) }
-                item { modifier, shapes ->
-                    SegmentedListItem(shapes = shapes, modifier = modifier) {
+                item { shapes ->
+                    SegmentedListItem(shapes = shapes) {
                         val radii = MaterialTheme.extended.shapes.cornerRadii
                         val display = radii?.displayCorners
                         val window = radii?.windowCorners
@@ -269,8 +269,8 @@ internal fun ComponentsPage() {
             }
             segmentedListGroup {
                 header { Text(demoText(MR.strings.demo_controls_and_resources)) }
-                item { modifier, shapes ->
-                    SegmentedListItem(shapes = shapes, modifier = modifier) {
+                item { shapes ->
+                    SegmentedListItem(shapes = shapes) {
                         // Padding inside the collapsing content closes with its height.
                         Column(Modifier.fillMaxWidth()) {
                             Text(
@@ -369,13 +369,9 @@ internal fun ComponentsPage() {
                     header(key = "section-$section") {
                         Text(demoText(MR.strings.demo_section_number, section + 1))
                     }
-                    items((0 until 4).toList(), key = { row -> "$section-$row" }) {
-                        row,
-                        modifier,
-                        shapes ->
+                    items((0 until 4).toList(), key = { row -> "$section-$row" }) { row, shapes ->
                         SegmentedListItem(
                             shapes = shapes,
-                            modifier = modifier,
                             supportingContent = {
                                 Text(
                                     demoText(
@@ -475,7 +471,7 @@ internal fun OverlaysPage() {
         GroupedLazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = DemoContentPadding,
-            spacing = 12.dp,
+            groupArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
                 DemoPageIntro(
@@ -485,8 +481,8 @@ internal fun OverlaysPage() {
             }
             segmentedListGroup {
                 header { Text(demoText(MR.strings.demo_modal_panels)) }
-                item { modifier, shapes ->
-                    SegmentedListItem(shapes = shapes, modifier = modifier) {
+                item { shapes ->
+                    SegmentedListItem(shapes = shapes) {
                         FlowRow(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -517,8 +513,8 @@ internal fun OverlaysPage() {
             }
             segmentedListGroup {
                 header { Text(demoText(MR.strings.demo_menus_and_transient_layers)) }
-                item { modifier, shapes ->
-                    SegmentedListItem(shapes = shapes, modifier = modifier) {
+                item { shapes ->
+                    SegmentedListItem(shapes = shapes) {
                         FlowRow(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),

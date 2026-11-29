@@ -1,9 +1,8 @@
 package top.ltfan.m3x.material
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,8 +17,10 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import top.ltfan.m3x.compose.foundation.GroupedLazyColumn
+import top.ltfan.m3x.compose.foundation.GroupedLazyListState
 import top.ltfan.m3x.compose.foundation.group
 import top.ltfan.m3x.compose.foundation.items
+import top.ltfan.m3x.compose.foundation.rememberGroupedLazyListState
 import top.ltfan.m3x.material.bundle.ProvideM3xMaterialRendering
 
 class GroupedLazyListScrollTest {
@@ -27,16 +28,16 @@ class GroupedLazyListScrollTest {
     fun stableItemRemainsAtViewportAfterItemsAreInsertedBeforeItsGroup() = runComposeUiTest {
         var firstGroup by mutableStateOf((0 until 24).map { "first-$it" })
         val secondGroup = (0 until 12).map { "second-$it" }
-        lateinit var listState: LazyListState
+        lateinit var listState: GroupedLazyListState
         lateinit var scope: CoroutineScope
         setContent {
             ProvideM3xMaterialRendering {
-                listState = rememberLazyListState()
+                listState = rememberGroupedLazyListState()
                 scope = rememberCoroutineScope()
                 GroupedLazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxWidth().height(150.dp),
-                    spacing = 8.dp,
+                    groupArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     group { items(firstGroup, key = { it }) { Text(it) } }
                     group { items(secondGroup, key = { it }) { Text(it) } }
@@ -45,7 +46,7 @@ class GroupedLazyListScrollTest {
         }
 
         val target = "second-4"
-        runOnIdle { scope.launch { listState.scrollToItem(24 + 1 + 4) } }
+        runOnIdle { scope.launch { listState.scrollToItem(24 + 4) } }
         waitForIdle()
         assertTrue(listState.layoutInfo.visibleItemsInfo.any { it.key == target })
         val anchor =

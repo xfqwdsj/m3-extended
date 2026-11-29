@@ -1,6 +1,7 @@
 package top.ltfan.m3x.settingspage.material
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Button
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -42,14 +43,17 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.MutableStateFlow
+import top.ltfan.m3x.compose.foundation.GroupedLazyListState
 import top.ltfan.m3x.material.LocalMaterialSurfaceRenderer
 import top.ltfan.m3x.material.MaterialSurfaceAppearance
 import top.ltfan.m3x.material.MaterialSurfaceEdge
@@ -90,6 +94,35 @@ import top.ltfan.m3x.settingspage.material.SettingsPageFixtures.SwitchItem
 import top.ltfan.m3x.settingspage.material.SettingsPageFixtures.TextItem
 
 class SettingsPageInteractionTest {
+    @Test
+    fun settingsPageContentConsumesDragGesture() = runComposeUiTest {
+        val listState = GroupedLazyListState()
+        val tree =
+            object : SettingsTree {
+                override val items = (0 until 20).map { TextItem("item-$it", "Item $it") }
+            }
+        setContent {
+            ProvideM3xMaterialRendering {
+                MaterialTheme {
+                    OverlayHost(remember { OverlayHostState() }) {
+                        SettingsPage(
+                            store = tree,
+                            modifier = Modifier.height(200.dp).testTag("settings-page"),
+                            lazyListState = listState,
+                        )
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        assertTrue(listState.canScrollForward)
+
+        onNodeWithTag("settings-page").performTouchInput { swipeUp() }
+        waitForIdle()
+
+        assertTrue(listState.firstVisibleItemIndex > 0)
+    }
+
     @Test
     fun settingsSegmentsDrawWithoutASurfaceRenderer() = runComposeUiTest {
         val renderedShapes = mutableListOf<Shape>()

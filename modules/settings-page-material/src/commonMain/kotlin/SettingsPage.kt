@@ -9,7 +9,6 @@ import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.VisibilityThreshold
-import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.createChildTransition
@@ -34,8 +33,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
@@ -91,7 +88,6 @@ import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationExceptio
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -128,6 +124,8 @@ import top.ltfan.m3x.compose.animation.core.withDefaultVisibilityThreshold
 import top.ltfan.m3x.compose.animation.rememberInterpolatedShape
 import top.ltfan.m3x.compose.foundation.GroupedLazyColumn
 import top.ltfan.m3x.compose.foundation.GroupedLazyListScope
+import top.ltfan.m3x.compose.foundation.GroupedLazyListState
+import top.ltfan.m3x.compose.foundation.rememberGroupedLazyListState
 import top.ltfan.m3x.compose.ui.accessibility.SpatialMotionEnabled
 import top.ltfan.m3x.material.OutlinedButton
 import top.ltfan.m3x.material.SegmentedListGroupScope
@@ -605,6 +603,8 @@ private class SettingsPageContext(
     val itemOptions: SettingsItemOptionsProvider?,
     val switchColorsCache: SettingsSwitchRowColorsCache,
     val sourceStatuses: List<Pair<SettingsSource, SettingsPersistenceStatus>>,
+    val itemSpacingAfter: MutableMap<String, Dp>,
+    val groupSpacingBefore: MutableMap<String, Dp>,
     val coroutineScope: CoroutineScope,
     val onError: (SettingsPresentationError) -> Unit,
 )
@@ -636,7 +636,7 @@ private class SettingsPageContext(
  * @param store the settings tree to render
  * @param modifier the modifier applied to the page container
  * @param state retained editor and shared-transition state for this page
- * @param lazyListState scroll state owned by the caller
+ * @param lazyListState state for observing and controlling the grouped list
  * @param contentPadding padding around the list content
  * @param groupSpacing space between independently animated setting groups
  * @param editorShape the dialog shape used when no shared row shape is being interpolated
@@ -649,7 +649,7 @@ public fun SettingsPage(
     store: SettingsTree,
     modifier: Modifier = Modifier,
     state: SettingsPageState = remember { SettingsPageState() },
-    lazyListState: LazyListState = rememberLazyListState(),
+    lazyListState: GroupedLazyListState = rememberGroupedLazyListState(),
     contentPadding: PaddingValues = PaddingValues(16.dp),
     groupSpacing: Dp = 12.dp,
     editorShape: Shape = MaterialTheme.shapes.extraLarge,
@@ -674,6 +674,8 @@ public fun SettingsPage(
     val switchColorsCache = remember { SettingsSwitchRowColorsCache() }
     val visibilityGroups = remember { linkedMapOf<String, SettingsGroupVisibilityRecord>() }
     val groupOrder = remember { mutableListOf<String>() }
+    val itemSpacingAfter = remember { mutableStateMapOf<String, Dp>() }
+    val groupSpacingBefore = remember { mutableStateMapOf<String, Dp>() }
     var visibilityRevision by remember { mutableStateOf(0) }
     val visibilityInitialized = remember { mutableStateOf(false) }
     val rootItems = store.items
@@ -810,19 +812,32 @@ public fun SettingsPage(
                 itemOptions = resolvedItemOptions,
                 switchColorsCache = switchColorsCache,
                 sourceStatuses = sourceStatuses,
+                itemSpacingAfter = itemSpacingAfter,
+                groupSpacingBefore = groupSpacingBefore,
                 coroutineScope = coroutineScope,
                 onError = onError,
             )
         Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            groupsForRender.fastForEachIndexed { groupIndex, group ->
+                key(group.root.id) {
+                    SettingsGroupBoundarySpacing(
+                        group = group,
+                        groupIndex = groupIndex,
+                        groupSpacing = groupSpacing,
+                        groupSpacingBefore = groupSpacingBefore,
+                    )
+                }
+            }
             GroupedLazyColumn(
                 modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth(),
                 state = lazyListState,
                 contentPadding = contentPadding,
-                spacing = 0.dp,
+                itemSpacing = { previousKey, _ -> itemSpacingAfter[previousKey.toString()] },
+                groupSpacing = { _, nextKey -> groupSpacingBefore[nextKey.toString()] },
             ) {
                 settingsLoadingRows(sourceStatuses, labels)
-                groupsForRender.fastForEachIndexed { groupIndex, group ->
-                    settingsGroup(group, groupIndex, groupSpacing, pageContext)
+                groupsForRender.fastForEachIndexed { _, group ->
+                    settingsGroup(group, pageContext)
                 }
             }
         }
@@ -878,10 +893,9 @@ private fun GroupedLazyListScope.settingsLoadingRows(
     sourceStatuses.fastForEach { (source, status) ->
         if (status == SettingsPersistenceStatus.Loading)
             segmentedListGroup {
-                item(key = "${source.id}:status-loading", contentType = "settings-loading") {
-                    modifier,
-                    shapes ->
-                    SegmentedListItem(shapes = shapes, modifier = modifier) {
+                item(key = "${source.id}:status-loading", contentType = "settings-loading") { shapes
+                    ->
+                    SegmentedListItem(shapes = shapes) {
                         Text(labels.loading.resolve())
                     }
                 }
@@ -892,8 +906,6 @@ private fun GroupedLazyListScope.settingsLoadingRows(
 /** Records a category heading and its independently animated segments. */
 private fun GroupedLazyListScope.settingsGroup(
     group: SettingsGroupVisibilityRecord,
-    groupIndex: Int,
-    groupSpacing: Dp,
     context: SettingsPageContext,
 ) {
     val root = group.root
@@ -902,16 +914,44 @@ private fun GroupedLazyListScope.settingsGroup(
             header(
                 key = root.id,
                 contentType = "settings-category",
-                modifier = { Modifier.settingsGroupHeader(group, groupIndex, groupSpacing) },
+                modifier = { Modifier.settingsGroupHeader(group) },
             ) {
                 SettingsCategoryHeader(root, context.itemOptions)
             }
         }
         group.rowOrder.fastForEach { id ->
             group.rows[id]?.let { record ->
-                settingsRowItem(record, group, groupIndex, groupSpacing, context)
+                settingsRowItem(record, group, context)
             }
         }
+    }
+}
+
+/** Publishes the animated distance before a group to the grouped-list measurement strategy. */
+@Composable
+private fun SettingsGroupBoundarySpacing(
+    group: SettingsGroupVisibilityRecord,
+    groupIndex: Int,
+    groupSpacing: Dp,
+    groupSpacingBefore: MutableMap<String, Dp>,
+) {
+    val root = group.root
+    val firstItemKey = if (root is Category) root.id else group.rowOrder.firstOrNull() ?: root.id
+    val gap by
+        animateDpAsState(
+            targetValue =
+                if (groupIndex == 0 || !group.visibility.targetState) 0.dp else groupSpacing,
+            animationSpec =
+                if (!SpatialMotionEnabled) snap()
+                else
+                    MaterialTheme.motionScheme
+                        .fastSpatialSpec<Dp>()
+                        .withDefaultVisibilityThreshold(Dp.VisibilityThreshold),
+            label = "settings-group-gap-${root.id}",
+        )
+    SideEffect { groupSpacingBefore[firstItemKey] = gap.coerceAtLeast(0.dp) }
+    DisposableEffect(firstItemKey) {
+        onDispose { groupSpacingBefore.remove(firstItemKey) }
     }
 }
 
@@ -919,8 +959,6 @@ private fun GroupedLazyListScope.settingsGroup(
 @Composable
 private fun Modifier.settingsGroupHeader(
     group: SettingsGroupVisibilityRecord,
-    groupIndex: Int,
-    groupSpacing: Dp,
 ): Modifier {
     val root = group.root
     val reduceMotion = !SpatialMotionEnabled
@@ -932,8 +970,6 @@ private fun Modifier.settingsGroupHeader(
         ) { visible ->
             if (visible) 1f else 0f
         }
-    val gapPx =
-        with(LocalDensity.current) { (if (groupIndex == 0) 0.dp else groupSpacing).roundToPx() }
     return blurTransition(
             { headerFraction },
             maxRadius = MaterialTheme.extended.enterExitBlurRadius,
@@ -943,9 +979,8 @@ private fun Modifier.settingsGroupHeader(
             val layoutFraction =
                 if (reduceMotion) (if (group.visibility.targetState) 1f else 0f)
                 else headerFraction.coerceIn(0f, 1f)
-            val gapHeight = (gapPx * layoutFraction).roundToInt()
-            val height = ((gapPx + placeable.height) * layoutFraction).roundToInt()
-            layout(placeable.width, height) { placeable.place(0, gapHeight) }
+            val height = (placeable.height * layoutFraction).roundToInt()
+            layout(placeable.width, height) { placeable.place(0, 0) }
         }
 }
 
@@ -971,43 +1006,12 @@ private fun SettingsCategoryHeader(
 private fun SegmentedListGroupScope.settingsRowItem(
     record: SettingsVisibilityRecord,
     group: SettingsGroupVisibilityRecord,
-    groupIndex: Int,
-    groupSpacing: Dp,
     context: SettingsPageContext,
 ) {
     val entry = record.item
-    val root = group.root
-    item(key = entry.id, contentType = entry::class.simpleName) { _, _ ->
-        val modifier =
-            if (groupIndex > 0 && root !is Category && group.rowOrder.firstOrNull() == entry.id) {
-                Modifier.settingsRowGap(record, root, groupSpacing)
-            } else Modifier
-        with(context.sharedTransition) { SettingsRowEntry(record, group, context, modifier) }
+    item(key = entry.id, contentType = entry::class.simpleName) { _ ->
+        with(context.sharedTransition) { SettingsRowEntry(record, group, context) }
     }
-}
-
-/** The top gap a category-less group needs between itself and the group above it. */
-@Composable
-private fun Modifier.settingsRowGap(
-    record: SettingsVisibilityRecord,
-    root: SettingsItem,
-    groupSpacing: Dp,
-): Modifier {
-    val rowTransition = rememberTransition(record.visibility)
-    val gap by
-        rowTransition.animateDp(
-            transitionSpec = {
-                if (SpatialMotionEnabled)
-                    MaterialTheme.motionScheme
-                        .fastSpatialSpec<Dp>()
-                        .withDefaultVisibilityThreshold(Dp.VisibilityThreshold)
-                else snap()
-            },
-            label = "settings-gap-${root.id}",
-        ) { visible ->
-            if (visible) groupSpacing else 0.dp
-        }
-    return padding(top = gap.coerceAtLeast(0.dp))
 }
 
 /**
@@ -1019,7 +1023,6 @@ private fun SharedTransitionScope.SettingsRowEntry(
     record: SettingsVisibilityRecord,
     group: SettingsGroupVisibilityRecord,
     context: SettingsPageContext,
-    modifier: Modifier,
 ) {
     val entry = record.item
     val motionScheme = MaterialTheme.motionScheme
@@ -1052,6 +1055,10 @@ private fun SharedTransitionScope.SettingsRowEntry(
                         ),
             label = "settings-segment-gap",
         )
+    SideEffect { context.itemSpacingAfter[entry.id] = gap.value.coerceAtLeast(0.dp) }
+    DisposableEffect(entry.id) {
+        onDispose { context.itemSpacingAfter.remove(entry.id) }
+    }
     AnimatedVisibility(
         visibleState = visibleState,
         enter =
@@ -1074,7 +1081,7 @@ private fun SharedTransitionScope.SettingsRowEntry(
                             .withDefaultVisibilityThreshold(IntSize.VisibilityThreshold),
                     clip = true,
                 ),
-        modifier = modifier.fillMaxWidth().testTag("settings-row:${entry.id}"),
+        modifier = Modifier.fillMaxWidth().testTag("settings-row:${entry.id}"),
     ) {
         CompositionLocalProvider(
             LocalSettingsRowAvailable provides
@@ -1091,7 +1098,7 @@ private fun SharedTransitionScope.SettingsRowEntry(
                 maxRadius = MaterialTheme.extended.enterExitBlurRadius,
                 animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
             ) {
-                Box(Modifier.padding(bottom = gap.value.coerceAtLeast(0.dp))) {
+                Box {
                     Box(Modifier.alpha(0f).clearAndSetSemantics {}) {
                         SettingsRow(
                             entry,

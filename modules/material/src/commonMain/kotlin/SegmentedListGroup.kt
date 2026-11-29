@@ -1,6 +1,7 @@
 package top.ltfan.m3x.material
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
@@ -73,18 +74,17 @@ public class SegmentedListGroupScope internal constructor() {
         }
         headingItem =
             if (sticky) LazyItem.StickyHeader(key, contentType) { heading() }
-            else LazyItem.Item(key, contentType, heading)
+            else LazyItem.Item(key, contentType, heading, isSectionHeading = true)
     }
 
     /**
-     * Registers one lazy row with its [key] and [contentType]. Apply the modifier supplied to
-     * [content] outside the row surface to place it at the group's spacing. Use the supplied shapes
-     * with a Material segmented list item.
+     * Registers one lazy row with its [key] and [contentType]. Use the supplied shapes with a
+     * Material segmented list item. Item spacing is owned by the grouped list measurement.
      */
     public fun item(
         key: Any? = null,
         contentType: Any? = null,
-        content: @Composable LazyItemScope.(Modifier, ListItemShapes) -> Unit,
+        content: @Composable LazyItemScope.(ListItemShapes) -> Unit,
     ) {
         rows.add(SegmentedListRow(key, contentType, content))
     }
@@ -94,11 +94,11 @@ public class SegmentedListGroupScope internal constructor() {
         items: List<T>,
         key: (T) -> Any? = { null },
         contentType: (T) -> Any? = { null },
-        content: @Composable LazyItemScope.(T, Modifier, ListItemShapes) -> Unit,
+        content: @Composable LazyItemScope.(T, ListItemShapes) -> Unit,
     ) {
         items.forEach { value ->
-            item(key(value), contentType(value)) { modifier, shapes ->
-                content(value, modifier, shapes)
+            item(key(value), contentType(value)) { shapes ->
+                content(value, shapes)
             }
         }
     }
@@ -107,7 +107,7 @@ public class SegmentedListGroupScope internal constructor() {
 internal class SegmentedListRow(
     val key: Any?,
     val contentType: Any?,
-    val content: @Composable LazyItemScope.(Modifier, ListItemShapes) -> Unit,
+    val content: @Composable LazyItemScope.(ListItemShapes) -> Unit,
 )
 
 /**
@@ -120,22 +120,17 @@ public fun GroupedLazyListScope.segmentedListGroup(
 ) {
     require(isVertical) { "Segmented list groups require a GroupedLazyColumn" }
     val reverse = reverse
+    require(itemSpacing >= 0.dp) { "Segmented list item spacing must be non-negative" }
     val section = SegmentedListGroupScope().apply(content)
     if (section.headingItem == null && section.rows.isEmpty()) return
-    group {
+    val itemArrangement: Arrangement.Vertical = Arrangement.spacedBy(itemSpacing)
+    group(itemArrangement) {
         section.headingItem?.let { item(it) }
         section.rows.forEachIndexed { index, row ->
             val shapesIndex = if (reverse) section.rows.lastIndex - index else index
-            val spacing =
-                when {
-                    index == 0 || itemSpacing == 0.dp -> Modifier
-                    reverse -> Modifier.padding(bottom = itemSpacing)
-                    else -> Modifier.padding(top = itemSpacing)
-                }
             item(row.key, row.contentType) {
                 row.content(
                     this,
-                    spacing,
                     ListItemDefaults.segmentedShapes(shapesIndex, section.rows.size),
                 )
             }

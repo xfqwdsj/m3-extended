@@ -82,11 +82,19 @@ Regressions: [visibility](../../modules/overlay/src/jvmTest/kotlin/OverlayVisibi
 Use `group`, `item`, `items`, and `stickyHeader` to build a grouped lazy list, or implement
 `LazyGroup` for custom registration. Keep item keys stable and unique within the list.
 
-In a `GroupedLazyColumn`, `segmentedListGroup` supplies Material list item shapes and a modifier
-for row spacing. Apply both to each `SegmentedListItem`. The optional `header` sits outside
-the segment count and exposes heading semantics. It inherits the on-surface variant color and
-title-medium typography. A sticky heading uses the surface color as its backing and pins until
-the next group boundary.
+In a `GroupedLazyColumn`, `segmentedListGroup` supplies Material list item shapes and registers the
+row arrangement. Apply the shapes to each `SegmentedListItem`. The layout applies the row spacing
+between segmented rows. The optional `header` sits outside the segment count and exposes heading
+semantics. It inherits the on-surface variant color and title-medium typography. A sticky heading
+uses the surface color as its backing and pins until the next group boundary.
+
+`GroupedLazyColumn` and `GroupedLazyRow` use `GroupedLazyListState`. Their `groupArrangement` and
+`itemArrangement` determine underfilled placement and default boundary spacing. Optional
+`itemSpacing` and `groupSpacing` callbacks resolve individual boundaries by item key when the list content is built.
+Their cross-axis defaults match `LazyColumn` and `LazyRow`. Scroll indices and layout information
+use real items, including headings, and group spacing counts only non-empty groups. Use
+`rememberGroupedLazyListState()` to hoist scroll state and `groupArrangement = Arrangement.spacedBy(…)`
+to set uniform group spacing.
 
 Sources: [generic list](../../modules/foundation/src/commonMain/kotlin/GroupedLazyList.kt) and
 [segmented list group](../../modules/material/src/commonMain/kotlin/SegmentedListGroup.kt).

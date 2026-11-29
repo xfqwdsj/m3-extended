@@ -1,7 +1,7 @@
 package top.ltfan.m3x.material
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialTheme
@@ -23,8 +23,31 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import top.ltfan.m3x.compose.foundation.GroupedLazyColumn
+import top.ltfan.m3x.compose.foundation.GroupedLazyListState
+import top.ltfan.m3x.compose.foundation.rememberGroupedLazyListState
 
 class SegmentedListGroupTest {
+    @Test
+    fun onlyRowsAreSeparatedByTheSegmentedGap() = runComposeUiTest {
+        val state = GroupedLazyListState()
+        setContent {
+            MaterialTheme {
+                GroupedLazyColumn(Modifier.height(300.dp), state) {
+                    segmentedListGroup(itemSpacing = 12.dp) {
+                        header(key = "heading") { Text("Heading") }
+                        item(key = "first") { Box(Modifier.height(40.dp)) }
+                        item(key = "second") { Box(Modifier.height(40.dp)) }
+                    }
+                }
+            }
+        }
+        runOnIdle {
+            val (heading, first, second) = state.layoutInfo.visibleItemsInfo
+            assertEquals(heading.offset + heading.size, first.offset)
+            assertTrue(second.offset > first.offset + first.size)
+        }
+    }
+
     @Test
     fun headingDoesNotAffectRowShapesInReverseLayout() = runComposeUiTest {
         val actual = mutableMapOf<String, ListItemShapes>()
@@ -40,15 +63,15 @@ class SegmentedListGroupTest {
                 GroupedLazyColumn(Modifier.height(320.dp), reverseLayout = true) {
                     segmentedListGroup {
                         header(key = "heading") { Text("Heading") }
-                        items(listOf("first", "second"), key = { it }) { label, modifier, shapes ->
+                        items(listOf("first", "second"), key = { it }) { label, shapes ->
                             SideEffect { actual[label] = shapes }
-                            SegmentedListItem(shapes = shapes, modifier = modifier) { Text(label) }
+                            SegmentedListItem(shapes = shapes) { Text(label) }
                         }
                     }
                     segmentedListGroup {
-                        item(key = "single") { modifier, shapes ->
+                        item(key = "single") { shapes ->
                             SideEffect { actual["single"] = shapes }
-                            SegmentedListItem(shapes = shapes, modifier = modifier) {
+                            SegmentedListItem(shapes = shapes) {
                                 Text("Single")
                             }
                         }
@@ -65,20 +88,20 @@ class SegmentedListGroupTest {
         var visibleKeys: () -> List<Any> = { emptyList() }
         setContent {
             MaterialTheme {
-                val state = rememberLazyListState()
+                val state = rememberGroupedLazyListState()
                 SideEffect { visibleKeys = { state.layoutInfo.visibleItemsInfo.map { it.key } } }
                 GroupedLazyColumn(Modifier.height(160.dp).testTag("list"), state = state) {
                     segmentedListGroup {
                         header(key = "heading", sticky = true) { Text("Heading") }
-                        items((1..6).toList(), key = { it }) { number, modifier, shapes ->
-                            SegmentedListItem(shapes = shapes, modifier = modifier) {
+                        items((1..6).toList(), key = { it }) { number, shapes ->
+                            SegmentedListItem(shapes = shapes) {
                                 Text("$number")
                             }
                         }
                     }
                     segmentedListGroup {
-                        items((7..16).toList(), key = { it }) { number, modifier, shapes ->
-                            SegmentedListItem(shapes = shapes, modifier = modifier) {
+                        items((7..16).toList(), key = { it }) { number, shapes ->
+                            SegmentedListItem(shapes = shapes) {
                                 Text("$number")
                             }
                         }
