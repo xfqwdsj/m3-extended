@@ -27,15 +27,7 @@ release notes.
 
 ## Choose publication groups
 
-| Group | Modules |
-| --- | --- |
-| `ui` | Compose infrastructure, overlays, Material, and their adapters |
-| `backdrop` | Backdrop rendering |
-| `shapes` | Structured contour geometry and Capsule |
-| `resource` | Resource contracts and their Compose integration |
-| `datastore` | DataStore contracts, runtime adapters, serialization, and its processor |
-| `settings` | Settings contracts, Compose and DataStore adapters, and its processor |
-| `compiler` | Shared JVM infrastructure used by both processors |
+Use the [manifest](../gradle/release-groups.json) to find each module’s publication group.
 
 For a subsequent release, advance the repository release version and set `publish` to the
 affected groups. Advance those groups' versions in the manifest. Keep every other group's
@@ -44,11 +36,8 @@ and publication metadata when choosing the groups. If a dependency update change
 consumer's metadata or behavior, review and release that consumer's group too. Publish each
 selected KMP module's root and target variants together.
 
-The processors follow their generated code's contracts, while `processor-support` has its own
-compiler group because both processors consume it. The settings DataStore adapter joins the
-settings group and depends on the DataStore group. The Material settings adapter joins UI and
-depends on the settings and resource groups. Backdrop and the UI adapters consume the shape and
-renderer contracts at their respective dependency boundaries.
+Review processor changes against their generated code contracts. Check adapter and bundle
+dependencies when updating the versions of their underlying libraries.
 
 ## Align consumer versions
 
