@@ -36,7 +36,7 @@ class SettingsCommitTest {
                 override val enabled: Boolean = true
                 override val resources: SettingsResources = resource("Custom validation")
 
-                override fun validate(candidate: String): Resource<String>? = message
+                override fun validate(candidate: String): Resource<String> = message
             }
         val result =
             assertIs<SettingsCommitResult.CustomIssue>(SettingsCommit.tryCommit(item, "after"))
@@ -86,7 +86,7 @@ class SettingsCommitTest {
     fun ordinarySelectorCommitStillKeepsCurrentSameIdPayload() {
         val selector = DefaultSelectorItem()
         val current = selector.value
-        val edited = value("same", Choice("edited payload"))
+        val edited = value(Choice("edited payload"))
         assertEquals(
             SettingsCommitResult.AcceptedLocally,
             SettingsCommit.tryCommitDraft(selector, edited),
@@ -169,11 +169,11 @@ class SettingsCommitTest {
         override val shouldShow: Boolean = true
         override val enabled: Boolean = true
         override val resources: SettingsResources = resource("Selector")
-        private val option = value("same", Choice("option payload"))
+        private val option = value(Choice("option payload"))
         override val options: List<SettingsValue<Choice>> = listOf(option)
         override val resetMode: SettingsResetMode = SettingsResetMode.Menu
-        override val defaultValue: SettingsValue<Choice> = value("same", Choice("default payload"))
-        override var value: SettingsValue<Choice> = value("same", Choice("current payload"))
+        override val defaultValue: SettingsValue<Choice> = value(Choice("default payload"))
+        override var value: SettingsValue<Choice> = value(Choice("current payload"))
     }
 
     private class DefaultMultiSelectorItem : SettingsItem.Item.MultiSelector<Choice> {
@@ -182,13 +182,12 @@ class SettingsCommitTest {
         override val shouldShow: Boolean = true
         override val enabled: Boolean = true
         override val resources: SettingsResources = resource("Multi")
-        override val options: List<SettingsValue<Choice>> =
-            listOf(value("same", Choice("option payload")))
+        override val options: List<SettingsValue<Choice>> = listOf(value(Choice("option payload")))
         override val resetMode: SettingsResetMode = SettingsResetMode.Menu
         override val defaultValue: Set<SettingsValue<Choice>> =
-            setOf(value("same", Choice("default multi payload")))
+            setOf(value(Choice("default multi payload")))
         override var value: Set<SettingsValue<Choice>> =
-            setOf(value("same", Choice("current multi payload")))
+            setOf(value(Choice("current multi payload")))
     }
 
     companion object {
@@ -197,9 +196,9 @@ class SettingsCommitTest {
                 override val label: Resource<String> = Resource.Global.Static(label)
             }
 
-        private fun value(id: String, choice: Choice): SettingsValue<Choice> =
+        private fun value(choice: Choice): SettingsValue<Choice> =
             object : SettingsValue<Choice> {
-                override val id: String = id
+                override val id: String = "same"
                 override val value: Choice = choice
                 override val resources: SettingsResources = resource(id)
             }

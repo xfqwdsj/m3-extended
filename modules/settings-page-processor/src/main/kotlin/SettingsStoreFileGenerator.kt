@@ -314,8 +314,8 @@ internal class SettingsStoreFileGenerator {
             )
         }
         builder
-            .addProperty(dynamicProperty("shouldShow", BOOLEAN, showExpr))
-            .addProperty(dynamicProperty("enabled", BOOLEAN, enabledExpr))
+            .addProperty(dynamicBooleanProperty("shouldShow", showExpr))
+            .addProperty(dynamicBooleanProperty("enabled", enabledExpr))
         if (defaultRoot != null && kind != "Category") {
             builder
                 .addProperty(
@@ -651,8 +651,8 @@ internal class SettingsStoreFileGenerator {
                         .initializer("null")
                         .build(),
                 )
-                .addProperty(dynamicProperty("shouldShow", BOOLEAN, visible))
-                .addProperty(dynamicProperty("enabled", BOOLEAN, "true"))
+                .addProperty(dynamicBooleanProperty("shouldShow", visible))
+                .addProperty(dynamicBooleanProperty("enabled", "true"))
                 .addProperty(
                     valueProperty(
                         valueType,
@@ -826,11 +826,11 @@ internal class SettingsStoreFileGenerator {
         }
     }
 
-    private fun dynamicProperty(name: String, type: TypeName, expression: String): PropertySpec =
-        dynamicProperty(name, type, CodeBlock.of("%L", expression))
+    private fun dynamicBooleanProperty(name: String, expression: String): PropertySpec =
+        dynamicBooleanProperty(name, CodeBlock.of("%L", expression))
 
-    private fun dynamicProperty(name: String, type: TypeName, expression: CodeBlock): PropertySpec =
-        PropertySpec.builder(name, type, KModifier.OVERRIDE)
+    private fun dynamicBooleanProperty(name: String, expression: CodeBlock): PropertySpec =
+        PropertySpec.builder(name, BOOLEAN, KModifier.OVERRIDE)
             .getter(FunSpec.getterBuilder().addStatement("return %L", expression).build())
             .build()
 

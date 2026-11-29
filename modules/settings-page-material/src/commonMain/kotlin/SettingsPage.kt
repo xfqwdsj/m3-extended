@@ -630,9 +630,8 @@ private class SettingsPageContext(
  *
  * ### Error delivery
  * [onError] receives persistence and edit failures. Persistence failures are reported once per
- * observed status transition. Edit failures are reported for each rejected user action. This page
- * does not render error text or retry controls automatically; the caller owns presentation and
- * recovery.
+ * observed status transition. Edit failures are reported for each rejected user action. The caller
+ * uses these events to present errors and offer recovery.
  *
  * @param store the settings tree to render
  * @param modifier the modifier applied to the page container
