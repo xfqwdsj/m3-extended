@@ -1,6 +1,7 @@
 package top.ltfan.m3x.material.overlay
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +35,7 @@ class OverlaySheetEnabledValuesTest {
                             onDismissRequest = {},
                             sheetState = state,
                             dragHandle = null,
+                            contentWindowInsets = { WindowInsets(0) },
                         ) {
                             Box(Modifier.fillMaxWidth().height(contentHeight.value))
                         }
