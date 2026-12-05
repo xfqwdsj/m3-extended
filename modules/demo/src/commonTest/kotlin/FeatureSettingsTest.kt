@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -96,10 +97,13 @@ class FeatureSettingsTest {
         val display = settings.items.last() as SettingsItem.Category
         val scale =
             display.children.first { it.id == "display.scale" } as SettingsItem.Item.SingleNumber<*>
-        assertEquals(
-            SettingsCommitResult.BuiltInIssue(SettingsValidation.Issue.OutOfBounds("0.5", "2.0")),
-            SettingsCommit.tryCommitDraft(scale, 3f),
-        )
+        val result =
+            assertIs<SettingsCommitResult.BuiltInIssue>(
+                SettingsCommit.tryCommitDraft(scale, 3f),
+            )
+        val issue = assertIs<SettingsValidation.Issue.OutOfBounds>(result.issue)
+        assertEquals(0.5f, issue.minimum.toFloat())
+        assertEquals(2f, issue.maximum.toFloat())
         assertEquals(
             SettingsCommitResult.AcceptedLocally,
             SettingsCommit.tryCommitDraft(scale, 1.05f),
