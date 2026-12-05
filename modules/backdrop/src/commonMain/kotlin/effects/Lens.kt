@@ -19,10 +19,18 @@ import top.ltfan.m3x.backdrop.internal.lensSampling
 import top.ltfan.m3x.backdrop.internal.shaderUniformCapacity
 import top.ltfan.m3x.backdrop.isRuntimeShaderSupported
 
-/** Refracts near the resolved silhouette. Rectangles and circular corners use an analytic path. */
+/**
+ * Refracts near the resolved silhouette. Rectangles and circular corners use an analytic path.
+ *
+ * @param refractionHeight the non-negative band thickness in pixels
+ * @param refractionAmount the signed displacement in pixels. Positive values sample toward the
+ *   interior, negative values reverse the displacement, and zero disables refraction.
+ * @param depthEffect whether to include a center-relative component in the refraction direction
+ * @param chromaticAberration whether to displace color channels separately
+ */
 public fun BackdropEffectScope.lens(
     @FloatRange(from = 0.0) refractionHeight: Float,
-    @FloatRange(from = 0.0) refractionAmount: Float,
+    refractionAmount: Float,
     depthEffect: Boolean = false,
     chromaticAberration: Boolean = false,
 ): Unit = applyLens(refractionHeight, refractionAmount, depthEffect, chromaticAberration)
@@ -37,11 +45,11 @@ private fun BackdropEffectScope.applyLens(
     require(refractionHeight.isFinite() && refractionHeight >= 0f) {
         "refractionHeight must be finite and non-negative."
     }
-    require(refractionAmount.isFinite() && refractionAmount >= 0f) {
-        "refractionAmount must be finite and non-negative."
+    require(refractionAmount.isFinite()) {
+        "refractionAmount must be finite."
     }
     if (!isRuntimeShaderSupported()) return
-    if (refractionHeight <= 0f || refractionAmount <= 0f) return
+    if (refractionHeight == 0f || refractionAmount == 0f) return
 
     val effectSize = size
     if (effectSize.isEmpty()) return
@@ -60,13 +68,8 @@ private fun BackdropEffectScope.applyLens(
         if (radii != null)
             lensSampling(effectSize, radii, refractionHeight, refractionAmount, chromaticAberration)
         else
-            contourLensSampling(
-                effectSize,
-                boundary.bounds,
-                refractionHeight,
-                refractionAmount,
-                chromaticAberration,
-            )
+            requireNotNull(contour)
+                .sampling(effectSize, refractionHeight, refractionAmount, chromaticAberration)
     val bind: RuntimeShader.() -> Unit = {
         val extension = scope.extension
         setFloatUniform("size", effectSize.width, effectSize.height)
@@ -93,6 +96,45 @@ internal class ContourLens(private val boundary: BoundaryGeometry) {
 
     private val singleSample by lazy { createShader(dispersion = false) }
     private val dispersed by lazy { createShader(dispersion = true) }
+
+    private val samplingRegions: List<Rect> by lazy {
+        if (boundary.isAnalytic || (groupSize == 0 && boundary.usesConvexSupport)) {
+            listOf(boundary.bounds)
+        } else if (groupSize > 0) {
+            val groups = boundary.segmentGroupBounds(capacity, groupSize)
+            List((boundary.segmentCount + groupSize - 1) / groupSize) { index ->
+                val base = index * 4
+                Rect(groups[base], groups[base + 1], groups[base + 2], groups[base + 3])
+            }
+        } else {
+            val segments = boundary.cpuGeometry().segments
+            List(boundary.segmentCount) { index ->
+                val base = index * 4
+                Rect(
+                    minOf(segments[base], segments[base + 2]),
+                    minOf(segments[base + 1], segments[base + 3]),
+                    maxOf(segments[base], segments[base + 2]),
+                    maxOf(segments[base + 1], segments[base + 3]),
+                )
+            }
+        }
+    }
+
+    fun sampling(
+        size: Size,
+        height: Float,
+        amount: Float,
+        dispersion: Boolean,
+    ) =
+        contourLensSampling(
+            size,
+            samplingRegions,
+            contourSafeInterior(boundary, height),
+            height,
+            amount,
+            dispersion,
+            boundary.coordinateScale,
+        )
 
     fun shader(dispersion: Boolean): String = if (dispersion) dispersed else singleSample
 

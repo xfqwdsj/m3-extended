@@ -1,7 +1,8 @@
 package top.ltfan.m3x.demo
 
 import kotlinx.serialization.Serializable
-import top.ltfan.m3x.backdrop.BackdropCurve
+import top.ltfan.m3x.backdrop.highlight.HighlightEnvironment
+import top.ltfan.m3x.backdrop.highlight.HighlightReflectionSampling
 import top.ltfan.m3x.datastore.annotation.Store
 import top.ltfan.m3x.demo.generated.resources.MR
 import top.ltfan.m3x.demo.generated.resources.demo_background_adaptation
@@ -9,7 +10,6 @@ import top.ltfan.m3x.demo.generated.resources.demo_blur_radius
 import top.ltfan.m3x.demo.generated.resources.demo_brightness
 import top.ltfan.m3x.demo.generated.resources.demo_chromatic_aberration
 import top.ltfan.m3x.demo.generated.resources.demo_contrast
-import top.ltfan.m3x.demo.generated.resources.demo_custom_directional_strength_curve
 import top.ltfan.m3x.demo.generated.resources.demo_custom_directional_width_curve
 import top.ltfan.m3x.demo.generated.resources.demo_depth_effect
 import top.ltfan.m3x.demo.generated.resources.demo_dimming_opacity
@@ -17,18 +17,26 @@ import top.ltfan.m3x.demo.generated.resources.demo_edge
 import top.ltfan.m3x.demo.generated.resources.demo_edge_highlight
 import top.ltfan.m3x.demo.generated.resources.demo_hdr_background_patch
 import top.ltfan.m3x.demo.generated.resources.demo_hdr_background_patch_description
-import top.ltfan.m3x.demo.generated.resources.demo_hdr_contour_light
-import top.ltfan.m3x.demo.generated.resources.demo_hdr_contour_light_description
 import top.ltfan.m3x.demo.generated.resources.demo_hdr_interaction_light
 import top.ltfan.m3x.demo.generated.resources.demo_hdr_interaction_light_description
 import top.ltfan.m3x.demo.generated.resources.demo_highlight_angle
 import top.ltfan.m3x.demo.generated.resources.demo_highlight_blur_radius
 import top.ltfan.m3x.demo.generated.resources.demo_highlight_color_gain
+import top.ltfan.m3x.demo.generated.resources.demo_highlight_diffuse_gain
+import top.ltfan.m3x.demo.generated.resources.demo_highlight_environment
 import top.ltfan.m3x.demo.generated.resources.demo_highlight_environment_gain
-import top.ltfan.m3x.demo.generated.resources.demo_highlight_falloff
+import top.ltfan.m3x.demo.generated.resources.demo_highlight_environment_none
+import top.ltfan.m3x.demo.generated.resources.demo_highlight_environment_parallel_light_band
+import top.ltfan.m3x.demo.generated.resources.demo_highlight_environment_plane
+import top.ltfan.m3x.demo.generated.resources.demo_highlight_height
+import top.ltfan.m3x.demo.generated.resources.demo_highlight_max_luminance_gain
 import top.ltfan.m3x.demo.generated.resources.demo_highlight_opacity
-import top.ltfan.m3x.demo.generated.resources.demo_highlight_strength_from
-import top.ltfan.m3x.demo.generated.resources.demo_highlight_strength_to
+import top.ltfan.m3x.demo.generated.resources.demo_highlight_reflection_tint
+import top.ltfan.m3x.demo.generated.resources.demo_highlight_roughness
+import top.ltfan.m3x.demo.generated.resources.demo_highlight_sampling
+import top.ltfan.m3x.demo.generated.resources.demo_highlight_sampling_integrated
+import top.ltfan.m3x.demo.generated.resources.demo_highlight_sampling_projected
+import top.ltfan.m3x.demo.generated.resources.demo_highlight_specular_gain
 import top.ltfan.m3x.demo.generated.resources.demo_highlight_type
 import top.ltfan.m3x.demo.generated.resources.demo_highlight_width
 import top.ltfan.m3x.demo.generated.resources.demo_highlight_width_falloff
@@ -59,6 +67,9 @@ import top.ltfan.m3x.settingspage.annotation.FiniteFloat
 import top.ltfan.m3x.settingspage.annotation.SettingsItem
 import top.ltfan.m3x.settingspage.annotation.SettingsItemType
 import top.ltfan.m3x.settingspage.annotation.SettingsStore
+import top.ltfan.m3x.settingspage.annotation.SettingsValue
+import top.ltfan.math.CubicBezier
+import top.ltfan.math.UnitCurve
 
 @Serializable
 @SettingsStore(resetMode = SettingsResetMode.Menu)
@@ -110,41 +121,53 @@ data class LabParameters(
         @SettingsItem(LabHighlightWidthLabel::class)
         @FiniteFloat(RangeBasedNumberInfo.Type.Slider, 0.0f, 8.0f, 0.01f)
         val highlightWidth: Float = DemoBackdropDefaults.highlight.width.value,
-        @SettingsItem(LabHighlightBlurRadiusLabel::class, dependsOn = ["highlight"])
+        @SettingsItem(LabHighlightHeightLabel::class, dependsOn = ["highlight"])
+        @FiniteFloat(RangeBasedNumberInfo.Type.Slider, 0.0f, 8.0f, 0.01f)
+        val highlightHeight: Float = DemoBackdropDefaults.highlight.height.value,
+        @SettingsItem(LabHighlightReflectionDistanceLabel::class, dependsOn = ["highlight"])
         @FiniteFloat(RangeBasedNumberInfo.Type.Slider, 0.0f, 64.0f, 1.0f)
-        val highlightBlurRadius: Float = DemoBackdropDefaults.highlight.blurRadius.value,
-        @SettingsItem(LabHighlightColorGainLabel::class, dependsOn = ["highlight"])
+        val highlightReflectionDistance: Float =
+            DemoBackdropDefaults.highlight.reflectionDistance.value,
+        @SettingsItem(LabHighlightLightIntensityLabel::class, dependsOn = ["highlight"])
         @FiniteFloat(RangeBasedNumberInfo.Type.Slider, 0.0f, 2.0f, 0.01f)
-        val highlightColorGain: Float = DemoBackdropDefaults.highlight.colorGain,
+        val highlightLightIntensity: Float = DemoBackdropDefaults.primaryLightIntensity,
         @SettingsItem(LabHighlightEnvironmentGainLabel::class, dependsOn = ["highlight"])
         @FiniteFloat(RangeBasedNumberInfo.Type.Slider, 0.0f, 2.0f, 0.01f)
         val highlightEnvironmentGain: Float = DemoBackdropDefaults.highlight.environmentGain,
+        @SettingsItem(LabHighlightEnvironmentLabel::class, dependsOn = ["highlight"])
+        val highlightEnvironment: DemoHighlightEnvironment = DemoHighlightEnvironment.None,
+        @SettingsItem(LabHighlightSamplingLabel::class, dependsOn = ["highlight"])
+        val highlightSampling: DemoHighlightReflectionSampling =
+            DemoHighlightReflectionSampling.Projected,
+        @SettingsItem(LabHighlightRoughnessLabel::class, dependsOn = ["highlight"])
+        @FiniteFloat(RangeBasedNumberInfo.Type.Slider, 0.0f, 1.0f, 0.01f)
+        val highlightRoughness: Float = DemoBackdropDefaults.highlight.roughness,
+        @SettingsItem(LabHighlightDiffuseGainLabel::class, dependsOn = ["highlight"])
+        @FiniteFloat(RangeBasedNumberInfo.Type.Slider, 0.0f, 1.0f, 0.01f)
+        val highlightDiffuseGain: Float = DemoBackdropDefaults.highlight.diffuseGain,
+        @SettingsItem(LabHighlightMaximumLuminanceGainLabel::class, dependsOn = ["highlight"])
+        @FiniteFloat(RangeBasedNumberInfo.Type.Slider, 0.0f, 2.0f, 0.01f)
+        val highlightMaximumLuminanceGain: Float =
+            DemoBackdropDefaults.highlight.maximumLuminanceGain,
+        @SettingsItem(LabHighlightReflectionTintLabel::class, dependsOn = ["highlight"])
+        @FiniteFloat(RangeBasedNumberInfo.Type.Slider, 0.0f, 1.0f, 0.01f)
+        val highlightReflectionTint: Float = DemoBackdropDefaults.highlight.reflectionTint,
+        @SettingsItem(LabHighlightSpecularGainLabel::class, dependsOn = ["highlight"])
+        @FiniteFloat(RangeBasedNumberInfo.Type.Slider, 0.0f, 2.0f, 0.01f)
+        val highlightSpecularGain: Float = DemoBackdropDefaults.highlight.specularGain,
         @SettingsItem(LabHighlightAlphaLabel::class)
         @FiniteFloat(RangeBasedNumberInfo.Type.Slider, 0.0f, 1.0f, 0.01f)
         val highlightAlpha: Float = DemoBackdropDefaults.highlight.opacity,
         @SettingsItem(LabHighlightAngleLabel::class)
         @FiniteFloat(RangeBasedNumberInfo.Type.Slider, 0.0f, 360.0f, 1.0f)
-        val highlightAngle: Float = DemoBackdropDefaults.direction.angle,
-        @SettingsItem(LabHighlightStrengthFromLabel::class, dependsOn = ["highlight"])
-        @FiniteFloat(RangeBasedNumberInfo.Type.Slider, 0.0f, 2.0f, 0.01f)
-        val highlightStrengthFrom: Float = DemoBackdropDefaults.direction.strength.from,
-        @SettingsItem(LabHighlightStrengthToLabel::class, dependsOn = ["highlight"])
-        @FiniteFloat(RangeBasedNumberInfo.Type.Slider, 0.0f, 2.0f, 0.01f)
-        val highlightStrengthTo: Float = DemoBackdropDefaults.direction.strength.to,
+        val highlightAngle: Float =
+            DemoBackdropDefaults.highlight.lights.first().sourceAngle.degrees.toFloat(),
         @SettingsItem(LabHighlightWidthFromLabel::class, dependsOn = ["highlight"])
         @FiniteFloat(RangeBasedNumberInfo.Type.Slider, 0.0f, 2.0f, 0.01f)
-        val highlightWidthFrom: Float = DemoBackdropDefaults.direction.widthScale.from,
+        val highlightWidthFrom: Float = 1f,
         @SettingsItem(LabHighlightWidthToLabel::class, dependsOn = ["highlight"])
         @FiniteFloat(RangeBasedNumberInfo.Type.Slider, 0.0f, 2.0f, 0.01f)
-        val highlightWidthTo: Float = DemoBackdropDefaults.direction.widthScale.to,
-        @SettingsItem(LabCustomHighlightStrengthCurveLabel::class, dependsOn = ["highlight"])
-        val customHighlightStrengthCurve: Boolean = false,
-        @SettingsItem(
-            LabHighlightFalloffLabel::class,
-            dependsOn = ["highlight", "customHighlightStrengthCurve"],
-        )
-        @FiniteFloat(RangeBasedNumberInfo.Type.Slider, 0.0f, 4.0f, 0.01f)
-        val highlightFalloff: Float = DemoBackdropDefaults.HIGHLIGHT_FALLOFF,
+        val highlightWidthTo: Float = 1f,
         @SettingsItem(LabCustomHighlightWidthCurveLabel::class, dependsOn = ["highlight"])
         val customHighlightWidthCurve: Boolean = false,
         @SettingsItem(
@@ -156,8 +179,6 @@ data class LabParameters(
         @SettingsItem(LabHighlightLabel::class) val highlight: Boolean = true,
         @SettingsItem(LabHighlightTypeLabel::class, dependsOn = ["highlight"])
         val highlightType: DemoHighlightType = DemoHighlightType.Contour,
-        @SettingsItem(LabHdrHighlightLabel::class, dependsOn = ["highlight"])
-        val hdrHighlight: Boolean = false,
     )
 
     @Serializable
@@ -195,20 +216,54 @@ data class LabParameters(
     )
 }
 
-internal fun highlightStrengthCurve(falloff: Float): BackdropCurve {
+@Serializable
+enum class DemoHighlightEnvironment(
+    override val label: Resource<String>,
+    internal val environment: HighlightEnvironment,
+) : SettingsResources {
+    @SettingsValue
+    None(demoResource(MR.strings.demo_highlight_environment_none), HighlightEnvironment.None),
+    @SettingsValue
+    Plane(demoResource(MR.strings.demo_highlight_environment_plane), HighlightEnvironment.Plane),
+    @SettingsValue
+    ParallelLightBand(
+        demoResource(MR.strings.demo_highlight_environment_parallel_light_band),
+        HighlightEnvironment.ParallelLightBand,
+    ),
+}
+
+@Serializable
+enum class DemoHighlightReflectionSampling(
+    override val label: Resource<String>,
+    internal val sampling: HighlightReflectionSampling,
+) : SettingsResources {
+    @SettingsValue
+    Projected(
+        demoResource(MR.strings.demo_highlight_sampling_projected),
+        HighlightReflectionSampling.Projected,
+    ),
+    @SettingsValue
+    Integrated(
+        demoResource(MR.strings.demo_highlight_sampling_integrated),
+        HighlightReflectionSampling.Integrated,
+    ),
+}
+
+internal fun highlightWidthCurve(falloff: Float): UnitCurve {
     val exponent = falloff.coerceIn(1f, 3f)
     return when {
-        exponent == 1f -> BackdropCurve.Linear
+        exponent == 1f -> UnitCurve.Linear
         exponent <= 2f -> {
             val fraction = exponent - 1f
-            BackdropCurve.CubicBezier(
-                1f / 3f,
-                (1f - fraction) / 3f,
-                2f / 3f,
-                (2f - fraction) / 3f,
-            )
+            CubicBezier.unit(
+                    1f / 3f,
+                    (1f - fraction) / 3f,
+                    2f / 3f,
+                    (2f - fraction) / 3f,
+                )
+                .asUnitCurve()
         }
-        else -> BackdropCurve.CubicBezier(1f / 3f, 0f, 2f / 3f, (3f - exponent) / 3f)
+        else -> CubicBezier.unit(1f / 3f, 0f, 2f / 3f, (3f - exponent) / 3f).asUnitCurve()
     }
 }
 
@@ -264,16 +319,49 @@ object LabHighlightWidthLabel : SettingsResources {
     override val label: Resource<String> = demoResource(MR.strings.demo_highlight_width)
 }
 
-object LabHighlightBlurRadiusLabel : SettingsResources {
+object LabHighlightHeightLabel : SettingsResources {
+    override val label: Resource<String> = demoResource(MR.strings.demo_highlight_height)
+}
+
+object LabHighlightReflectionDistanceLabel : SettingsResources {
     override val label: Resource<String> = demoResource(MR.strings.demo_highlight_blur_radius)
 }
 
-object LabHighlightColorGainLabel : SettingsResources {
+object LabHighlightLightIntensityLabel : SettingsResources {
     override val label: Resource<String> = demoResource(MR.strings.demo_highlight_color_gain)
 }
 
 object LabHighlightEnvironmentGainLabel : SettingsResources {
     override val label: Resource<String> = demoResource(MR.strings.demo_highlight_environment_gain)
+}
+
+object LabHighlightEnvironmentLabel : SettingsResources {
+    override val label: Resource<String> = demoResource(MR.strings.demo_highlight_environment)
+}
+
+object LabHighlightSamplingLabel : SettingsResources {
+    override val label: Resource<String> = demoResource(MR.strings.demo_highlight_sampling)
+}
+
+object LabHighlightRoughnessLabel : SettingsResources {
+    override val label: Resource<String> = demoResource(MR.strings.demo_highlight_roughness)
+}
+
+object LabHighlightDiffuseGainLabel : SettingsResources {
+    override val label: Resource<String> = demoResource(MR.strings.demo_highlight_diffuse_gain)
+}
+
+object LabHighlightMaximumLuminanceGainLabel : SettingsResources {
+    override val label: Resource<String> =
+        demoResource(MR.strings.demo_highlight_max_luminance_gain)
+}
+
+object LabHighlightReflectionTintLabel : SettingsResources {
+    override val label: Resource<String> = demoResource(MR.strings.demo_highlight_reflection_tint)
+}
+
+object LabHighlightSpecularGainLabel : SettingsResources {
+    override val label: Resource<String> = demoResource(MR.strings.demo_highlight_specular_gain)
 }
 
 object LabHighlightAlphaLabel : SettingsResources {
@@ -284,14 +372,6 @@ object LabHighlightAngleLabel : SettingsResources {
     override val label: Resource<String> = demoResource(MR.strings.demo_highlight_angle)
 }
 
-object LabHighlightStrengthFromLabel : SettingsResources {
-    override val label: Resource<String> = demoResource(MR.strings.demo_highlight_strength_from)
-}
-
-object LabHighlightStrengthToLabel : SettingsResources {
-    override val label: Resource<String> = demoResource(MR.strings.demo_highlight_strength_to)
-}
-
 object LabHighlightWidthFromLabel : SettingsResources {
     override val label: Resource<String> = demoResource(MR.strings.demo_highlight_width_from)
 }
@@ -300,18 +380,9 @@ object LabHighlightWidthToLabel : SettingsResources {
     override val label: Resource<String> = demoResource(MR.strings.demo_highlight_width_to)
 }
 
-object LabCustomHighlightStrengthCurveLabel : SettingsResources {
-    override val label: Resource<String> =
-        demoResource(MR.strings.demo_custom_directional_strength_curve)
-}
-
 object LabCustomHighlightWidthCurveLabel : SettingsResources {
     override val label: Resource<String> =
         demoResource(MR.strings.demo_custom_directional_width_curve)
-}
-
-object LabHighlightFalloffLabel : SettingsResources {
-    override val label: Resource<String> = demoResource(MR.strings.demo_highlight_falloff)
 }
 
 object LabHighlightWidthFalloffLabel : SettingsResources {
@@ -324,12 +395,6 @@ object LabHighlightLabel : SettingsResources {
 
 object LabHighlightTypeLabel : SettingsResources {
     override val label: Resource<String> = demoResource(MR.strings.demo_highlight_type)
-}
-
-object LabHdrHighlightLabel : SettingsResources {
-    override val label: Resource<String> = demoResource(MR.strings.demo_hdr_contour_light)
-    override val description: Resource<String?> =
-        demoResource(MR.strings.demo_hdr_contour_light_description)
 }
 
 object LabHdrInteractionLabel : SettingsResources {

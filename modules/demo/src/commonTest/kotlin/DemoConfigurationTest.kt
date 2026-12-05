@@ -10,9 +10,11 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import top.ltfan.m3x.backdrop.AngleProfile
 import top.ltfan.m3x.backdrop.ProgressiveBlurMode
 import top.ltfan.m3x.backdrop.highlight.Highlight
-import top.ltfan.m3x.backdrop.highlight.HighlightDirection
+import top.ltfan.m3x.backdrop.highlight.HighlightEnvironment
+import top.ltfan.m3x.backdrop.highlight.HighlightReflectionSampling
 import top.ltfan.m3x.backdrop.highlight.HighlightSdfBackend
 import top.ltfan.m3x.backdrop.highlight.HighlightSdfMode
 import top.ltfan.m3x.backdrop.highlight.HighlightSdfSettings
@@ -25,6 +27,7 @@ import top.ltfan.m3x.overlay.DefaultSharedElementTransitionsEnabled
 import top.ltfan.m3x.settingspage.SettingsCommit
 import top.ltfan.m3x.settingspage.SettingsCommitResult
 import top.ltfan.m3x.settingspage.SettingsItem
+import top.ltfan.math.degrees
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DemoConfigurationTest {
@@ -178,66 +181,65 @@ class DemoConfigurationTest {
     }
 
     @Test
-    fun themeHdrHighlightAndInteractionLightingCanBeEnabledIndependently() {
-        val preferences = DemoPreferences()
-        val preset = BackdropPresets.GlassRegular
-        val hdrGain = DemoBackdropDefaults.HDR_HIGHLIGHT_COLOR_GAIN
-        val hdrLight = demoHdrWhite(DemoBackdropDefaults.HDR_WHITE_INTENSITY)
-
-        for (highlightHdr in listOf(false, true)) {
-            for (interactionHdr in listOf(false, true)) {
-                val theme =
-                    preferences.themeBackdrop(
-                        interactionHdr = interactionHdr,
-                        hdrHighlightAvailable = highlightHdr,
-                    )
-                val control = theme.control.style.highlight!!.invoke() as Highlight.Contour
-                assertEquals(
-                    if (highlightHdr) hdrGain else Highlight.Default.colorGain,
-                    control.colorGain,
-                )
-                assertEquals(
-                    if (interactionHdr) hdrLight else preset.lighting.color,
-                    theme.lighting.color,
-                )
-                if (highlightHdr) {
-                    for (material in listOf(theme.panel, theme.inversePanel)) {
-                        val highlight = material.style.highlight!!.invoke() as Highlight.Contour
-                        assertEquals(hdrGain, highlight.colorGain)
-                    }
-                }
-            }
+    fun themeUsesDefaultHighlightsWithHdrInteractionLighting() {
+        val theme = DemoPreferences().themeBackdrop(interactionHdr = true)
+        assertEquals(demoHdrWhite(DemoBackdropDefaults.HDR_WHITE_INTENSITY), theme.lighting.color)
+        for (material in listOf(theme.control, theme.panel, theme.inversePanel)) {
+            assertEquals(Highlight.Default, material.style.highlight!!.invoke())
         }
-
-        val basicTheme =
-            preferences
-                .copy(effects = preferences.effects.copy(highlightType = DemoHighlightType.Basic))
-                .themeBackdrop(hdrHighlightAvailable = true)
-        val basic = basicTheme.control.style.highlight!!.invoke() as Highlight.Basic
-        assertEquals(hdrGain, basic.colorGain)
     }
 
     @Test
-    fun labHighlightUsesTheConfiguredGainUntilHdrIsRequestedAndAvailable() {
-        val configuredGain = .2f
-        val lab = LabParameters(edge = LabParameters.Edge(highlightColorGain = configuredGain))
-        val hdrLab = lab.copy(edge = lab.edge.copy(hdrHighlight = true))
-
-        fun contourGain(parameters: LabParameters, hdrAvailable: Boolean): Float =
-            (parameters.material(hdrAvailable).style.highlight!!.invoke() as Highlight.Contour)
-                .colorGain
-
-        assertEquals(configuredGain, contourGain(lab, hdrAvailable = true))
-        assertEquals(configuredGain, contourGain(hdrLab, hdrAvailable = false))
-        assertEquals(
-            DemoBackdropDefaults.HDR_HIGHLIGHT_COLOR_GAIN,
-            contourGain(hdrLab, hdrAvailable = true),
-        )
-
-        val basicLab = hdrLab.copy(edge = hdrLab.edge.copy(highlightType = DemoHighlightType.Basic))
+    fun labHighlightUsesTheConfiguredLight() {
+        val gain = .2f
+        val edge = LabParameters.Edge(highlightLightIntensity = gain)
+        val contour =
+            LabParameters(edge = edge).material().style.highlight!!.invoke() as Highlight.Contour
+        assertEquals(gain, contour.lights.first().color.alpha, .002f)
         val basic =
-            basicLab.material(hdrAvailable = true).style.highlight!!.invoke() as Highlight.Basic
-        assertEquals(DemoBackdropDefaults.HDR_HIGHLIGHT_COLOR_GAIN, basic.colorGain)
+            LabParameters(edge = edge.copy(highlightType = DemoHighlightType.Basic))
+                .material()
+                .style
+                .highlight!!
+                .invoke() as Highlight.Basic
+        assertEquals(gain, basic.colorGain)
+    }
+
+    @Test
+    fun labEnvironmentAndSamplingSelectionsRoundTripAndMapToTheHighlightApi() {
+        val codec = DemoJsonCodec.create(LabParameters.serializer())
+        val old = codec.decode("""{"edge":{"highlightHeight":3.0}}""".encodeToByteArray())
+        assertEquals(DemoHighlightEnvironment.None, old.edge.highlightEnvironment)
+        assertEquals(DemoHighlightReflectionSampling.Projected, old.edge.highlightSampling)
+        for ((environment, expectedEnvironment) in
+            listOf(
+                DemoHighlightEnvironment.None to HighlightEnvironment.None,
+                DemoHighlightEnvironment.Plane to HighlightEnvironment.Plane,
+                DemoHighlightEnvironment.ParallelLightBand to
+                    HighlightEnvironment.ParallelLightBand,
+            )) {
+            for ((sampling, expectedSampling) in
+                listOf(
+                    DemoHighlightReflectionSampling.Projected to
+                        HighlightReflectionSampling.Projected,
+                    DemoHighlightReflectionSampling.Integrated to
+                        HighlightReflectionSampling.Integrated,
+                )) {
+                val configured =
+                    old.copy(
+                        edge =
+                            old.edge.copy(
+                                highlightEnvironment = environment,
+                                highlightSampling = sampling,
+                            ),
+                    )
+                val restored = codec.decode(codec.encode(configured))
+                assertEquals(configured, restored)
+                val highlight = restored.material().style.highlight!!.invoke() as Highlight.Contour
+                assertEquals(expectedEnvironment, highlight.environment)
+                assertEquals(expectedSampling, highlight.sampling)
+            }
+        }
     }
 
     @Test
@@ -405,12 +407,12 @@ class DemoConfigurationTest {
         assertEquals(LabParameters(), lab.value)
         assertEquals(90f, lab.value.edge.highlightAngle)
         assertEquals(
-            DemoBackdropDefaults.highlight.blurRadius.value,
-            lab.value.edge.highlightBlurRadius,
+            DemoBackdropDefaults.highlight.reflectionDistance.value,
+            lab.value.edge.highlightReflectionDistance,
         )
         assertEquals(
-            DemoBackdropDefaults.highlight.colorGain,
-            lab.value.edge.highlightColorGain,
+            DemoBackdropDefaults.primaryLightIntensity,
+            lab.value.edge.highlightLightIntensity,
         )
         assertEquals(
             DemoBackdropDefaults.highlight.environmentGain,
@@ -418,52 +420,33 @@ class DemoConfigurationTest {
         )
         assertEquals(DemoHighlightType.Contour, appearance.value.effects.highlightType)
         assertEquals(DemoHighlightType.Contour, lab.value.edge.highlightType)
-        assertEquals(
-            DemoBackdropDefaults.direction.strength.from,
-            lab.value.edge.highlightStrengthFrom,
-        )
-        assertEquals(
-            DemoBackdropDefaults.direction.strength.to,
-            lab.value.edge.highlightStrengthTo,
-        )
-        assertEquals(
-            DemoBackdropDefaults.direction.widthScale.from,
-            lab.value.edge.highlightWidthFrom,
-        )
-        assertEquals(
-            DemoBackdropDefaults.direction.widthScale.to,
-            lab.value.edge.highlightWidthTo,
-        )
-        assertFalse(lab.value.edge.customHighlightStrengthCurve)
+        assertEquals(1f, lab.value.edge.highlightWidthFrom)
+        assertEquals(1f, lab.value.edge.highlightWidthTo)
         assertFalse(lab.value.edge.customHighlightWidthCurve)
-        val defaultDirection =
-            lab.value.material().style.highlight!!.invoke().let {
-                (it as Highlight.Contour).direction
-            }
-        assertEquals(
-            DemoBackdropDefaults.direction.strength.curve,
-            (defaultDirection as HighlightDirection.Incidence).strength.curve,
-        )
-        assertEquals(
-            DemoBackdropDefaults.direction.widthScale.curve,
-            defaultDirection.widthScale.curve,
-        )
+        val defaultHighlight = lab.value.material().style.highlight!!.invoke() as Highlight.Contour
+        assertEquals(AngleProfile.constant(1f), defaultHighlight.widthProfile)
+        assertEquals(HighlightEnvironment.None, defaultHighlight.environment)
+        assertEquals(HighlightReflectionSampling.Projected, defaultHighlight.sampling)
+        assertEquals(DemoBackdropDefaults.highlight.roughness, defaultHighlight.roughness)
+        assertEquals(DemoBackdropDefaults.highlight.diffuseGain, defaultHighlight.diffuseGain)
         lab.write(
             lab.value.copy(
                 optics = lab.value.optics.copy(blurRadius = 32f),
                 edge =
                     lab.value.edge.copy(
                         highlight = true,
-                        highlightBlurRadius = 18f,
-                        highlightColorGain = .18f,
+                        highlightHeight = 3f,
+                        highlightReflectionDistance = 18f,
+                        highlightLightIntensity = .18f,
                         highlightEnvironmentGain = 1.4f,
-                        highlightStrengthFrom = 0.2f,
-                        highlightStrengthTo = 1.4f,
+                        highlightEnvironment = DemoHighlightEnvironment.ParallelLightBand,
+                        highlightSampling = DemoHighlightReflectionSampling.Integrated,
+                        highlightRoughness = .6f,
+                        highlightDiffuseGain = .12f,
+                        highlightMaximumLuminanceGain = .25f,
                         highlightWidthFrom = 0.45f,
                         highlightWidthTo = 1.25f,
-                        customHighlightStrengthCurve = true,
                         customHighlightWidthCurve = true,
-                        highlightFalloff = 1.5f,
                         highlightWidthFalloff = 2f,
                     ),
             ),
@@ -511,16 +494,22 @@ class DemoConfigurationTest {
         runCurrent()
         assertEquals(BackdropAdaptation.Fixed, restored.value.themeBackdrop().control.adaptation)
         val highlight = restoredLab.value.material().style.highlight!!.invoke() as Highlight.Contour
-        val direction = highlight.direction as HighlightDirection.Incidence
-        assertEquals(18.dp, highlight.blurRadius)
-        assertEquals(.18f, highlight.colorGain)
+        assertEquals(18.dp, highlight.reflectionDistance)
+        assertEquals(3.dp, highlight.height)
+        assertEquals(.18f, highlight.lights.first().color.alpha, .002f)
         assertEquals(1.4f, highlight.environmentGain)
-        assertEquals(0.2f, direction.strength.from)
-        assertEquals(1.4f, direction.strength.to)
-        assertEquals(0.45f, direction.widthScale.from)
-        assertEquals(1.25f, direction.widthScale.to)
-        assertEquals(highlightStrengthCurve(1.5f), direction.strength.curve)
-        assertEquals(highlightStrengthCurve(2f), direction.widthScale.curve)
+        assertEquals(HighlightEnvironment.ParallelLightBand, highlight.environment)
+        assertEquals(HighlightReflectionSampling.Integrated, highlight.sampling)
+        assertEquals(.6f, highlight.roughness)
+        assertEquals(.12f, highlight.diffuseGain)
+        assertEquals(.25f, highlight.maximumLuminanceGain)
+        assertEquals(.45f, highlight.widthProfile.evaluate(0.degrees), .001f)
+        assertEquals(1.25f, highlight.widthProfile.evaluate(90.degrees), .001f)
+        assertEquals(
+            .45f + .8f * highlightWidthCurve(2f).transform(.5f),
+            highlight.widthProfile.evaluate(225.degrees),
+            .001f,
+        )
         reopened.closeAndJoin()
     }
 

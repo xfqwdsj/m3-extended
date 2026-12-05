@@ -11,12 +11,13 @@ import top.ltfan.m3x.compose.shape.Contour
 import top.ltfan.m3x.compose.shape.PathSegment
 import top.ltfan.m3x.compose.shape.PathSegments
 import top.ltfan.m3x.compose.shape.toFlattenedContour
+import top.ltfan.math.distanceSquaredBetweenSegments
 
 private const val CERTIFICATE_GROUP_SIZE = 8
 private const val CERTIFICATE_INDEX_MINIMUM_SEGMENTS = 32
 
 /**
- * A line approximation of a filled path boundary. Subdivision uses [BoundaryFlatness] as its
+ * A line approximation of a filled path boundary. Subdivision uses the caller’s flatness as its
  * tolerance in boundary-renderer local pixel coordinates.
  */
 internal class FlattenedBoundaryGeometry
@@ -105,53 +106,16 @@ private constructor(
                 val shiftedAy = ay + normalY * probe
                 val shiftedBx = bx + normalX * probe
                 val shiftedBy = by + normalY * probe
-                val minX = minOf(shiftedAx, shiftedBx) - distanceLimit
-                val minY = minOf(shiftedAy, shiftedBy) - distanceLimit
-                val maxX = maxOf(shiftedAx, shiftedBx) + distanceLimit
-                val maxY = maxOf(shiftedAy, shiftedBy) + distanceLimit
-                val groupCount = if (groups == null) 1 else groups.size / 4
                 val touchesBoundary =
-                    (0 until groupCount).any { group ->
-                        val bound = group * 4
-                        if (
-                            groups != null &&
-                                (groups[bound].toDouble() > maxX ||
-                                    groups[bound + 2].toDouble() < minX ||
-                                    groups[bound + 1].toDouble() > maxY ||
-                                    groups[bound + 3].toDouble() < minY)
-                        ) {
-                            return@any false
-                        }
-                        val first = if (groups == null) 0 else group * CERTIFICATE_GROUP_SIZE
-                        val last =
-                            if (groups == null) segmentCount
-                            else minOf(first + CERTIFICATE_GROUP_SIZE, segmentCount)
-                        (first until last).any { otherIndex ->
-                            val otherOffset = otherIndex * 4
-                            val cx = segments[otherOffset].toDouble()
-                            val cy = segments[otherOffset + 1].toDouble()
-                            val ex = segments[otherOffset + 2].toDouble()
-                            val ey = segments[otherOffset + 3].toDouble()
-                            if (
-                                minOf(cx, ex) > maxX ||
-                                    maxOf(cx, ex) < minX ||
-                                    minOf(cy, ey) > maxY ||
-                                    maxOf(cy, ey) < minY
-                            ) {
-                                return@any false
-                            }
-                            distanceSquaredBetweenSegments(
-                                shiftedAx,
-                                shiftedAy,
-                                shiftedBx,
-                                shiftedBy,
-                                cx,
-                                cy,
-                                ex,
-                                ey,
-                            ) <= distanceLimitSquared
-                        }
-                    }
+                    probeTouchesBoundary(
+                        shiftedAx,
+                        shiftedAy,
+                        shiftedBx,
+                        shiftedBy,
+                        distanceLimit,
+                        distanceLimitSquared,
+                        groups,
+                    )
                 if (!touchesBoundary) {
                     val midpointX = (shiftedAx + shiftedBx) * 0.5
                     val midpointY = (shiftedAy + shiftedBy) * 0.5
@@ -160,6 +124,63 @@ private constructor(
             }
             signs
         }
+
+    private fun probeTouchesBoundary(
+        shiftedAx: Double,
+        shiftedAy: Double,
+        shiftedBx: Double,
+        shiftedBy: Double,
+        distanceLimit: Double,
+        distanceLimitSquared: Double,
+        groups: FloatArray?,
+    ): Boolean {
+        val minX = minOf(shiftedAx, shiftedBx) - distanceLimit
+        val minY = minOf(shiftedAy, shiftedBy) - distanceLimit
+        val maxX = maxOf(shiftedAx, shiftedBx) + distanceLimit
+        val maxY = maxOf(shiftedAy, shiftedBy) + distanceLimit
+        val groupCount = if (groups == null) 1 else groups.size / 4
+        return (0 until groupCount).any { group ->
+            val bound = group * 4
+            if (
+                groups != null &&
+                    (groups[bound].toDouble() > maxX ||
+                        groups[bound + 2].toDouble() < minX ||
+                        groups[bound + 1].toDouble() > maxY ||
+                        groups[bound + 3].toDouble() < minY)
+            ) {
+                return@any false
+            }
+            val first = if (groups == null) 0 else group * CERTIFICATE_GROUP_SIZE
+            val last =
+                if (groups == null) segmentCount
+                else minOf(first + CERTIFICATE_GROUP_SIZE, segmentCount)
+            (first until last).any { otherIndex ->
+                val otherOffset = otherIndex * 4
+                val cx = segments[otherOffset].toDouble()
+                val cy = segments[otherOffset + 1].toDouble()
+                val ex = segments[otherOffset + 2].toDouble()
+                val ey = segments[otherOffset + 3].toDouble()
+                if (
+                    minOf(cx, ex) > maxX ||
+                        maxOf(cx, ex) < minX ||
+                        minOf(cy, ey) > maxY ||
+                        maxOf(cy, ey) < minY
+                ) {
+                    return@any false
+                }
+                distanceSquaredBetweenSegments(
+                    shiftedAx,
+                    shiftedAy,
+                    shiftedBx,
+                    shiftedBy,
+                    cx,
+                    cy,
+                    ex,
+                    ey,
+                ) <= distanceLimitSquared
+            }
+        }
+    }
 
     internal fun contains(point: Offset): Boolean {
         var crossings = 0
@@ -401,79 +422,22 @@ private constructor(
     }
 
     internal companion object {
-        internal fun fromPath(path: Path): FlattenedBoundaryGeometry =
+        internal fun fromPath(
+            path: Path,
+            flatness: Float = BoundaryFlatness,
+        ): FlattenedBoundaryGeometry =
             FlattenedBoundaryGeometry(
                 path.getBounds(),
-                path.toFlattenedContour(BoundaryFlatness)?.loops,
+                path.toFlattenedContour(flatness)?.loops,
             )
 
-        internal fun fromContour(contour: Contour): FlattenedBoundaryGeometry =
+        internal fun fromContour(
+            contour: Contour,
+            flatness: Float = BoundaryFlatness,
+        ): FlattenedBoundaryGeometry =
             FlattenedBoundaryGeometry(
                 contour.conservativeBounds,
-                contour.toFlattenedContour(BoundaryFlatness)?.loops,
+                contour.toFlattenedContour(flatness)?.loops,
             )
     }
 }
-
-private fun distanceSquaredBetweenSegments(
-    ax: Double,
-    ay: Double,
-    bx: Double,
-    by: Double,
-    cx: Double,
-    cy: Double,
-    dx: Double,
-    dy: Double,
-): Double {
-    val abx = bx - ax
-    val aby = by - ay
-    val cdx = dx - cx
-    val cdy = dy - cy
-    val acx = cx - ax
-    val acy = cy - ay
-    val adx = dx - ax
-    val ady = dy - ay
-    val cax = ax - cx
-    val cay = ay - cy
-    val cbx = bx - cx
-    val cby = by - cy
-    val o1 = cross(abx, aby, acx, acy)
-    val o2 = cross(abx, aby, adx, ady)
-    val o3 = cross(cdx, cdy, cax, cay)
-    val o4 = cross(cdx, cdy, cbx, cby)
-    val firstStraddles = (o1 > 0.0 && o2 < 0.0) || (o2 > 0.0 && o1 < 0.0)
-    val secondStraddles = (o3 > 0.0 && o4 < 0.0) || (o4 > 0.0 && o3 < 0.0)
-    if (firstStraddles && secondStraddles) return 0.0
-    var minimum = pointSegmentDistanceSquared(ax, ay, cx, cy, dx, dy)
-    val distance = pointSegmentDistanceSquared(bx, by, cx, cy, dx, dy)
-    if (distance < minimum) minimum = distance
-    val reverseDistance = pointSegmentDistanceSquared(cx, cy, ax, ay, bx, by)
-    if (reverseDistance < minimum) minimum = reverseDistance
-    val otherReverseDistance = pointSegmentDistanceSquared(dx, dy, ax, ay, bx, by)
-    if (otherReverseDistance < minimum) minimum = otherReverseDistance
-    return minimum
-}
-
-private fun pointSegmentDistanceSquared(
-    px: Double,
-    py: Double,
-    ax: Double,
-    ay: Double,
-    bx: Double,
-    by: Double,
-): Double {
-    val dx = bx - ax
-    val dy = by - ay
-    val denominator = dx * dx + dy * dy
-    if (denominator <= 0.0) {
-        val x = px - ax
-        val y = py - ay
-        return x * x + y * y
-    }
-    val amount = (((px - ax) * dx + (py - ay) * dy) / denominator).fastCoerceIn(0.0, 1.0)
-    val x = px - (ax + amount * dx)
-    val y = py - (ay + amount * dy)
-    return x * x + y * y
-}
-
-private fun cross(ax: Double, ay: Double, bx: Double, by: Double): Double = ax * by - ay * bx

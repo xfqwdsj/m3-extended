@@ -10,9 +10,21 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import top.ltfan.m3x.backdrop.internal.contourLensSampling
 import top.ltfan.m3x.backdrop.internal.lensSampling
 
 class LensSamplingTest {
+    @Test
+    fun contourSamplingOnlyExpandsWhereAnOutputCanReachAContourGroup() {
+        val regions = listOf(Rect(0f, 0f, 8f, 8f), Rect(80f, 80f, 88f, 88f))
+        val sampling =
+            contourLensSampling(Size(100f, 100f), regions, Rect.Zero, 3f, 12f, false, 100f)
+        val emptyGap = Rect(20f, 20f, 60f, 60f)
+        assertEquals(emptyGap, sampling.requiredInput(emptyGap))
+        val firstGroup = Rect(2f, 2f, 5f, 5f)
+        assertEquals(Rect(-10.5f, -10.5f, 17.5f, 17.5f), sampling.requiredInput(firstGroup))
+    }
+
     @Test
     fun crossingTheCenterIncludesLargeInwardOvershoot() {
         val size = Size(100f, 80f)
@@ -45,6 +57,16 @@ class LensSamplingTest {
     }
 
     @Test
+    fun negativeRefractionReservesOutwardSamples() {
+        val size = Size(100f, 80f)
+        val output = Rect(0f, 20f, 10f, 25f)
+        val required =
+            lensSampling(size, FloatArray(4), 20f, -15f, dispersion = false).requiredInput(output)
+        assertEquals(-15.5f, required.left)
+        assertEquals(10.5f, required.right)
+    }
+
+    @Test
     fun sampledShaderCoordinatesStayInsideTheCertifiedBounds() {
         val random = Random(8127)
         repeat(100) {
@@ -58,7 +80,8 @@ class LensSamplingTest {
                     left + random.nextFloat() * size.width,
                     top + random.nextFloat() * size.height,
                 )
-            val amount = random.nextFloat() * size.maxDimension * 3f
+            val magnitude = random.nextFloat() * size.maxDimension * 3f
+            val amount = if (it % 2 == 0) magnitude else -magnitude
             val height = random.nextFloat() * size.minDimension * 1.5f + 1f
             val depth = random.nextBoolean()
             val dispersion = random.nextBoolean()

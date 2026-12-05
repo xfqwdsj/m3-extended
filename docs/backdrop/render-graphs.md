@@ -25,7 +25,7 @@ Modifier.drawBackdrop(backdrop, shape = { shape }) {
         shadow(Shadow.Default)
         draw(glass)
         fill(tint)
-        highlight(Highlight.Default, environment = glass)
+        highlight(Highlight.Default)
     }
 }
 ```
@@ -50,8 +50,8 @@ Images can be reused within their declaration; references from another declarati
 
 Effect entry points are extension functions in their owning packages. Import `highlight` from
 `top.ltfan.m3x.backdrop.highlight`, `shadow` and `innerShadow` from `top.ltfan.m3x.backdrop.shadow`, and
-`interactionLight` from `top.ltfan.m3x.backdrop.interaction`. Highlight direction declarations `angles`
-and `incidence` are extensions in the highlight package.
+`interactionLight` from `top.ltfan.m3x.backdrop.interaction`. `AngleProfile` and `angleProfile` live
+in the root `top.ltfan.m3x.backdrop` package; highlight consumes the profile through `widthProfile`.
 
 User extensions operate on the same public scopes:
 
@@ -129,8 +129,7 @@ val weight = image {
     paint { drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.White))) }
 }
 mix(near, far, weight)
-val material = current
-highlight(Highlight.Default, environment = material)
+highlight(Highlight.Default)
 ```
 
 Add independent branches and weight images for more transitions. To accumulate processing,
@@ -142,17 +141,21 @@ image before applying a custom shader.
 
 `highlight`, `shadow`, `innerShadow`, and `interactionLight` append primitives at their declaration
 position. They can coexist inside one image or occupy separate captured images. Primitive
-configuration controls its response; statement `alpha` and `blendMode` control external composition.
+configuration controls its response. Statement `alpha` scales the decoration. Primitives that
+accept `blendMode` use it to select their external blend operation.
 Interior interaction light defaults to additive `BlendMode.Plus`. A decoration's `None` omits its
 node and resources; a zero-alpha configuration has transparent output.
+
+Pass a source image to `highlight(config, environment)` for a bevel with environment reflection or
+a classic highlight with `environmentEnabled = true`. The image stays in surface coordinates and
+the graph requests the pixels needed by the effect separately from the destination being shaded.
 
 ```kotlin
 Modifier.drawBackdrop(backdrop, shape = { shape }, backgroundAlpha = { alpha.value }) {
     source()
     effects { blur(8.dp.toPx()) }
     clipSurface()
-    val material = current
-    highlight(Highlight.Default, environment = material)
+    highlight(Highlight.Default)
     export()
     foreground { innerShadow(InnerShadow.Default) }
 }

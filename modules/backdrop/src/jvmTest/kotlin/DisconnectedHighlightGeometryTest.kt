@@ -21,8 +21,6 @@ import kotlin.test.Test
 import kotlin.test.assertTrue
 import top.ltfan.m3x.backdrop.backdrops.layerBackdrop
 import top.ltfan.m3x.backdrop.backdrops.rememberLayerBackdrop
-import top.ltfan.m3x.backdrop.highlight.Highlight
-import top.ltfan.m3x.backdrop.highlight.HighlightDirection
 import top.ltfan.m3x.backdrop.highlight.highlight
 
 class DisconnectedHighlightGeometryTest {
@@ -45,14 +43,7 @@ class DisconnectedHighlightGeometryTest {
                                 }
                                 group {
                                     draw(material)
-                                    highlight(
-                                        Highlight(
-                                            width = 8.dp,
-                                            direction = HighlightDirection.Uniform,
-                                            colorGain = 1f,
-                                            environmentGain = 0f,
-                                        ),
-                                    )
+                                    highlight(uniformHighlight(width = 8.dp))
                                 }
                             },
                         ),
@@ -88,14 +79,7 @@ class DisconnectedHighlightGeometryTest {
                                 }
                                 group {
                                     draw(material)
-                                    highlight(
-                                        Highlight(
-                                            width = 4.dp,
-                                            direction = HighlightDirection.Uniform,
-                                            colorGain = 1f,
-                                            environmentGain = 0f,
-                                        ),
-                                    )
+                                    highlight(uniformHighlight(width = 4.dp))
                                 }
                             },
                         ),

@@ -40,7 +40,9 @@ Source: [Capsule factory and preset helpers](../../modules/material-theming-caps
 
 `ContourShape` is an optional structured extension of Compose `Shape`. It reports ordered closed
 loops made from lines, circular arcs, and cubic Béziers, or returns null when the shape has no
-structured form. Logical and physical continuous rounded rectangles implement this contract.
+structured form. Segment coordinates use `top.ltfan.math.Point`, and `SdfShape` returns a
+`top.ltfan.math.SignedDistanceField` in local pixels. Logical and physical continuous rounded
+rectangles implement the contour contract.
 Backdrop uses the contour for optimized boundary work and falls back to the shape's ordinary
 `Outline` when no contour is available.
 

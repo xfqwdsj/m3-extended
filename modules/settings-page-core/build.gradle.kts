@@ -70,6 +70,7 @@ kotlin {
             dependencies {
                 api(project(":resource-core"))
                 api(libs.coroutines)
+                implementation(libs.ltmath)
             }
         }
 

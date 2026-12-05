@@ -55,6 +55,7 @@ import top.ltfan.m3x.backdrop.LocalBackdrop
 import top.ltfan.m3x.backdrop.LocalBackdropStyle
 import top.ltfan.m3x.backdrop.LocalProgressiveBlurMode
 import top.ltfan.m3x.backdrop.ProgressiveBlurMode
+import top.ltfan.m3x.backdrop.ScreenAngle
 import top.ltfan.m3x.backdrop.backdropFillRoom
 import top.ltfan.m3x.backdrop.backdrops.LayerBackdrop
 import top.ltfan.m3x.backdrop.blur
@@ -66,9 +67,6 @@ import top.ltfan.m3x.backdrop.effects.coverRamp
 import top.ltfan.m3x.backdrop.effects.lens
 import top.ltfan.m3x.backdrop.effects.vibrancy
 import top.ltfan.m3x.backdrop.highlight.Highlight
-import top.ltfan.m3x.backdrop.highlight.HighlightAngleDomain
-import top.ltfan.m3x.backdrop.highlight.HighlightDirection
-import top.ltfan.m3x.backdrop.highlight.contourEnvironment
 import top.ltfan.m3x.backdrop.highlight.highlight
 import top.ltfan.m3x.backdrop.interaction.InteractionLight
 import top.ltfan.m3x.backdrop.interaction.InteractionLighting
@@ -97,6 +95,7 @@ import top.ltfan.m3x.material.backdrop.theme.M3xBackdropMaterial
 import top.ltfan.m3x.material.backdrop.theme.backdrop
 import top.ltfan.m3x.material.backdrop.theme.resolveAgainst
 import top.ltfan.m3x.material.theme.extended
+import top.ltfan.math.AngleArc
 
 /**
  * A Material-colored backdrop surface using the current role's optical and interaction settings.
@@ -655,13 +654,12 @@ public fun Modifier.materialBackdropSurface(
             clipSurface()
         }
         val lighting = appearance.style.interactionLighting!!.invoke()
-        val environment = contourEnvironment(raw, material, lighting)
         group {
             shadow(appearance.style.shadow!!.invoke())
             draw(material)
             paintSurface(compositingStrategy = CompositingStrategy.Auto, draw = paintMaterial)
             if (lighting is InteractionLighting.Config) interactionLight(lighting)
-            materialHighlight(appearance.style.highlight!!.invoke(), environment)
+            materialHighlight(appearance.style.highlight!!.invoke(), raw)
         }
         foreground {
             innerShadow(appearance.style.innerShadow!!.invoke())
@@ -741,9 +739,11 @@ internal fun BackdropImageScope.materialHighlight(
             Highlight.None -> config
             is Highlight.Basic -> config.copy(opacity = config.opacity * opacityScale)
             is Highlight.Contour -> config.copy(opacity = config.opacity * opacityScale)
+            is Highlight.Classic -> config.copy(opacity = config.opacity * opacityScale)
         }
-    if (scaled is Highlight.Contour && environment != null) highlight(scaled, environment)
-    else highlight(scaled)
+    if (environment != null && (scaled is Highlight.Contour || scaled is Highlight.Classic)) {
+        highlight(scaled, environment)
+    } else highlight(scaled)
 }
 
 private fun BackdropBlur.scaled(scale: Float): BackdropBlur =
@@ -754,54 +754,16 @@ private fun BackdropBlur.scaled(scale: Float): BackdropBlur =
         is BackdropBlur.LayeredProgressive -> copy(radius = radius * scale)
     }
 
-/**
- * Hides the contour response along [edges]. Backdrop measures disabled angles relative to the
- * highlight direction, so the physical bottom normal is translated into that relative domain.
- */
-private fun Highlight.excludeEdges(edges: Set<MaterialSurfaceEdge>): Highlight {
-    if (edges.isEmpty() || this !is Highlight.Contour) return this
-    val contour = this
-    val directionAngle =
-        when (val direction = contour.direction) {
-            HighlightDirection.Uniform -> 0f
-            is HighlightDirection.Incidence -> direction.angle
-            is HighlightDirection.Angular -> direction.angle
-        }
-    val startEdge = BottomEdgeAngle - ExclusionHalfAngle
-    val endEdge = BottomEdgeAngle + ExclusionHalfAngle
-    val ranges =
-        if (contour.disabledAngleDomain == HighlightAngleDomain.Unsigned) {
-            val start = unsignedDistance(startEdge, directionAngle)
-            val end = unsignedDistance(endEdge, directionAngle)
-            val crosses = angularDistanceContains(directionAngle)
-            listOf((if (crosses) 0f else minOf(start, end))..maxOf(start, end))
-        } else {
-            directedCut(directionAngle)
-        }
-    return contour.copy(disabledAngles = contour.disabledAngles + ranges)
+/** Excludes physical material edges from a contour highlight. */
+internal fun Highlight.excludeEdges(edges: Set<MaterialSurfaceEdge>): Highlight {
+    if (MaterialSurfaceEdge.Bottom !in edges) return this
+    val bottom = AngleArc.positiveBetween(ScreenAngle.Bottom, ScreenAngle.Bottom)
+    return when (this) {
+        is Highlight.Contour -> copy(disabledNormalAngles = disabledNormalAngles + bottom)
+        is Highlight.Classic -> copy(disabledNormalAngles = disabledNormalAngles + bottom)
+        else -> this
+    }
 }
-
-private fun directedCut(directionAngle: Float): List<ClosedFloatingPointRange<Float>> {
-    val start = normalizeAngle(BottomEdgeAngle - ExclusionHalfAngle - directionAngle)
-    val end = normalizeAngle(BottomEdgeAngle + ExclusionHalfAngle - directionAngle)
-    return if (start < end) listOf(start..end) else listOf(start..360f, 0f..end)
-}
-
-private fun unsignedDistance(angle: Float, direction: Float): Float {
-    val turn = normalizeAngle(angle - direction)
-    return minOf(turn, 360f - turn)
-}
-
-private fun angularDistanceContains(direction: Float): Boolean {
-    val from = normalizeAngle(BottomEdgeAngle - ExclusionHalfAngle - direction)
-    val to = normalizeAngle(BottomEdgeAngle + ExclusionHalfAngle - direction)
-    return if (from <= to) from == 0f || to >= 180f && from <= 180f else true
-}
-
-private fun normalizeAngle(angle: Float): Float = ((angle % 360f) + 360f) % 360f
-
-private const val BottomEdgeAngle = 90f
-private const val ExclusionHalfAngle = 45f
 
 /**
  * Resolves contrast against the full SDR backdrop range, with an opaque unknown-source fallback.

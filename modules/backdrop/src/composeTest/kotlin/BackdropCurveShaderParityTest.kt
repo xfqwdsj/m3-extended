@@ -2,18 +2,22 @@ package top.ltfan.m3x.backdrop
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import top.ltfan.math.CubicBezier
+import top.ltfan.math.UnitCurve
 
 class BackdropCurveShaderParityTest : PlatformGraphicsTest() {
     @Test
     fun runtimeShaderMatchesCpuCurveAcrossTheUnitInterval() {
         val curves =
             listOf(
-                BackdropCurve.Linear,
-                BackdropCurve.CubicBezier(1f / 3f, 0f, 2f / 3f, 1f),
-                BackdropCurve.CubicBezier(0f, 0f, 1f, 1f),
-                BackdropCurve.CubicBezier(0.2f, 0.1f, 0.8f, 0.9f),
+                UnitCurve.Linear,
+                CubicBezier.unit(1f / 3f, 0f, 2f / 3f, 1f).asUnitCurve(),
+                CubicBezier.unit(0f, 0f, 1f, 1f).asUnitCurve(),
+                CubicBezier.unit(0.2f, 0.1f, 0.8f, 0.9f).asUnitCurve(),
+                CubicBezier.unit(1f, 0f, 0f, 1f).asUnitCurve(),
+                CubicBezier.unit(.8f, 1.2f, .2f, -.2f).asUnitCurve(),
             )
-        val samples = listOf(0f, 0.01f, 0.2f, 0.5f, 0.707f, 0.99f, 1f)
+        val samples = listOf(0f, 0.01f, 0.2f, 0.499999f, 0.5f, 0.500001f, 0.707f, 0.99f, 1f)
 
         for (curve in curves) {
             val shader =

@@ -3,9 +3,14 @@ package top.ltfan.m3x.backdrop
 import androidx.compose.ui.geometry.Rect
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import top.ltfan.m3x.backdrop.effects.ProgressiveBlurCurveSolver
 import top.ltfan.m3x.backdrop.effects.gaussianSupport
+import top.ltfan.m3x.backdrop.effects.progressiveBlurCurveSolver
 import top.ltfan.m3x.backdrop.effects.progressiveBlurKernelSupport
+import top.ltfan.m3x.backdrop.effects.progressiveBlurRadiusLimit
 import top.ltfan.m3x.backdrop.effects.progressiveBlurSampling
+import top.ltfan.math.CubicBezier
+import top.ltfan.math.UnitCurve
 
 class BlurSamplingTest {
     @Test
@@ -16,49 +21,86 @@ class BlurSamplingTest {
     }
 
     @Test
-    fun progressiveSamplingUsesLocalRampStrengthAndOnlyExpandsItsPassAxis() {
-        val ramp = BackdropRamp(from = 0f, to = 1f)
-        val sampling =
+    fun progressiveSamplingUsesTheLocalRampAndExpandsOnlyItsPassAxis() {
+        val ramp = BackdropRamp(from = 0f, to = 1.5f, curve = UnitCurve.Linear)
+        assertEquals(18f, progressiveBlurRadiusLimit(12f, ramp))
+        val output = Rect(2f, 8f, 30f, 10f)
+        assertEquals(
+            Rect(2f, 6f, 30f, 12f),
             progressiveBlurSampling(
-                vertical = true,
-                verticalRamp = true,
-                radius = 12f,
-                ramp = ramp,
-                anchorStart = 0f,
-                anchorEnd = 100f,
-            )
-
-        val weakRegion = sampling.requiredInput(Rect(0f, 0f, 30f, 10f))
-        val weakSupport = progressiveBlurKernelSupport(12f * ramp.intensityAt(0.1f))
-        assertEquals(Rect(0f, -weakSupport, 30f, 10f + weakSupport), weakRegion)
-
-        val strongRegion = sampling.requiredInput(Rect(0f, 90f, 30f, 100f))
-        val strongSupport = progressiveBlurKernelSupport(12f * ramp.intensityAt(1f))
-        assertEquals(Rect(0f, 90f - strongSupport, 30f, 100f + strongSupport), strongRegion)
+                    vertical = true,
+                    verticalRamp = true,
+                    radius = 12f,
+                    ramp = ramp,
+                    anchorStart = 0f,
+                    anchorEnd = 100f,
+                )
+                .requiredInput(output),
+        )
+        assertEquals(
+            Rect(0f, 8f, 32f, 10f),
+            progressiveBlurSampling(
+                    vertical = false,
+                    verticalRamp = true,
+                    radius = 12f,
+                    ramp = ramp,
+                    anchorStart = 0f,
+                    anchorEnd = 100f,
+                )
+                .requiredInput(output),
+        )
     }
 
     @Test
-    fun progressiveSamplingCapsTheDiscreteKernelAndKeepsSurfaceCoordinates() {
+    fun progressiveSamplingCoversPairedAndUnpairedTapsAndCapsTheKernel() {
+        assertEquals(1.5f, progressiveBlurKernelSupport(.1f))
+        assertEquals(10f, progressiveBlurKernelSupport(10f))
+        assertEquals(11.5f, progressiveBlurKernelSupport(10.00001f))
+        assertEquals(149.5f, progressiveBlurKernelSupport(149f))
+        assertEquals(150f, progressiveBlurKernelSupport(149.01f))
+        assertEquals(150f, progressiveBlurKernelSupport(500f))
+    }
+
+    @Test
+    fun specializationUsesOnlyTheCertifiedShaderControls() {
+        val linearX = CubicBezier.unit(1f / 3f, .1f, 2f / 3f, .9f).asUnitCurve()
+        val nearLinearX =
+            linearX.bezier
+                .copy(
+                    control1 = linearX.bezier.control1.copy(x = linearX.bezier.control1.x + 1e-6),
+                )
+                .asUnitCurve()
+        assertEquals(ProgressiveBlurCurveSolver.LinearX, linearX.progressiveBlurCurveSolver())
+        assertEquals(
+            ProgressiveBlurCurveSolver.DefaultX,
+            DefaultBackdropCurve.progressiveBlurCurveSolver(),
+        )
+        assertEquals(ProgressiveBlurCurveSolver.General, nearLinearX.progressiveBlurCurveSolver())
+        assertEquals(
+            ProgressiveBlurCurveSolver.General,
+            UnitCurve.Linear.progressiveBlurCurveSolver(),
+        )
+        assertEquals(
+            ProgressiveBlurCurveSolver.General,
+            CubicBezier.unit(1f, 0f, 0f, 1f).asUnitCurve().progressiveBlurCurveSolver(),
+        )
+    }
+
+    @Test
+    fun downsampledSamplingUsesTheKernelRadiusInTheRenderGrid() {
+        val output = Rect(0f, 0f, 16f, 16f)
         val ramp = BackdropRamp(from = 1f, to = 1f)
         val sampling =
             progressiveBlurSampling(
                 vertical = false,
-                verticalRamp = false,
+                verticalRamp = true,
                 radius = 500f,
                 ramp = ramp,
-                anchorStart = 40f,
-                anchorEnd = 140f,
+                anchorStart = 0f,
+                anchorEnd = 16f,
+                gridScale = .25f,
             )
-
-        assertEquals(
-            Rect(
-                160f - progressiveBlurKernelSupport(500f),
-                50f,
-                200f + progressiveBlurKernelSupport(500f),
-                60f,
-            ),
-            sampling.requiredInput(Rect(160f, 50f, 200f, 60f)),
-        )
+        assertEquals(Rect(-502f, 0f, 518f, 16f), sampling.requiredInput(output))
     }
 
     @Test
@@ -74,7 +116,6 @@ class BlurSamplingTest {
                 anchorStart = 0f,
                 anchorEnd = 100f,
             )
-
         assertEquals(output, sampling.requiredInput(output))
         assertEquals(0f, progressiveBlurKernelSupport(0f))
     }

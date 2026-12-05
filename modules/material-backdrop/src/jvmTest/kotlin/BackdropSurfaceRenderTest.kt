@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CutCornerShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -28,47 +27,24 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertTrue
-import top.ltfan.m3x.backdrop.BackdropBlur
-import top.ltfan.m3x.backdrop.BackdropColorControls
 import top.ltfan.m3x.backdrop.BackdropFill
 import top.ltfan.m3x.backdrop.BackdropHost
 import top.ltfan.m3x.backdrop.BackdropLens
 import top.ltfan.m3x.backdrop.BackdropRamp
 import top.ltfan.m3x.backdrop.BackdropStyle
 import top.ltfan.m3x.backdrop.ProvideBackdropStyle
+import top.ltfan.m3x.backdrop.ScreenAngle
 import top.ltfan.m3x.backdrop.backdropSurface
 import top.ltfan.m3x.backdrop.captureBackdrop
 import top.ltfan.m3x.backdrop.highlight.Highlight
-import top.ltfan.m3x.backdrop.highlight.HighlightDirection
+import top.ltfan.m3x.backdrop.highlight.HighlightEnvironment
+import top.ltfan.m3x.backdrop.highlight.HighlightLight
 import top.ltfan.m3x.backdrop.rememberBackdropLayer
 import top.ltfan.m3x.backdrop.shadow.Shadow
 import top.ltfan.m3x.backdrop.styledSurface
 import top.ltfan.m3x.material.backdrop.theme.M3xBackdropMaterial
 
 class BackdropSurfaceRenderTest {
-    @Test
-    fun materialHighlightSamplesExteriorColorWithLensEnabled() = runComposeUiTest {
-        val (red, green) =
-            captureBoundaryEnvironment(
-                Highlight(
-                    width = 12.dp,
-                    blurRadius = 8.dp,
-                    colorGain = 0f,
-                    environmentGain = 1f,
-                    direction = HighlightDirection.Uniform,
-                ),
-            )
-
-        assertTrue(
-            red.red > green.red + .03f && green.green > red.green + .03f,
-            "The exterior strip must tint the inner band with lens enabled: red=$red green=$green",
-        )
-        assertTrue(
-            abs(red.green - red.blue) < .025f && abs(green.red - green.blue) < .025f,
-            "The interior contribution must retain its grayscale optics: red=$red green=$green",
-        )
-    }
-
     @Test
     fun builtInLensUsesNonCornerSilhouettes() = runComposeUiTest {
         val shape =
@@ -128,12 +104,18 @@ class BackdropSurfaceRenderTest {
                         highlight = {
                             Highlight(
                                 width = 12.dp,
-                                blurRadius = 0.dp,
-                                colorGain = 1f,
+                                height = 12.dp,
+                                diffuseGain = .48f,
+                                environment = HighlightEnvironment.None,
+                                lights =
+                                    listOf(
+                                        HighlightLight(ScreenAngle.Top, Color.Green),
+                                        HighlightLight(ScreenAngle.Bottom, Color.Green),
+                                        HighlightLight(ScreenAngle.Left, Color.Green),
+                                        HighlightLight(ScreenAngle.Right, Color.Green),
+                                    ),
                                 environmentGain = 1f,
                                 opacity = 1f,
-                                color = Color.Green,
-                                direction = HighlightDirection.Uniform,
                             )
                         }
                     },
@@ -142,7 +124,7 @@ class BackdropSurfaceRenderTest {
             )
         setContent {
             MaterialTheme {
-                val source = rememberBackdropLayer(Color.Red)
+                val source = rememberBackdropLayer(Color.Gray)
                 BackdropHost(source) {
                     Box(Modifier.size(80.dp)) {
                         Box(Modifier.fillMaxSize().captureBackdrop(source))
@@ -160,7 +142,10 @@ class BackdropSurfaceRenderTest {
         val pixels = onNodeWithTag("contour-content").captureToImage().toPixelMap()
         val uncovered = pixels[1, 40]
         val covered = pixels[1, 8]
-        assertTrue(uncovered.red > .9f && uncovered.green > .8f, "visible rim=$uncovered")
+        assertTrue(
+            uncovered.green > .15f && uncovered.green > uncovered.blue + .1f,
+            "visible rim=$uncovered",
+        )
         assertTrue(covered.blue > .98f && covered.green < .02f, "child over rim=$covered")
     }
 
@@ -296,55 +281,5 @@ class BackdropSurfaceRenderTest {
         val child = pixels[2, 2]
         assertTrue(background.red > .98f && background.green < .01f)
         assertTrue(child.blue > .98f && child.red < .01f)
-    }
-
-    private fun captureBoundaryEnvironment(highlight: Highlight): Pair<Color, Color> {
-        lateinit var result: Pair<Color, Color>
-        runComposeUiTest {
-            val exterior = mutableStateOf(Color.Red)
-            val material =
-                M3xBackdropMaterial(
-                    style =
-                        BackdropStyle.NoEffects {
-                            this.highlight = { highlight }
-                            blur = { BackdropBlur.Uniform(0.dp) }
-                            colorControls = { BackdropColorControls(saturation = 0f) }
-                            lens = { BackdropLens(12.dp, 24.dp) }
-                        },
-                    tintAlpha = 0f,
-                    interactiveLighting = false,
-                )
-            setContent {
-                MaterialTheme {
-                    val source = rememberBackdropLayer()
-                    BackdropHost(source) {
-                        Box(Modifier.size(160.dp, 80.dp)) {
-                            Box(Modifier.fillMaxSize().captureBackdrop(source)) {
-                                Canvas(Modifier.fillMaxSize()) {
-                                    drawRect(Color.Blue)
-                                    drawRect(
-                                        exterior.value,
-                                        size = Size(40f, size.height),
-                                    )
-                                }
-                            }
-                            BackdropSurface(
-                                Modifier.offset(x = 40.dp)
-                                    .size(80.dp)
-                                    .testTag("environment-surface"),
-                                RoundedCornerShape(0.dp),
-                                material = material,
-                            ) {}
-                        }
-                    }
-                }
-            }
-
-            val red = onNodeWithTag("environment-surface").captureToImage().toPixelMap()[1, 40]
-            runOnIdle { exterior.value = Color.Green }
-            val green = onNodeWithTag("environment-surface").captureToImage().toPixelMap()[1, 40]
-            result = red to green
-        }
-        return result
     }
 }

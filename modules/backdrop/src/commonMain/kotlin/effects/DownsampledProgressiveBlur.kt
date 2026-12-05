@@ -51,11 +51,29 @@ internal fun BackdropImageScope.downsampledProgressiveBlur(
     val anchorStart = if (vertical) geometry.start.y else geometry.start.x
     val anchorEnd = if (vertical) geometry.end.y else geometry.end.x
     val horizontalSampling =
-        progressiveBlurSampling(false, vertical, radius, ramp, anchorStart, anchorEnd)
+        progressiveBlurSampling(
+            false,
+            vertical,
+            radius,
+            ramp,
+            anchorStart,
+            anchorEnd,
+            DownsampleScale,
+        )
     val verticalSampling =
-        progressiveBlurSampling(true, vertical, radius, ramp, anchorStart, anchorEnd)
+        progressiveBlurSampling(
+            true,
+            vertical,
+            radius,
+            ramp,
+            anchorStart,
+            anchorEnd,
+            DownsampleScale,
+        )
     val sampling = BackdropSampling { output ->
-        verticalSampling.requiredInput(horizontalSampling.requiredInput(output))
+        // Reconstruction can read neighboring texels on either axis of the reduced grid.
+        val reconstructed = output.inflate(1f / DownsampleScale)
+        verticalSampling.requiredInput(horizontalSampling.requiredInput(reconstructed))
     }
     effects { cover(geometry.coverage) }
     val original = current
@@ -84,6 +102,8 @@ private class DownsampledProgressiveBlurPrimitive(
     val anchorStart: Float,
     val anchorEnd: Float,
 ) : BackdropPrimitive<DownsampledProgressiveBlurPrimitive> {
+    val controls: FloatArray = ramp.curve.shaderControls()
+
     override fun bounds(geometry: BackdropGeometry): Rect = geometry.surfaceBounds
 
     override fun createRenderer(
@@ -102,15 +122,16 @@ private class DownsampledProgressiveBlurPrimitive(
             context: BackdropPrimitiveContext,
         ) {
             if (layer == null) layer = resources.createGraphicsLayer()
+            val solver = primitive.ramp.curve.progressiveBlurCurveSolver()
             verticalShader =
                 resources.obtainRuntimeShader(
-                    "ProgressiveBlurDownsampleVertical",
-                    ProgressiveBlurVerticalShader,
+                    solver.verticalKey,
+                    solver.verticalShader,
                 )
             horizontalShader =
                 resources.obtainRuntimeShader(
-                    "ProgressiveBlurDownsampleHorizontal",
-                    ProgressiveBlurHorizontalShader,
+                    solver.horizontalKey,
+                    solver.horizontalShader,
                 )
         }
 
@@ -127,15 +148,14 @@ private class DownsampledProgressiveBlurPrimitive(
             if (scaledWidth <= 0 || scaledHeight <= 0) return
             val axisStart = if (primitive.vertical) source.top else source.left
             val scaledRadius = primitive.radius * DownsampleScale
+            val radiusLimit = progressiveBlurRadiusLimit(scaledRadius, primitive.ramp)
             fun configure(shader: RuntimeShader) {
-                shader.setFloatUniform(
-                    "anchors",
-                    (primitive.anchorStart - axisStart) * DownsampleScale,
-                    (primitive.anchorEnd - axisStart) * DownsampleScale,
-                )
+                shader.setFloatUniform("anchors", primitive.anchorStart, primitive.anchorEnd)
+                shader.setFloatUniform("positionTransform", 1f / DownsampleScale, axisStart)
                 shader.setFloatUniform("blurRadius", scaledRadius)
+                shader.setFloatUniform("radiusLimit", radiusLimit)
                 shader.setFloatUniform("axis", if (primitive.vertical) 1f else 0f)
-                shader.setFloatUniform("curve", primitive.ramp.curve.shaderControls())
+                shader.setFloatUniform("curve", primitive.controls)
                 shader.setFloatUniform("intensities", primitive.ramp.from, primitive.ramp.to)
             }
             configure(verticalShader)

@@ -4,12 +4,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
-
-/** A reusable signed distance function in the shape's local pixel coordinates. */
-public fun interface SignedDistanceField {
-    /** Returns distance in pixels, with negative values inside and positive values outside. */
-    public fun distanceAt(x: Float, y: Float): Float
-}
+import top.ltfan.math.SignedDistanceField
 
 /** A shape that can prepare a signed distance field when requested. */
 public interface SdfShape : Shape {

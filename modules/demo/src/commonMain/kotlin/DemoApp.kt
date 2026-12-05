@@ -162,7 +162,6 @@ private fun DemoAppContent(storeFile: StoreFile) {
                             prefs.effects.hdrOutput &&
                                 prefs.effects.interactionHdr &&
                                 hdrHeadroomAvailable,
-                        hdrHighlightAvailable = prefs.effects.hdrOutput && hdrHeadroomAvailable,
                     ),
                 accessibility = prefs.themeAccessibility(),
             ) {

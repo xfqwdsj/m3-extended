@@ -28,20 +28,20 @@ internal fun Modifier.benchmarkSurface(
     backgroundAlpha: () -> Float = { 1f },
 ): Modifier =
     drawBackdrop(source, shape, backgroundAlpha = backgroundAlpha) {
+        val page = current
         val optics = image {
-            source()
+            replace(page)
             effects { scenarioOptics(phase) }
         }
         val material = image {
             replace(optics)
             clipSurface()
         }
-        val environment = image { replace(optics) }
         group {
             shadow(Shadow.Default)
             draw(material)
             paintSurface(CompositingStrategy.Auto) { room -> scenarioTint(room) }
-            highlight(contour, environment = environment)
+            highlight(contour, environment = page)
         }
     }
 

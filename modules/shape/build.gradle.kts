@@ -72,6 +72,7 @@ kotlin {
         commonMain {
             dependencies {
                 api(libs.compose.ui)
+                api(libs.ltmath)
             }
         }
 

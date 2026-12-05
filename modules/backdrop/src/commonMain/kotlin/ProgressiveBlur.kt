@@ -12,11 +12,14 @@ import top.ltfan.m3x.backdrop.effects.layeredProgressiveBlur
 import top.ltfan.m3x.backdrop.effects.minimumAreaForDownsampledBlur
 import top.ltfan.m3x.backdrop.effects.progressiveBlur
 import top.ltfan.m3x.backdrop.effects.progressiveBlurGeometry
+import top.ltfan.m3x.backdrop.effects.validateProgressiveBlur
 
 /** Selects the spatial blur algorithm independently of material colors and geometry. */
 @Immutable
 public sealed class ProgressiveBlurMode {
-    /** Uses the complete shader when available, otherwise the eight-level approximation. */
+    /**
+     * Uses the full shader for supported responses, with an eight-level approximation as fallback.
+     */
     public data object Auto : ProgressiveBlurMode()
 
     /**
@@ -59,10 +62,12 @@ internal fun ProgressiveBlurMode.resolve(
 
 /**
  * Processes the current image with [mode]. Unsupported algorithms produce a transparent image.
- * [ProgressiveBlurMode.Auto] selects the full shader when supported, otherwise layered blur.
- * Geometry and ramp coverage are shared by all algorithms. This low-level operation leaves
- * preference and accessibility checks to the caller; Material surfaces perform those checks before
- * drawing.
+ * [ProgressiveBlurMode.Auto] uses the full shader when the platform and curve support it. It uses
+ * layered blur for a custom CPU response on platforms with render effects. Geometry and ramp
+ * coverage are shared by all algorithms. The shader and layered modes use non-negative ramp values
+ * as radius multipliers. [ProgressiveBlurMode.Alpha] uses values in `[0, 1]` as opacity. This
+ * low-level operation leaves preference and accessibility checks to the caller; Material surfaces
+ * perform those checks before drawing.
  */
 public fun BackdropImageScope.progressiveBlur(
     radius: Float,
@@ -70,9 +75,13 @@ public fun BackdropImageScope.progressiveBlur(
     ramp: BackdropRamp = BackdropRamp(),
     mode: ProgressiveBlurMode = ProgressiveBlurMode.Auto,
 ) {
-    require(radius.isFinite() && radius >= 0f) { "Blur radius must be finite and non-negative" }
-    require(ramp.from.isFinite() && ramp.from in 0f..1f && ramp.to.isFinite() && ramp.to in 0f..1f)
-    when (val resolved = mode.resolve()) {
+    validateProgressiveBlur(radius, ramp)
+    if (mode == Alpha) {
+        require(ramp.from <= 1f && ramp.to <= 1f) { "The alpha ramp must stay within 0..1" }
+    }
+    if (mode == Full) ramp.curve.requireShaderEvaluation()
+    val shaderSupported = isRuntimeShaderSupported() && ramp.curve.supportsShaderEvaluation
+    when (val resolved = mode.resolve(shaderSupported = shaderSupported)) {
         Full -> {
             val minimumArea = minimumAreaForDownsampledBlur(radius, ramp)
             val geometry =

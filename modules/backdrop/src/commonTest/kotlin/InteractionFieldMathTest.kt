@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import top.ltfan.m3x.backdrop.interaction.interactionFieldResponse
 import top.ltfan.m3x.backdrop.interaction.interactionLightWeight
+import top.ltfan.math.UnitCurve
 
 class InteractionFieldMathTest {
     @Test
@@ -15,7 +16,7 @@ class InteractionFieldMathTest {
                 100f,
                 sourceAlpha = .5f,
                 intensity = 2f,
-                BackdropCurve.Linear,
+                UnitCurve.Linear,
             )
         val second =
             interactionLightWeight(
@@ -23,7 +24,7 @@ class InteractionFieldMathTest {
                 100f,
                 sourceAlpha = 1f,
                 intensity = 1f,
-                BackdropCurve.Linear,
+                UnitCurve.Linear,
             )
 
         assertEquals(.75f, first, .0001f)
@@ -35,11 +36,11 @@ class InteractionFieldMathTest {
     fun invalidAndOutOfRadiusSourcesCannotContribute() {
         assertEquals(
             0f,
-            interactionLightWeight(100f, 100f, 1f, 1f, BackdropCurve.Linear),
+            interactionLightWeight(100f, 100f, 1f, 1f, UnitCurve.Linear),
         )
         assertEquals(
             0f,
-            interactionLightWeight(0f, 0f, 1f, 1f, BackdropCurve.Linear),
+            interactionLightWeight(0f, 0f, 1f, 1f, UnitCurve.Linear),
         )
         assertEquals(
             0f,
@@ -48,7 +49,7 @@ class InteractionFieldMathTest {
                 100f,
                 Float.NaN,
                 1f,
-                BackdropCurve.Linear,
+                UnitCurve.Linear,
             ),
         )
         assertEquals(0f, interactionFieldResponse(0f))

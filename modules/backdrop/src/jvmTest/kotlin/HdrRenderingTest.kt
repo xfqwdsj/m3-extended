@@ -35,7 +35,9 @@ import org.jetbrains.skia.Shader
 import org.jetbrains.skia.Surface
 import top.ltfan.m3x.backdrop.effects.colorFilter
 import top.ltfan.m3x.backdrop.effects.vibrancy
-import top.ltfan.m3x.backdrop.highlight.environmentHighlightTileShader
+import top.ltfan.m3x.backdrop.highlight.bindBevelSpecular
+import top.ltfan.m3x.backdrop.highlight.bindHighlightLuminance
+import top.ltfan.m3x.backdrop.highlight.physicalHighlightTileShader
 import top.ltfan.m3x.backdrop.internal.BoundaryGeometry
 import top.ltfan.m3x.backdrop.internal.LightingShader
 import top.ltfan.m3x.backdrop.internal.SourceBoundaryShader
@@ -66,23 +68,23 @@ class HdrRenderingTest : PlatformGraphicsTest() {
         val boundary = BoundaryGeometry(Outline.Rectangle(Rect(0f, 0f, 16f, 16f)))
         val shader =
             RuntimeShader(
-                environmentHighlightTileShader(
+                physicalHighlightTileShader(
                     boundary = boundary,
-                    sharedDirectionCurve = true,
+                    lightCapacity = 1,
                 ),
             )
         boundary.configureShader(shader)
         shader.setFloatUniform("tileBounds", 0f, 0f, 16f, 16f)
         shader.setFloatUniform("width", 4f)
-        shader.setFloatUniform("colorGain", 2f)
-        shader.setColorUniform("fixedColor", Color.White)
-        shader.setFloatUniform("environmentGain", 0f)
-        shader.setFloatUniform("directionVector", 0f, 1f)
-        shader.setFloatUniform("directionEnabled", 0f)
-        shader.setFloatUniform("directionMode", 0f)
-        shader.setFloatUniform("directionStrengthRange", 1f, 1f)
-        shader.setFloatUniform("directionStrengthCurve", 0f, 0f, 1f, 1f)
-        shader.setFloatUniform("directionWidthRange", 1f, 1f)
+        shader.setFloatUniform("height", 4f)
+        shader.bindHighlightLuminance(4f)
+        shader.setFloatUniform("maximumBandWidth", 4f)
+        shader.setFloatUniform("constantWidthResponse", 1f)
+        shader.setFloatUniform("diffuseGain", 1f)
+        shader.bindBevelSpecular(0f, 1f)
+        shader.setIntUniform("activeLightCount", 1)
+        shader.setFloatUniform("lightDirections", floatArrayOf(0f, -1f))
+        shader.setFloatUniform("lightColors", floatArrayOf(4f, 4f, 4f, 1f))
 
         val pixels = renderTestShader(shader, 16, 16)
         val red = pixels[(8 * 4)]

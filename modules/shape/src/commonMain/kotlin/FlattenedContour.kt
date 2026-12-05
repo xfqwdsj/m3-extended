@@ -4,14 +4,12 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.PathIterator
 import androidx.compose.ui.graphics.PathOperation
-import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastIsFinite
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.acos
-import kotlin.math.ceil
-import kotlin.math.hypot
-import kotlin.math.sqrt
+import top.ltfan.math.Point
+import top.ltfan.math.circularSubdivisionCount
+import top.ltfan.math.flattenConic
+import top.ltfan.math.flattenCubic
+import top.ltfan.math.radians
 
 /**
  * Converts every curved segment to lines within [flatness] pixels of the source curve. The returned
@@ -227,16 +225,7 @@ private fun flattenCircular(
         add(arc.start.x.toFloat(), arc.start.y.toFloat(), arc.end.x.toFloat(), arc.end.y.toFloat())
         return
     }
-    val maximumStep =
-        if (radius <= flatness) {
-            PI * .5
-        } else {
-            2.0 * acos((1.0 - flatness.toDouble() / radius).fastCoerceIn(-1.0, 1.0))
-        }
-    require(maximumStep.fastIsFinite() && maximumStep > 0.0) {
-        "flatness requires more than $MaxFlattenedSegments segments"
-    }
-    val requiredSegments = ceil(abs(radians) / maximumStep).coerceAtLeast(1.0)
+    val requiredSegments = circularSubdivisionCount(radius, radians.radians, flatness.toDouble())
     budget.requireCapacity(requiredSegments)
     val count = requiredSegments.toInt()
     var previous = arc.start
@@ -265,128 +254,3 @@ private class FlatteningBudget {
 private fun PathSegments.hasMeasurableSegment(): Boolean = any { it.start != it.end }
 
 private const val MaxFlattenedSegments = 65_536
-
-private fun flattenCubic(
-    x0: Float,
-    y0: Float,
-    c1x: Float,
-    c1y: Float,
-    c2x: Float,
-    c2y: Float,
-    x1: Float,
-    y1: Float,
-    flatness: Float,
-    add: AppendLine,
-) {
-    val stack = ArrayList<FloatArray>()
-    stack += floatArrayOf(x0, y0, c1x, c1y, c2x, c2y, x1, y1)
-    while (stack.isNotEmpty()) {
-        val curve = stack.removeAt(stack.lastIndex)
-        if (
-            maxOf(
-                distanceToLine(curve[2], curve[3], curve[0], curve[1], curve[6], curve[7]),
-                distanceToLine(curve[4], curve[5], curve[0], curve[1], curve[6], curve[7]),
-            ) <= flatness
-        ) {
-            add(curve[0], curve[1], curve[6], curve[7])
-        } else {
-            val ax = (curve[0] + curve[2]) * .5f
-            val ay = (curve[1] + curve[3]) * .5f
-            val bx = (curve[2] + curve[4]) * .5f
-            val by = (curve[3] + curve[5]) * .5f
-            val dx = (curve[4] + curve[6]) * .5f
-            val dy = (curve[5] + curve[7]) * .5f
-            val ex = (ax + bx) * .5f
-            val ey = (ay + by) * .5f
-            val fx = (bx + dx) * .5f
-            val fy = (by + dy) * .5f
-            val mx = (ex + fx) * .5f
-            val my = (ey + fy) * .5f
-            val left = floatArrayOf(curve[0], curve[1], ax, ay, ex, ey, mx, my)
-            val right = floatArrayOf(mx, my, fx, fy, dx, dy, curve[6], curve[7])
-            if (left.contentEquals(curve) || right.contentEquals(curve)) {
-                add(curve[0], curve[1], curve[6], curve[7])
-            } else {
-                stack += right
-                stack += left
-            }
-        }
-    }
-}
-
-private fun flattenConic(
-    x0: Float,
-    y0: Float,
-    cx: Float,
-    cy: Float,
-    x1: Float,
-    y1: Float,
-    weight: Float,
-    flatness: Float,
-    add: AppendLine,
-) {
-    require(weight.fastIsFinite() && weight > 0f) {
-        "Conic weight must be finite and positive"
-    }
-    val stack = ArrayList<FloatArray>()
-    stack += floatArrayOf(x0, y0, cx, cy, x1, y1, weight)
-    while (stack.isNotEmpty()) {
-        val conic = stack.removeAt(stack.lastIndex)
-        if (
-            distanceToLine(conic[2], conic[3], conic[0], conic[1], conic[4], conic[5]) <= flatness
-        ) {
-            add(conic[0], conic[1], conic[4], conic[5])
-        } else {
-            val w = conic[6]
-            val midX = (conic[0] + 2f * w * conic[2] + conic[4]) / (2f + 2f * w)
-            val midY = (conic[1] + 2f * w * conic[3] + conic[5]) / (2f + 2f * w)
-            val leftControlX = (conic[0] + w * conic[2]) / (1f + w)
-            val leftControlY = (conic[1] + w * conic[3]) / (1f + w)
-            val rightControlX = (w * conic[2] + conic[4]) / (1f + w)
-            val rightControlY = (w * conic[3] + conic[5]) / (1f + w)
-            val childWeight = sqrt((1.0 + w.toDouble()) * .5).toFloat()
-            val left =
-                floatArrayOf(
-                    conic[0],
-                    conic[1],
-                    leftControlX,
-                    leftControlY,
-                    midX,
-                    midY,
-                    childWeight,
-                )
-            val right =
-                floatArrayOf(
-                    midX,
-                    midY,
-                    rightControlX,
-                    rightControlY,
-                    conic[4],
-                    conic[5],
-                    childWeight,
-                )
-            if (left.contentEquals(conic) || right.contentEquals(conic)) {
-                add(conic[0], conic[1], conic[4], conic[5])
-            } else {
-                stack += right
-                stack += left
-            }
-        }
-    }
-}
-
-private fun distanceToLine(
-    px: Float,
-    py: Float,
-    x0: Float,
-    y0: Float,
-    x1: Float,
-    y1: Float,
-): Float {
-    val dx = x1 - x0
-    val dy = y1 - y0
-    val denominator = dx * dx + dy * dy
-    if (denominator == 0f) return hypot(px - x0, py - y0)
-    val projection = (((px - x0) * dx + (py - y0) * dy) / denominator).fastCoerceIn(0f, 1f)
-    return hypot(px - (x0 + projection * dx), py - (y0 + projection * dy))
-}

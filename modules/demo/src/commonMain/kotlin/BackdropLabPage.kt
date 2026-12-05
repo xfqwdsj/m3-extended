@@ -33,14 +33,15 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import top.ltfan.m3x.backdrop.AngleProfile
 import top.ltfan.m3x.backdrop.BackdropBlur
 import top.ltfan.m3x.backdrop.BackdropColorControls
 import top.ltfan.m3x.backdrop.BackdropFill
 import top.ltfan.m3x.backdrop.BackdropLens
 import top.ltfan.m3x.backdrop.BackdropStyle
 import top.ltfan.m3x.backdrop.LocalBackdropHdrHeadroom
+import top.ltfan.m3x.backdrop.angleProfile
 import top.ltfan.m3x.backdrop.highlight.Highlight
-import top.ltfan.m3x.backdrop.highlight.HighlightDirection
 import top.ltfan.m3x.backdrop.interaction.InteractionLighting
 import top.ltfan.m3x.backdrop.interaction.ProvideInteractionLighting
 import top.ltfan.m3x.backdrop.isRenderEffectSupported
@@ -68,8 +69,23 @@ import top.ltfan.m3x.material.theming.capsule.rememberCapsuleShapes
 import top.ltfan.m3x.settingspage.SliderCommitMode
 import top.ltfan.m3x.settingspage.material.SettingsPage
 import top.ltfan.m3x.settingspage.material.SettingsPresentation
+import top.ltfan.math.CubicBezier
+import top.ltfan.math.degrees
 
-internal fun LabParameters.material(hdrAvailable: Boolean = false): M3xBackdropMaterial =
+private fun LabParameters.Edge.highlightWidthProfile(): AngleProfile {
+    if (highlightWidthFrom == 1f && highlightWidthTo == 1f) return AngleProfile.constant(1f)
+    val curve =
+        if (customHighlightWidthCurve) highlightWidthCurve(highlightWidthFalloff)
+        else CubicBezier.unit(1f / 3f, 0f, 2f / 3f, 1f).asUnitCurve()
+    val axis = (highlightAngle + 90f).degrees
+    return angleProfile {
+        response(axis, axis + 90.degrees, highlightWidthFrom, highlightWidthTo, curve)
+        response(axis + 90.degrees, axis + 180.degrees, highlightWidthTo, highlightWidthFrom, curve)
+        mirror(axis)
+    }
+}
+
+internal fun LabParameters.material(): M3xBackdropMaterial =
     M3xBackdropMaterial(
         tintAlpha = optics.tintAlpha,
         dimmingAlpha = optics.dimmingAlpha,
@@ -100,53 +116,29 @@ internal fun LabParameters.material(hdrAvailable: Boolean = false): M3xBackdropM
                             DemoHighlightType.Basic ->
                                 Highlight.Basic(
                                     width = edge.highlightWidth.dp,
-                                    colorGain =
-                                        if (edge.hdrHighlight && hdrAvailable)
-                                            DemoBackdropDefaults.HDR_HIGHLIGHT_COLOR_GAIN
-                                        else edge.highlightColorGain,
+                                    colorGain = edge.highlightLightIntensity,
                                     opacity = edge.highlightAlpha,
                                 )
                             DemoHighlightType.Contour ->
                                 Highlight(
                                     width = edge.highlightWidth.dp,
-                                    blurRadius = edge.highlightBlurRadius.dp,
-                                    colorGain =
-                                        if (edge.hdrHighlight && hdrAvailable)
-                                            DemoBackdropDefaults.HDR_HIGHLIGHT_COLOR_GAIN
-                                        else edge.highlightColorGain,
-                                    environmentGain = edge.highlightEnvironmentGain,
-                                    opacity = edge.highlightAlpha,
-                                    direction =
-                                        HighlightDirection(
-                                            angle = edge.highlightAngle,
-                                            strength =
-                                                DemoBackdropDefaults.direction.strength.copy(
-                                                    from = edge.highlightStrengthFrom,
-                                                    to = edge.highlightStrengthTo,
-                                                    curve =
-                                                        if (edge.customHighlightStrengthCurve)
-                                                            highlightStrengthCurve(
-                                                                edge.highlightFalloff,
-                                                            )
-                                                        else
-                                                            DemoBackdropDefaults.direction.strength
-                                                                .curve,
-                                                ),
-                                            widthScale =
-                                                DemoBackdropDefaults.direction.widthScale.copy(
-                                                    from = edge.highlightWidthFrom,
-                                                    to = edge.highlightWidthTo,
-                                                    curve =
-                                                        if (edge.customHighlightWidthCurve)
-                                                            highlightStrengthCurve(
-                                                                edge.highlightWidthFalloff,
-                                                            )
-                                                        else
-                                                            DemoBackdropDefaults.direction
-                                                                .widthScale
-                                                                .curve,
-                                                ),
+                                    height = edge.highlightHeight.dp,
+                                    lights =
+                                        DemoBackdropDefaults.highlightLights(
+                                            edge.highlightAngle,
+                                            edge.highlightLightIntensity,
                                         ),
+                                    reflectionDistance = edge.highlightReflectionDistance.dp,
+                                    environmentGain = edge.highlightEnvironmentGain,
+                                    environment = edge.highlightEnvironment.environment,
+                                    sampling = edge.highlightSampling.sampling,
+                                    roughness = edge.highlightRoughness,
+                                    diffuseGain = edge.highlightDiffuseGain,
+                                    specularGain = edge.highlightSpecularGain,
+                                    reflectionTint = edge.highlightReflectionTint,
+                                    maximumLuminanceGain = edge.highlightMaximumLuminanceGain,
+                                    opacity = edge.highlightAlpha,
+                                    widthProfile = edge.highlightWidthProfile(),
                                 )
                         }
                 }
@@ -187,7 +179,7 @@ internal fun BackdropLabPage(store: MutableStore<LabParameters>, hdrOutput: Bool
             // Only the material under test and its interaction light are explicit; every other
             // role keeps the M3X default theme, including the scroll edge's ramp.
             M3xBackdropTheme(
-                control = params.material(hdrAvailable),
+                control = params.material(),
                 lighting =
                     M3xBackdropLighting(
                         enabled = params.lighting.lighting,

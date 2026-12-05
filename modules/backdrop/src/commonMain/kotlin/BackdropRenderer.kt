@@ -27,6 +27,7 @@ import androidx.compose.ui.util.unpackInt2
 import kotlin.math.ceil
 import kotlin.math.floor
 import top.ltfan.m3x.backdrop.RenderImageNode.Process as ProcessNode
+import top.ltfan.m3x.backdrop.highlight.HighlightPrecision
 import top.ltfan.m3x.backdrop.internal.BackdropPrimitiveRuntime
 import top.ltfan.m3x.backdrop.internal.FailureCollector
 import top.ltfan.m3x.backdrop.internal.SurfaceClipPath
@@ -54,6 +55,7 @@ internal constructor(
     private val context: () -> GraphicsContext,
     private val observeNode: NodeObserver,
     private val primitiveRuntime: BackdropPrimitiveRuntime? = null,
+    private val highlightPrecision: HighlightPrecision = HighlightPrecision.Default,
 ) : AutoCloseable {
     public constructor(
         context: () -> GraphicsContext,
@@ -61,6 +63,18 @@ internal constructor(
         context,
         NodeObserver { _, block -> block() },
     )
+
+    /**
+     * Creates a renderer with explicit contour accuracy and pixel integration settings.
+     *
+     * @param highlightPrecision the precision for direct contour rendering. The SDF divisor applies
+     *   to field preparation managed by Compose modifiers.
+     * @param context provides the caller-owned graphics context.
+     */
+    public constructor(
+        highlightPrecision: HighlightPrecision,
+        context: () -> GraphicsContext,
+    ) : this(context, NodeObserver { _, block -> block() }, highlightPrecision = highlightPrecision)
 
     private var resolved = false
     private var frameReady = false
@@ -288,8 +302,12 @@ internal constructor(
                 else
                     when (node) {
                         RenderImageNode.Empty -> Zero
-                        is RenderImageNode.Primitive<*> ->
-                            node.primitive.bounds(primitiveGeometry).also(::validate)
+                        is RenderImageNode.Primitive<*> -> {
+                            val output = node.primitive.bounds(primitiveGeometry).also(::validate)
+                            if (node.includesFirstInputBounds) {
+                                union(output, domains[node.inputs.first().image.index])
+                            } else output
+                        }
                         is RenderImageNode.Composite ->
                             union(domains[node.destination], domains[node.source])
                         is RenderImageNode.Paint ->
@@ -340,7 +358,7 @@ internal constructor(
                 is RenderImageNode.DrawWithContent ->
                     request(node.input, node.sampling.requiredInput(output))
                 is RenderImageNode.SurfaceClip ->
-                    request(node.input, intersection(output, clipBounds.inflate(1f)))
+                    request(node.input, intersection(output, clipBounds))
                 is RenderImageNode.ShapeClip -> request(node.input, output)
                 is RenderImageNode.Paint -> node.input?.let { request(it, output) }
                 is RenderImageNode.Composite -> {
@@ -352,11 +370,18 @@ internal constructor(
                     request(node.mask, output)
                 }
                 is RenderImageNode.Clip -> request(node.input, output)
-                is RenderImageNode.Transform ->
-                    request(
-                        node.input,
-                        checkNotNull(inverseTransforms[index]).map(output).inflate(1f),
-                    )
+                is RenderImageNode.Transform -> {
+                    val inverse = checkNotNull(inverseTransforms[index])
+                    val mapped = inverse.map(output)
+                    val integerTranslation =
+                        inverse[0, 0] == 1f &&
+                            inverse[1, 1] == 1f &&
+                            inverse[0, 1] == 0f &&
+                            inverse[1, 0] == 0f &&
+                            floor(inverse[3, 0]) == inverse[3, 0] &&
+                            floor(inverse[3, 1]) == inverse[3, 1]
+                    request(node.input, if (integerTranslation) mapped else mapped.inflate(1f))
+                }
                 is RenderImageNode.Primitive<*> -> {
                     val region = intersection(output, domains[index])
                     if (!region.isEmpty) {
@@ -385,7 +410,7 @@ internal constructor(
             val requestedOutput = requests[index] ?: continue
             val node = graph[index]
             val output =
-                if (node is SurfaceClip) intersection(requestedOutput, clipBounds.inflate(1f))
+                if (node is SurfaceClip) intersection(requestedOutput, clipBounds)
                 else requestedOutput
             val filtered = node is RenderImageNode.Process
             // Native effects retain the shared filter coordinate space. Other nodes only store
@@ -720,7 +745,7 @@ internal constructor(
         }
         val selected =
             instance
-                ?: node.createInstance(this.context, primitiveRuntime).also {
+                ?: node.createInstance(this.context, primitiveRuntime, highlightPrecision).also {
                     primitives[index] = it
                 }
         try {

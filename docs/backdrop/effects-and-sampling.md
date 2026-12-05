@@ -35,13 +35,15 @@ pixels of input support; taking the larger individual radius would under-record 
 
 ## Align progressive blur and a painted mask
 
-`BackdropRamp` combines anchors, endpoint intensities, and a `BackdropCurve`. An axis starts at the
+`BackdropRamp` combines anchors, endpoint intensities, and a `UnitCurve`. An axis starts at the
 content side of a surface and grows toward its far edge. `BackdropEdge.Start` and `End` resolve
 through layout direction; `BackdropInsets` always uses physical sides.
 
-`BackdropCurve.Linear` and `CubicBezier` share their CPU and shader evaluation. Bezier controls must
-be finite, ordered on both axes, and within `0..1`; `asEasing()` exposes the same response to Compose
-animations.
+`UnitCurve.Linear` and responses created by `CubicBezier.asUnitCurve()` can be
+evaluated on the CPU and in runtime shaders. A Bézier response uses unit endpoints
+and x controls in `[0, 1]`. The y controls can extend past that interval when the
+response stays within it. The response may rise and fall inside the interval.
+Painted masks and layered blur also accept caller-defined `UnitCurve` implementations.
 
 `BackdropRampAnchors.Auto` spans the surface. `offsets(plateau, fade)` and `ratio(plateau, fade)` let
 the span reach into or past it: the fade extends beyond the content side, and the plateau reaches
@@ -56,9 +58,11 @@ val ramp = BackdropRamp(anchors = BackdropRampAnchors.offsets(16.dp, 32.dp))
 progressiveBlur(radius = 24.dp.toPx(), edge = BackdropEdge.Top, ramp = ramp)
 ```
 
-Progressive blur evaluates the curve per pixel in two Gaussian passes. Endpoint intensities must
-be finite and in `0..1`, and anchors must resolve to a finite increasing span. Its anchors can add
-visible coverage. Changing caller insets clips that span without moving its anchors.
+Progressive blur evaluates the curve per pixel in two Gaussian passes. Endpoint intensities are
+finite, non-negative radius multipliers, and the resulting radii must be finite. Alpha blur
+requires endpoints in `[0, 1]`. Painted ramps multiply the fill color's alpha by their sampled
+intensity. Blur anchors must resolve to a finite increasing span and can add visible coverage.
+Changing caller insets clips that span without moving its anchors.
 
 `BackdropFill` is a fill description for consumers: brush, optional alpha, and optional ramp.
 Its color constructor wraps a specified color in `SolidColor`; unspecified fill or alpha delegates
@@ -80,11 +84,12 @@ a clear end use the surface grid to preserve sharp detail.
 `layeredProgressiveBlur(radius, edge, ramp, levels = 8)` is an image-scope operation: it
 independently blurs the current image at uniformly spaced radii and
 mixes adjacent levels with premultiplied weights. The level count includes the unchanged input.
-Each branch records its active band and sampling room. Constant ramps sample at most two levels.
-Levels with zero weight across the ramp are omitted. The receiver retains gradient brushes and branch layers, independently of animated
-radius changes. Choose the count for the consuming component and measure its rendering cost. Native
-uniform blur and the two-pass spatial shader have different kernels, so increasing the count does
-not guarantee pixel equality.
+Each branch records the bounds of its active band within the request and the input it needs for
+sampling. The shared source records one rectangle enclosing those input regions. Constant ramps
+sample at most two levels. Levels with zero weight across the ramp are omitted. The receiver reuses
+gradient brushes and branch layers as the radius animates. Choose the count for the consuming
+component and measure its rendering cost. Native uniform blur and the two-pass spatial shader use
+different kernels.
 
 ```kotlin
 import top.ltfan.m3x.backdrop.isRenderEffectSupported
@@ -108,8 +113,8 @@ before these early returns; anchors are resolved only when the algorithm runs.
 The layered algorithm reads the result before the call, including preceding effects and painting.
 Every level reads that same result; blur levels are not serial blur stages. Gradient weights sample
 the shared curve using `ramp.stops`, with level crossings inserted so only adjacent levels mix.
-Constant-weight intervals retain their endpoints without storing redundant intermediate colors,
-`ramp.stops` specifies the initial curve sample count; the inserted crossings determine the final stop count.
+Constant-weight intervals retain their endpoints. `ramp.stops` specifies the initial curve sample
+count, and crossings can add stops to the final gradient.
 Weights are complementary before color and render-target quantization.
 `levels` controls blur radii independently of gradient precision. Logical directions, anchors and
 coverage follow the same ramp geometry as the shader algorithm.

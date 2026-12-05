@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import top.ltfan.m3x.backdrop.highlight.HighlightPrecision
 import top.ltfan.m3x.backdrop.internal.BackdropPrimitiveRuntime
 import top.ltfan.m3x.backdrop.internal.FailureCollector
 import top.ltfan.m3x.backdrop.internal.createRuntimeShaderEffect
@@ -94,6 +95,7 @@ internal class PrimitiveImage(
 internal class PrimitiveResources(
     private val context: () -> GraphicsContext,
     val primitiveRuntime: BackdropPrimitiveRuntime?,
+    val highlightPrecision: HighlightPrecision = HighlightPrecision.Default,
 ) : BackdropRenderResources {
     constructor(context: () -> GraphicsContext) : this(context, null)
 
@@ -180,10 +182,11 @@ internal interface PrimitiveInstance {
 internal fun <P : BackdropPrimitive<P>> RenderImageNode.Primitive<P>.createInstance(
     graphics: () -> GraphicsContext,
     primitiveRuntime: BackdropPrimitiveRuntime?,
+    highlightPrecision: HighlightPrecision,
 ): PrimitiveInstance {
     val type = primitive::class
     val key = primitive.rendererKey
-    val resources = PrimitiveResources(graphics, primitiveRuntime)
+    val resources = PrimitiveResources(graphics, primitiveRuntime, highlightPrecision)
     val renderer =
         try {
             primitive.createRenderer(resources)

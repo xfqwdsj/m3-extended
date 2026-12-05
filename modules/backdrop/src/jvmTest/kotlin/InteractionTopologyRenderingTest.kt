@@ -26,6 +26,7 @@ import top.ltfan.m3x.backdrop.interaction.InteractionLighting
 import top.ltfan.m3x.backdrop.interaction.InteractionRegistry
 import top.ltfan.m3x.backdrop.interaction.LocalInteractionRegistry
 import top.ltfan.m3x.backdrop.interaction.interactionLight
+import top.ltfan.math.UnitCurve
 
 class InteractionTopologyRenderingTest {
     private class Stats {
@@ -110,7 +111,7 @@ class InteractionTopologyRenderingTest {
                         20f,
                         40f,
                         Color.White,
-                        BackdropCurve.Linear,
+                        UnitCurve.Linear,
                         0f,
                     )
             }

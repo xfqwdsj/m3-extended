@@ -9,13 +9,15 @@ public enum class HighlightSdfMode {
     /** Evaluate the contour on each draw. */
     Off,
 
-    /** Prepare a half-resolution field after the first contour frame. */
+    /** Prepare a field at the configured resolution after the first contour frame. */
     On,
 
-    /** Prepare a half-resolution field when a complex contour has demonstrated reuse. */
+    /**
+     * Prepare a field at the configured resolution when a complex contour has demonstrated reuse.
+     */
     Auto,
 
-    /** Present a complete quarter-resolution field, then refine to half resolution. */
+    /** Present an initial field, then refine to the configured resolution. */
     Progressive,
 }
 
@@ -38,7 +40,12 @@ public data class HighlightSdfSettings(
     public val backend: HighlightSdfBackend = Auto,
 )
 
-/** Supplies the signed distance field policy to Compose Backdrop renderers. */
+/**
+ * Supplies the signed distance field policy to Compose Backdrop renderers.
+ *
+ * [LocalHighlightPrecision] supplies the target resolution. Progressive mode doubles the target
+ * sample spacing for its initial field.
+ */
 public val LocalHighlightSdfSettings: ProvidableCompositionLocal<HighlightSdfSettings> =
     compositionLocalOf {
         HighlightSdfSettings()

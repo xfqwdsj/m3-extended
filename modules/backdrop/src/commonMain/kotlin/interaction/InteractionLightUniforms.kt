@@ -7,8 +7,8 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.util.fastIsFinite
 import kotlin.math.abs
 import kotlin.math.sqrt
-import top.ltfan.m3x.backdrop.BackdropCurve
 import top.ltfan.m3x.backdrop.RuntimeShader
+import top.ltfan.m3x.backdrop.writeShaderControls
 
 /**
  * Reusable source arrays and the local-to-window homography shared by interior and contour shaders.
@@ -159,20 +159,7 @@ internal class InteractionLightUniforms(val capacity: Int) {
             colors[offset + 3] = linear.alpha
             parameters[offset] = entry.radiusPx
             parameters[offset + 1] = entry.intensity
-            when (val curve = entry.falloff) {
-                BackdropCurve.Linear -> {
-                    curves[offset] = 0f
-                    curves[offset + 1] = 0f
-                    curves[offset + 2] = 1f
-                    curves[offset + 3] = 1f
-                }
-                is BackdropCurve.CubicBezier -> {
-                    curves[offset] = curve.x1
-                    curves[offset + 1] = curve.y1
-                    curves[offset + 2] = curve.x2
-                    curves[offset + 3] = curve.y2
-                }
-            }
+            entry.falloff.writeShaderControls(curves, offset)
         }
         if (affine && coverageBounds.isEmpty) mayCoverReceiver = false
         return true

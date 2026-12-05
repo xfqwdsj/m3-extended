@@ -10,6 +10,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.util.fastIsFinite
 import kotlin.math.PI
 import kotlin.math.abs
+import top.ltfan.math.AngleArc
+import top.ltfan.math.Point
+import top.ltfan.math.degrees
+import top.ltfan.math.radians
 
 /** One or more ordered closed loops, filled using the non-zero winding rule. */
 @Immutable
@@ -118,15 +122,8 @@ private fun calculateConservativeBounds(loops: List<PathSegments>): Rect {
     else Rect.Zero
 }
 
-private fun PathSegment.Circular.containsAngle(angle: Double): Boolean {
-    if (abs(sweepRadians) >= 2.0 * PI) return true
-    val offset =
-        if (sweepRadians >= 0f) {
-            normalizeRadians(angle - startRadians)
-        } else {
-            normalizeRadians(startRadians - angle)
-        }
-    return offset <= abs(sweepRadians) + PI / 180_000.0
-}
+private fun PathSegment.Circular.containsAngle(angle: Double): Boolean =
+    AngleArc(startRadians.radians, sweepRadians.radians).progressAt(angle.radians, .001.degrees) !=
+        null
 
 private val ArcCardinalAngles = doubleArrayOf(0.0, PI * 0.5, PI, PI * 1.5)

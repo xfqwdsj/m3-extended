@@ -28,6 +28,7 @@ androidx-benchmark = "1.5.0"
 annotations = "26.1.0"
 jna = "5.19.1"
 dslUtilities = "2.2.0"
+ltmath = "0.2.0"
 
 spotless = "8.12.0"
 dokka = "2.3.0"
@@ -73,6 +74,7 @@ annotations = { module = "org.jetbrains:annotations", version.ref = "annotations
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 dslUtilities = { module = "top.ltfan.dslutilities:dsl-utilities", version.ref = "dslUtilities" }
 dslUtilities-ksp = { module = "top.ltfan.dslutilities:dsl-utilities-ksp", version.ref = "dslUtilities" }
+ltmath = { module = "top.ltfan.math:math", version.ref = "ltmath" }
 
 # Libraries can be bundled together for easier import
 [bundles]

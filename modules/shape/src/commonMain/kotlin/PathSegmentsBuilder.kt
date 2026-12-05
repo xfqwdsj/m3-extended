@@ -1,5 +1,7 @@
 package top.ltfan.m3x.compose.shape
 
+import top.ltfan.math.Point
+
 @DslMarker
 @Target(AnnotationTarget.CLASS, AnnotationTarget.TYPE)
 @Retention(AnnotationRetention.BINARY)

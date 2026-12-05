@@ -39,6 +39,7 @@ internal class BoundaryGeometryCache : BoundaryGeometryProvider {
         val size: Size,
         val layoutDirection: LayoutDirection,
         val density: Density,
+        val flatness: Float,
     )
 
     internal class Entry(val geometry: BoundaryGeometry) {
@@ -57,20 +58,24 @@ internal class BoundaryGeometryCache : BoundaryGeometryProvider {
         size: Size,
         layoutDirection: LayoutDirection,
         density: Density,
+        flatness: Float = BoundaryFlatness,
     ): Entry {
         val fixedDensity = Density(density.density, density.fontScale)
-        val next = Key(shape, size, layoutDirection, fixedDensity)
+        val next = Key(shape, size, layoutDirection, fixedDensity, flatness)
         if (key != next) {
             entry = derivedStateOf {
                 val outlineGeometry =
-                    BoundaryGeometry(shape.createOutline(size, layoutDirection, fixedDensity))
+                    BoundaryGeometry(
+                        shape.createOutline(size, layoutDirection, fixedDensity),
+                        flatness,
+                    )
                 val geometry =
                     if (outlineGeometry.isAnalytic) outlineGeometry
                     else
                         (shape as? ContourShape)
                             ?.createContour(size, layoutDirection, fixedDensity)
                             ?.takeIf { it.loops.size == 1 }
-                            ?.let(::BoundaryGeometry) ?: outlineGeometry
+                            ?.let { BoundaryGeometry(it, flatness) } ?: outlineGeometry
                 Entry(geometry)
             }
             key = next
@@ -102,12 +107,21 @@ internal class BoundaryGeometry
 private constructor(
     private val outline: Outline?,
     contour: Contour?,
+    private val flatness: Float,
 ) {
-    internal constructor(outline: Outline) : this(outline, null)
+    internal constructor(
+        outline: Outline,
+        flatness: Float = BoundaryFlatness,
+    ) : this(outline, null, flatness)
 
-    internal constructor(contour: Contour) : this(null, contour)
+    internal constructor(
+        contour: Contour,
+        flatness: Float = BoundaryFlatness,
+    ) : this(null, contour, flatness)
 
-    private val directGeometry = contour?.let { FlattenedBoundaryGeometry.fromContour(it) }
+    private val directGeometry = contour?.let {
+        FlattenedBoundaryGeometry.fromContour(it, flatness)
+    }
     internal val bounds: Rect = outline?.bounds ?: requireNotNull(directGeometry).bounds
     private val analyticRadii: FloatArray? =
         when (outline) {
@@ -252,7 +266,7 @@ private constructor(
     internal fun cpuGeometry(): FlattenedBoundaryGeometry =
         directGeometry
             ?: flattened
-            ?: FlattenedBoundaryGeometry.fromPath(requireNotNull(outline).toPath()).also {
+            ?: FlattenedBoundaryGeometry.fromPath(requireNotNull(outline).toPath(), flatness).also {
                 flattened = it
             }
 

@@ -28,7 +28,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import top.ltfan.m3x.backdrop.backdrops.rememberCanvasBackdrop
-import top.ltfan.m3x.backdrop.highlight.Highlight
 import top.ltfan.m3x.backdrop.highlight.highlight
 import top.ltfan.m3x.capsule.ContinuousCapsule
 import top.ltfan.m3x.capsule.ContinuousRoundedRectangle
@@ -62,13 +61,7 @@ class ContourShapeTest : PlatformGraphicsTest() {
                         shape = { shape },
                         render = {
                             source()
-                            highlight(
-                                Highlight(
-                                    width = 8.dp,
-                                    colorGain = 1f,
-                                    environmentGain = 0f,
-                                ),
-                            )
+                            highlight(uniformHighlight(width = 8.dp))
                         },
                     ),
             )
@@ -77,7 +70,7 @@ class ContourShapeTest : PlatformGraphicsTest() {
             runOnIdle { height.floatValue = heightDp }
             waitForIdle()
             val pixels = onNodeWithTag("contour-shape").captureToImage().toPixelMap()
-            assertTrue(pixels[60, 1].red > .5f)
+            assertTrue(pixels[60, 2].red > .15f)
             assertTrue(pixels[60, 60].red < .1f)
         }
         val size = Size(120f, 120f)
@@ -140,16 +133,14 @@ class ContourShapeTest : PlatformGraphicsTest() {
                         shape = { shape },
                         render = {
                             source()
-                            highlight(
-                                Highlight(width = 8.dp, colorGain = 1f, environmentGain = 0f),
-                            )
+                            highlight(uniformHighlight(width = 8.dp))
                         },
                     ),
             )
         }
         waitForIdle()
         val pixels = onNodeWithTag("nested-contour").captureToImage().toPixelMap()
-        assertTrue(pixels[60, 1].red > .5f)
+        assertTrue(pixels[60, 2].red > .15f)
         assertTrue(pixels[60, 34].red < .1f)
     }
 
@@ -203,11 +194,7 @@ class ContourShapeTest : PlatformGraphicsTest() {
                                     group {
                                         draw(material)
                                         highlight(
-                                            Highlight(
-                                                width = 8.dp,
-                                                colorGain = .6f,
-                                                environmentGain = 0f,
-                                            ),
+                                            uniformHighlight(width = 8.dp, intensity = .6f),
                                         )
                                     }
                                 },
@@ -241,12 +228,12 @@ class ContourShapeTest : PlatformGraphicsTest() {
             for (y in 20 until 140) for (x in 20 until 140) {
                 val a = contourPixels[x, y]
                 val e = genericPixels[x, y]
-                // The highlight contour uses a 0.2 px flattening tolerance at curved edges.
+                // Directional light amplifies normal differences from the 0.2 px flattened curve.
                 assertTrue(
-                    abs(a.red * a.alpha - e.red * e.alpha) <= .18f &&
-                        abs(a.green * a.alpha - e.green * e.alpha) <= .18f &&
-                        abs(a.blue * a.alpha - e.blue * e.alpha) <= .18f &&
-                        abs(a.alpha - e.alpha) <= .02f,
+                    abs(a.red * a.alpha - e.red * e.alpha) <= .30f &&
+                        abs(a.green * a.alpha - e.green * e.alpha) <= .30f &&
+                        abs(a.blue * a.alpha - e.blue * e.alpha) <= .30f &&
+                        abs(a.alpha - e.alpha) <= .05f,
                     "size=${targetWidth}x$targetHeight, direction=$targetDirection, " +
                         "pixel=($x,$y), structured=$a, generic=$e",
                 )

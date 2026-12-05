@@ -10,8 +10,8 @@ import kotlin.math.PI
 import top.ltfan.m3x.capsule.Continuity
 import top.ltfan.m3x.capsule.ContourContinuity
 import top.ltfan.m3x.compose.shape.PathSegments
-import top.ltfan.m3x.compose.shape.Point
 import top.ltfan.m3x.compose.shape.buildPathSegments
+import top.ltfan.math.Point
 
 @Immutable
 public data object G1Continuity : ContourContinuity {

@@ -13,10 +13,11 @@ import top.ltfan.m3x.compose.shape.Contour
 import top.ltfan.m3x.compose.shape.PathSegment
 import top.ltfan.m3x.compose.shape.PathSegments
 import top.ltfan.m3x.compose.shape.PathSegmentsBuilder
-import top.ltfan.m3x.compose.shape.Point
 import top.ltfan.m3x.compose.shape.buildPathSegments
-import top.ltfan.m3x.compose.shape.lerp
-import top.ltfan.m3x.compose.shape.pointOnCircle
+import top.ltfan.math.Point
+import top.ltfan.math.lerp
+import top.ltfan.math.pointOnCircle
+import top.ltfan.math.radians
 
 @Immutable
 public data class G2Continuity(
@@ -558,8 +559,7 @@ private fun PathSegmentsBuilder.arcToWithScaledRadius(
 ) {
     val centerAngle = startAngle + sweepAngle * 0.5
     return arcTo(
-        center =
-            pointOnCircle(center.x, center.y, radius * (1.0 - radiusScale), centerAngle, ::Point),
+        center = pointOnCircle(center, radius * (1.0 - radiusScale), centerAngle.radians),
         radius = radius * radiusScale,
         startAngle = startAngle,
         sweepAngle = sweepAngle,

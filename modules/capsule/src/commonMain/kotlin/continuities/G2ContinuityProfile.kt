@@ -8,8 +8,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 import top.ltfan.m3x.compose.shape.PathSegment.Cubic
-import top.ltfan.m3x.compose.shape.Point
-import top.ltfan.m3x.compose.shape.lerp
+import top.ltfan.math.Point
+import top.ltfan.math.lerp
 
 @Immutable
 public data class G2ContinuityProfile(

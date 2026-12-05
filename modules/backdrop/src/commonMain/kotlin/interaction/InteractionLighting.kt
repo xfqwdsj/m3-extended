@@ -18,7 +18,6 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import top.ltfan.m3x.backdrop.BackdropCurve
 import top.ltfan.m3x.backdrop.BackdropGeometry
 import top.ltfan.m3x.backdrop.BackdropImageScope
 import top.ltfan.m3x.backdrop.BackdropPrimitive
@@ -31,6 +30,7 @@ import top.ltfan.m3x.backdrop.internal.clipOutline
 import top.ltfan.m3x.backdrop.internal.toLinearExtendedSrgb
 import top.ltfan.m3x.backdrop.primitive
 import top.ltfan.m3x.backdrop.requireAlpha
+import top.ltfan.math.UnitCurve
 
 /** Receiver settings for shared interaction light. */
 @Stable
@@ -90,7 +90,7 @@ internal class InteractionLightEntry(
     y: Float,
     radiusPx: Float,
     color: Color,
-    falloff: BackdropCurve,
+    falloff: UnitCurve,
     intensity: Float,
 ) {
     var x: Float by mutableFloatStateOf(x)
@@ -102,7 +102,7 @@ internal class InteractionLightEntry(
     var linearColor: LinearExtendedSrgbColor by mutableStateOf(color.toLinearExtendedSrgb())
         private set
 
-    var falloff: BackdropCurve by mutableStateOf(falloff)
+    var falloff: UnitCurve by mutableStateOf(falloff)
     var intensity: Float by mutableFloatStateOf(intensity)
 
     fun updateColor(value: Color) {

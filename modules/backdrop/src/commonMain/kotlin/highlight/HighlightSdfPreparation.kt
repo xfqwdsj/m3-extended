@@ -18,13 +18,14 @@ import kotlinx.coroutines.withContext
 import top.ltfan.m3x.backdrop.internal.BackdropPrimitiveRuntime
 import top.ltfan.m3x.backdrop.internal.BoundaryGeometry
 
-internal class HighlightSdfHost(
+internal class HighlightRenderHost(
     override val scope: () -> CoroutineScope,
     val settings: () -> HighlightSdfSettings,
+    val precision: () -> HighlightPrecision,
 ) : BackdropPrimitiveRuntime
 
 /** Owns the work and the complete field for one contour renderer. Calls are confined to Compose. */
-internal class HighlightSdfPreparation(private val host: HighlightSdfHost) {
+internal class HighlightSdfPreparation(private val host: HighlightRenderHost) {
     private data class Key(
         val geometry: BoundaryGeometry,
         val size: Size,
@@ -33,13 +34,15 @@ internal class HighlightSdfPreparation(private val host: HighlightSdfHost) {
         val layoutDirection: LayoutDirection,
         val maximumWidth: Float,
         val settings: HighlightSdfSettings,
+        val divisor: Int,
+        val variableWidth: Boolean,
     )
 
     private var key: Key? = null
     private var generation = 0
     private var revision by mutableIntStateOf(0)
     private var framePassed = true
-    private var quarterDrawn: CompletableDeferred<Unit>? = null
+    private var initialDrawn: CompletableDeferred<Unit>? = null
     private var stableFrames = 0
     private var started = false
     private var job: Job? = null
@@ -53,6 +56,8 @@ internal class HighlightSdfPreparation(private val host: HighlightSdfHost) {
         layoutDirection: LayoutDirection,
         maximumWidth: Float,
         safeSize: IntSize,
+        divisor: Int,
+        variableWidth: Boolean,
     ): HighlightSdfField? {
         val settings = host.settings()
         if (
@@ -72,7 +77,17 @@ internal class HighlightSdfPreparation(private val host: HighlightSdfHost) {
             return null
         }
         val nextKey =
-            Key(geometry, size, density, fontScale, layoutDirection, reservedWidth, settings)
+            Key(
+                geometry,
+                size,
+                density,
+                fontScale,
+                layoutDirection,
+                reservedWidth,
+                settings,
+                divisor,
+                variableWidth,
+            )
         if (key != nextKey) {
             reset()
             key = nextKey
@@ -81,7 +96,7 @@ internal class HighlightSdfPreparation(private val host: HighlightSdfHost) {
         // Incrementing it after updating current schedules a new recording for that field.
         revision
         val field = current
-        if (field != null) quarterDrawn?.complete(Unit)
+        if (field != null) initialDrawn?.complete(Unit)
         if (started || job?.isActive == true) return field
 
         // Only count recordings requested by the application. One retained, idle recording
@@ -105,29 +120,30 @@ internal class HighlightSdfPreparation(private val host: HighlightSdfHost) {
                 prepare(safeSize, geometry.contourFreeBounds, reservedWidth)
             }
         val outputRects = List(outputs.count) { outputs[it] }
-        val half = HighlightSdfLayout(outputRects, 2, reservedWidth)
-        val quarter =
-            if (settings.mode == Progressive) HighlightSdfLayout(outputRects, 4, reservedWidth)
+        val target = HighlightSdfLayout(outputRects, divisor, reservedWidth, variableWidth)
+        val initial =
+            if (settings.mode == Progressive)
+                HighlightSdfLayout(outputRects, divisor * 2, reservedWidth, variableWidth)
             else null
         val backend =
             when (settings.backend) {
-                Auto -> if (highlightGpuSdfAvailable && half.bandTexels >= 32_768L) Gpu else Cpu
+                Auto -> if (highlightGpuSdfAvailable && target.bandTexels >= 32_768L) Gpu else Cpu
                 else -> settings.backend
             }
         val expected = generation
         job =
             host.scope().launch {
                 withFrameNanos {}
-                if (quarter != null) {
+                if (initial != null) {
                     val drawn = CompletableDeferred<Unit>()
-                    quarterDrawn = drawn
-                    if (prepare(quarter, geometry, settings.backend, backend, expected)) {
+                    initialDrawn = drawn
+                    if (prepare(initial, geometry, settings.backend, backend, expected)) {
                         drawn.await()
                         withFrameNanos {}
                     }
-                    quarterDrawn = null
+                    initialDrawn = null
                 }
-                prepare(half, geometry, settings.backend, backend, expected)
+                prepare(target, geometry, settings.backend, backend, expected)
             }
         return current
     }
@@ -192,7 +208,7 @@ internal class HighlightSdfPreparation(private val host: HighlightSdfHost) {
         key = null
         stableFrames = 0
         framePassed = true
-        quarterDrawn = null
+        initialDrawn = null
         started = false
     }
 }

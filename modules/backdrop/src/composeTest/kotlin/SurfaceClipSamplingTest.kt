@@ -39,8 +39,7 @@ class SurfaceClipSamplingTest : PlatformGraphicsTest() {
         BackdropRenderer { error("Resolving does not allocate layers") }
             .use { renderer ->
                 renderer.resolve(scope, Rect(0f, 0f, 80f, 80f))
-                // The extra pixel conservatively retains the clip's antialiasing coverage.
-                assertEquals(Rect(-5f, -5f, 85f, 85f), input)
+                assertEquals(Rect(-4f, -4f, 84f, 84f), input)
                 assertEquals(renderer.extension, room)
                 assertTrue(
                     renderer.extension.left > 5f,

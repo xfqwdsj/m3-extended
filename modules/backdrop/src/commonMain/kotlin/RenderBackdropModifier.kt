@@ -44,7 +44,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import kotlin.math.ceil
 import kotlin.math.floor
 import top.ltfan.m3x.backdrop.backdrops.LayerBackdrop
-import top.ltfan.m3x.backdrop.highlight.HighlightSdfHost
+import top.ltfan.m3x.backdrop.highlight.HighlightRenderHost
+import top.ltfan.m3x.backdrop.highlight.LocalHighlightPrecision
 import top.ltfan.m3x.backdrop.highlight.LocalHighlightSdfSettings
 import top.ltfan.m3x.backdrop.interaction.InteractionRegistry
 import top.ltfan.m3x.backdrop.interaction.LocalInteractionRegistry
@@ -134,7 +135,11 @@ private class RenderBackdropNode(var parameters: RenderBackdropElement) :
         BackdropRenderer(
             { requireGraphicsContext() },
             NodeObserver(::observeNode),
-            HighlightSdfHost({ coroutineScope }, { currentValueOf(LocalHighlightSdfSettings) }),
+            HighlightRenderHost(
+                { coroutineScope },
+                { currentValueOf(LocalHighlightSdfSettings) },
+                { currentValueOf(LocalHighlightPrecision) },
+            ),
         )
     private val sourceRenderer = BackdropSourceRenderer { requireGraphicsContext() }
     private var coordinates: LayoutCoordinates? = null

@@ -1,6 +1,7 @@
 package top.ltfan.m3x.backdrop.highlight
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect as ComposeRect
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -10,7 +11,6 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import top.ltfan.m3x.backdrop.BackdropImageInput
 import top.ltfan.m3x.backdrop.BuiltinRuntimeShader
 import top.ltfan.m3x.backdrop.RuntimeShader
 import top.ltfan.m3x.backdrop.internal.BoundaryGeometry
@@ -18,11 +18,42 @@ import top.ltfan.m3x.backdrop.internal.analyticBoundaryShaderFunctions
 import top.ltfan.m3x.backdrop.internal.bindBoundary
 import top.ltfan.m3x.backdrop.internal.shaderUniformCapacity
 
-internal class HighlightSdfLayout(outputs: List<IntRect>, val divisor: Int, maximumWidth: Float) {
-    // The extra texel on each side supplies the bilinear footprint at tile and outline edges.
-    internal class Tile(val output: IntRect, val offset: IntOffset, divisor: Int) {
-        val size = IntSize((output.width - 1) / divisor + 3, (output.height - 1) / divisor + 3)
-        val origin = Offset((output.left - divisor).toFloat(), (output.top - divisor).toFloat())
+// Keep the storage, subpixel and gradient probes inside each tile's bilinear footprint.
+private const val SdfBaseProbeOutset = 1f + .5f
+private const val SdfGradientProbeOutset = 2f
+
+private fun sdfPadding(divisor: Int, probeOutset: Float): Int =
+    ceil(probeOutset / divisor + .5f).toInt()
+
+private fun sdfTextureExtent(length: Int, divisor: Int, probeOutset: Float): Int =
+    // The last probe also needs its right texel when it lands exactly on a texel center.
+    sdfPadding(divisor, probeOutset) + floor((length + probeOutset) / divisor - .5f).toInt() + 2
+
+internal class HighlightSdfLayout(
+    outputs: List<IntRect>,
+    val divisor: Int,
+    maximumWidth: Float,
+    variableWidth: Boolean = true,
+) {
+    private val probeOutset = SdfBaseProbeOutset + if (variableWidth) SdfGradientProbeOutset else 0f
+
+    internal class Tile(
+        val output: IntRect,
+        val offset: IntOffset,
+        divisor: Int,
+        probeOutset: Float,
+    ) {
+        private val padding = sdfPadding(divisor, probeOutset)
+        val size =
+            IntSize(
+                sdfTextureExtent(output.width, divisor, probeOutset),
+                sdfTextureExtent(output.height, divisor, probeOutset),
+            )
+        val origin =
+            Offset(
+                (output.left - padding * divisor).toFloat(),
+                (output.top - padding * divisor).toFloat(),
+            )
     }
 
     val range = maximumWidth + 2f * divisor
@@ -32,19 +63,19 @@ internal class HighlightSdfLayout(outputs: List<IntRect>, val divisor: Int, maxi
 
     init {
         val packing = mutableListOf<Tile>()
-        val width = (outputs.maxOf { it.width } - 1) / divisor + 3
+        val width = sdfTextureExtent(outputs.maxOf { it.width }, divisor, probeOutset)
         var x = 0
         var y = 0
         var rowHeight = 0
         var texels = 0L
         for (output in outputs) {
-            val tileWidth = (output.width - 1) / divisor + 3
+            val tileWidth = sdfTextureExtent(output.width, divisor, probeOutset)
             if (x > width - tileWidth) {
                 x = 0
                 y += rowHeight
                 rowHeight = 0
             }
-            val tile = Tile(output, IntOffset(x, y), divisor)
+            val tile = Tile(output, IntOffset(x, y), divisor, probeOutset)
             packing += tile
             x += tileWidth
             rowHeight = maxOf(rowHeight, tile.size.height)
@@ -75,7 +106,7 @@ internal interface HighlightSdfField : AutoCloseable {
         shader: RuntimeShader,
         index: Int,
         origin: Offset,
-        environment: BackdropImageInput?,
+        inputBounds: ComposeRect?,
     ): RenderEffect?
 
     override fun close() {}

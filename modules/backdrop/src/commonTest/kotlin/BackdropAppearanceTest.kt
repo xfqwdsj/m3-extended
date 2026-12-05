@@ -13,6 +13,8 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import top.ltfan.m3x.backdrop.effects.progressiveBackdropStrength
+import top.ltfan.math.CubicBezierResponse
+import top.ltfan.math.UnitCurve
 
 class BackdropAppearanceTest {
     @Test
@@ -72,8 +74,14 @@ class BackdropRampTest {
     fun defaultCurveMatchesTheScrollEdgeBezierControls() {
         // Read the curve the ramp defaults to, so tuning that default does not need this test
         // edited.
-        val curve = BackdropCurve.Default as BackdropCurve.CubicBezier
-        val expected = CubicBezierEasing(curve.x1, curve.y1, curve.x2, curve.y2)
+        val curve = (DefaultBackdropCurve as CubicBezierResponse).bezier
+        val expected =
+            CubicBezierEasing(
+                curve.control1.x.toFloat(),
+                curve.control1.y.toFloat(),
+                curve.control2.x.toFloat(),
+                curve.control2.y.toFloat(),
+            )
         for (step in 0..20) {
             val position = step / 20f
             assertEquals(
@@ -87,7 +95,7 @@ class BackdropRampTest {
 
     @Test
     fun aStraightCurveTransformsToItsInput() {
-        val linear = BackdropCurve.Linear
+        val linear = UnitCurve.Linear
         for (step in 0..20) {
             val position = step / 20f
             assertEquals(position, linear.transform(position), 0.0005f)

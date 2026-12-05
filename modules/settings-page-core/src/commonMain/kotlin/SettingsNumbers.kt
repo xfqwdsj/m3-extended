@@ -2,6 +2,10 @@ package top.ltfan.m3x.settingspage
 
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import top.ltfan.math.fractionOf
+import top.ltfan.math.interpolate
+
+private const val SliderFractionDenominator = 16_777_216
 
 /** Numeric operations shared by generated, handwritten and rendered settings. */
 public object SettingsNumbers {
@@ -123,56 +127,33 @@ public object SettingsNumbers {
             if (compare(value, max, bounds.kind) >= 0) return 1f
             val ratio =
                 when (bounds.kind) {
-                    NumberKind.Long ->
-                        (value.toLong().toULong() - min.toLong().toULong()).toDouble() /
-                            (max.toLong().toULong() - min.toLong().toULong()).toDouble()
-
+                    NumberKind.Long -> (min.toLong()..max.toLong()).fractionOf(value.toLong())
                     NumberKind.Int ->
-                        (value.toInt().toLong() - min.toInt().toLong()).toDouble() /
-                            (max.toInt().toLong() - min.toInt().toLong()).toDouble()
-
-                    else -> {
-                        val a = min.toDouble()
-                        val b = max.toDouble()
-                        val v = value.toDouble()
-                        val span = b - a
-                        if (span.isFinite()) (v - a) / span
-                        else (v / 2.0 - a / 2.0) / (b / 2.0 - a / 2.0)
-                    }
+                        (min.toInt().toLong()..max.toInt().toLong()).fractionOf(
+                            value.toInt().toLong(),
+                        )
+                    NumberKind.Float,
+                    NumberKind.Double ->
+                        (min.toDouble()..max.toDouble()).fractionOf(value.toDouble())
                 }
             return ratio.toFloat().coerceIn(0f, 1f)
         }
 
         private fun interpolate(p: Float): Number =
             when (bounds.kind) {
-                NumberKind.Long -> {
-                    val span = max.toLong().toULong() - min.toLong().toULong()
-                    val denominator = 16_777_216uL
-                    val k = (p * 16_777_216f).roundToInt().toULong()
-                    val q = span / denominator
-                    val r = span % denominator
-                    (min.toLong().toULong() + q * k + (r * k + denominator / 2uL) / denominator)
-                        .toLong()
-                }
-
-                NumberKind.Int -> {
-                    val span = max.toInt().toLong() - min.toInt().toLong()
-                    val k = (p * 16_777_216f).roundToInt().toLong()
-                    (min.toInt().toLong() + (span * k + 8_388_608L) / 16_777_216L).toInt()
-                }
-
-                NumberKind.Float -> {
-                    val a = min.toDouble()
-                    val b = max.toDouble()
-                    ((1.0 - p.toDouble()) * a + p.toDouble() * b).coerceIn(a, b).toFloat()
-                }
-
-                NumberKind.Double -> {
-                    val a = min.toDouble()
-                    val b = max.toDouble()
-                    ((1.0 - p.toDouble()) * a + p.toDouble() * b).coerceIn(a, b)
-                }
+                NumberKind.Long -> interpolateInteger(min.toLong()..max.toLong(), p)
+                NumberKind.Int ->
+                    interpolateInteger(min.toInt().toLong()..max.toInt().toLong(), p).toInt()
+                NumberKind.Float ->
+                    (min.toDouble()..max.toDouble()).interpolate(p.toDouble()).toFloat()
+                NumberKind.Double -> (min.toDouble()..max.toDouble()).interpolate(p.toDouble())
             }
+
+        private fun interpolateInteger(range: LongRange, p: Float): Long =
+            range.interpolate(
+                (p * SliderFractionDenominator).roundToInt().toUInt(),
+                SliderFractionDenominator.toUInt(),
+            )
 
         private fun countIntervals(): Int {
             if (min == max) return 0

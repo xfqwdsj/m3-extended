@@ -12,6 +12,7 @@ import android.hardware.HardwareBuffer
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect as ComposeRect
 import androidx.compose.ui.graphics.RenderEffect
 import java.time.Duration
 import java.util.concurrent.Executor
@@ -22,7 +23,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import top.ltfan.m3x.backdrop.BackdropImageInput
 import top.ltfan.m3x.backdrop.RuntimeShader
 import top.ltfan.m3x.backdrop.asAndroidRuntimeShader
 import top.ltfan.m3x.backdrop.internal.BoundaryGeometry
@@ -78,7 +78,7 @@ private fun bitmapField(
             shader: RuntimeShader,
             index: Int,
             origin: Offset,
-            environment: BackdropImageInput?,
+            inputBounds: ComposeRect?,
         ): RenderEffect? {
             layout.bindTextureCoordinates(shader, index)
             shader.asAndroidRuntimeShader().setInputBuffer("sdfField", texture)

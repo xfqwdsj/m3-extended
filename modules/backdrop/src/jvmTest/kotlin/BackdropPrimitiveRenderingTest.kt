@@ -20,8 +20,6 @@ import kotlin.test.Test
 import kotlin.test.assertTrue
 import top.ltfan.m3x.backdrop.backdrops.rememberCanvasBackdrop
 import top.ltfan.m3x.backdrop.effects.blur
-import top.ltfan.m3x.backdrop.highlight.Highlight
-import top.ltfan.m3x.backdrop.highlight.HighlightDirection
 import top.ltfan.m3x.backdrop.highlight.highlight
 import top.ltfan.m3x.backdrop.shadow.InnerShadow
 import top.ltfan.m3x.backdrop.shadow.Shadow
@@ -90,13 +88,7 @@ class BackdropPrimitiveRenderingTest {
 
     @Test
     fun contourEmissionStaysWithinItsOutline() = runRenderTest {
-        val config =
-            Highlight(
-                width = 8.dp,
-                direction = HighlightDirection.Uniform,
-                colorGain = 1f,
-                environmentGain = 0f,
-            )
+        val config = uniformHighlight(width = 8.dp)
         setContent {
             val source = rememberCanvasBackdrop {}
             Box(Modifier.size(120.dp).testTag("sample")) {

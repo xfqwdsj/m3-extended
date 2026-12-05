@@ -34,6 +34,7 @@ import top.ltfan.m3x.backdrop.effects.blur
 import top.ltfan.m3x.backdrop.effects.coverRamp
 import top.ltfan.m3x.backdrop.effects.layeredProgressiveBlur
 import top.ltfan.m3x.backdrop.effects.progressiveBlur
+import top.ltfan.math.UnitCurve
 
 class LayeredProgressiveBlurRenderingTest {
     // Measured across 4/8/16 levels and both directions on each production backend.
@@ -59,7 +60,7 @@ class LayeredProgressiveBlurRenderingTest {
                     anchors = BackdropRampAnchors.offsets(64.dp, 16.dp),
                     from = if (pattern == 2) 1f else 0f,
                     to = if (pattern == 2) 0f else 1f,
-                    curve = if (pattern % 2 == 0) BackdropCurve.Linear else BackdropCurve.Default,
+                    curve = if (pattern % 2 == 0) UnitCurve.Linear else DefaultBackdropCurve,
                 )
             val radius = if (pattern % 2 == 0) 8f else 16f
             setContent {
@@ -220,7 +221,7 @@ class LayeredProgressiveBlurRenderingTest {
         val ramp =
             BackdropRamp(
                 anchors = BackdropRampAnchors.offsets(16.dp, 24.dp),
-                curve = BackdropCurve.Linear,
+                curve = UnitCurve.Linear,
             )
         setContent {
             val source = rememberCanvasBackdrop {

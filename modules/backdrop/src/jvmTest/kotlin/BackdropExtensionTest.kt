@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
@@ -35,6 +36,7 @@ import top.ltfan.m3x.backdrop.backdrops.layerBackdrop
 import top.ltfan.m3x.backdrop.backdrops.rememberLayerBackdrop
 import top.ltfan.m3x.backdrop.effects.blur
 import top.ltfan.m3x.backdrop.shadow.Shadow
+import top.ltfan.m3x.backdrop.shadow.outerShadowBounds
 import top.ltfan.m3x.backdrop.shadow.shadow
 
 /**
@@ -246,6 +248,13 @@ class BackdropExtensionTest {
 
         assertEquals(Color.White, pixels[2, 2], "the consumer must sample the marker square")
         assertTrue(pixels[16, 16].red > 0.9f, "and the producer's red past it: ${pixels[16, 16]}")
+    }
+
+    @Test
+    fun offsetShadowBoundsFollowTheTranslatedMask() {
+        val shadow = Shadow(radius = 0.dp, offset = DpOffset(24.25.dp, (-12.25).dp))
+        val bounds = outerShadowBounds(shadow, Size(160f, 80f), Density(1f))
+        assertEquals(Rect(23f, -14f, 186f, 69f), bounds)
     }
 
     @Test

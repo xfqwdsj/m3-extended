@@ -19,6 +19,7 @@ import top.ltfan.m3x.backdrop.interaction.InteractionLighting
 import top.ltfan.m3x.backdrop.interaction.InteractionRegistry
 import top.ltfan.m3x.backdrop.interaction.LocalInteractionRegistry
 import top.ltfan.m3x.backdrop.interaction.interactionLight
+import top.ltfan.math.UnitCurve
 
 class InteractionGraphPresenceTest {
     @Test
@@ -129,7 +130,7 @@ class InteractionGraphPresenceTest {
             20f,
             40f,
             Color.Red,
-            BackdropCurve.Linear,
+            UnitCurve.Linear,
             0f,
         )
 }

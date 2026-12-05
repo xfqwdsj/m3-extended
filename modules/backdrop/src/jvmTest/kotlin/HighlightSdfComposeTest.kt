@@ -19,14 +19,56 @@ import kotlin.test.Test
 import kotlin.test.assertTrue
 import top.ltfan.m3x.backdrop.backdrops.rememberCanvasBackdrop
 import top.ltfan.m3x.backdrop.highlight.Highlight
-import top.ltfan.m3x.backdrop.highlight.HighlightDirection
+import top.ltfan.m3x.backdrop.highlight.HighlightEnvironment
 import top.ltfan.m3x.backdrop.highlight.HighlightSdfBackend
 import top.ltfan.m3x.backdrop.highlight.HighlightSdfMode
 import top.ltfan.m3x.backdrop.highlight.HighlightSdfSettings
 import top.ltfan.m3x.backdrop.highlight.LocalHighlightSdfSettings
 import top.ltfan.m3x.backdrop.highlight.highlight
+import top.ltfan.m3x.capsule.ContinuousCapsule
+import top.ltfan.math.degrees
 
 internal class HighlightSdfComposeTest {
+    @Test
+    fun continuousCapsuleDoesNotFlashAtSegmentBoundariesWhenSdfArrives() = runRenderTest {
+        val config = Highlight.Default.copy(environmentGain = 0f, reflectionTint = 0f)
+        setContent {
+            val source = rememberCanvasBackdrop { drawRect(Color(.18f, .23f, .3f)) }
+            Column {
+                for (mode in listOf(HighlightSdfMode.Off, HighlightSdfMode.On)) {
+                    CompositionLocalProvider(
+                        LocalHighlightSdfSettings provides
+                            HighlightSdfSettings(mode, HighlightSdfBackend.Cpu),
+                    ) {
+                        Box(
+                            Modifier.size(140.dp, 80.dp)
+                                .background(Color.Black)
+                                .testTag(mode.name)
+                                .drawBackdrop(source, { ContinuousCapsule }) {
+                                    val material = image {
+                                        source()
+                                        clipSurface()
+                                    }
+                                    draw(material)
+                                    highlight(config)
+                                },
+                        )
+                    }
+                }
+            }
+        }
+        repeat(8) {
+            mainClock.advanceTimeByFrame()
+            waitForIdle()
+        }
+        val direct = onNodeWithTag(HighlightSdfMode.Off.name).captureToImage().toPixelMap()
+        val sdf = onNodeWithTag(HighlightSdfMode.On.name).captureToImage().toPixelMap()
+        for ((x, y) in listOf(7 to 18, 132 to 18, 7 to 61, 132 to 61)) {
+            val difference = abs(direct[x, y].red - sdf[x, y].red)
+            assertTrue(difference < .03f, "pixel=($x,$y), direct=${direct[x, y]}, sdf=${sdf[x, y]}")
+        }
+    }
+
     @Test fun cpuFieldFramesFollowTheCurrentContour() = changingGeometry(HighlightSdfBackend.Cpu)
 
     @Test fun gpuFieldFramesFollowTheCurrentContour() = changingGeometry(HighlightSdfBackend.Gpu)
@@ -60,10 +102,20 @@ internal class HighlightSdfComposeTest {
                                     highlight(
                                         Highlight(
                                             width = 9.dp,
-                                            blurRadius = 0.dp,
-                                            colorGain = .7f,
+                                            height = 9.dp,
+                                            lights =
+                                                uniformHighlight(
+                                                        intensity = .7f,
+                                                    )
+                                                    .lights,
                                             environmentGain = .4f,
-                                            direction = HighlightDirection.Incidence(angle = 30f),
+                                            environment = HighlightEnvironment.Plane,
+                                            diffuseGain = uniformHighlight().diffuseGain,
+                                            maximumLuminanceGain = .4f,
+                                            widthProfile =
+                                                angleProfile {
+                                                    response(270.degrees, 90.degrees, .6f, 1f)
+                                                },
                                         ),
                                         environment = input,
                                     )

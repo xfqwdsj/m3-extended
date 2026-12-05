@@ -27,9 +27,10 @@ import top.ltfan.m3x.backdrop.BackdropBlur
 import top.ltfan.m3x.backdrop.BackdropFill
 import top.ltfan.m3x.backdrop.BackdropHost
 import top.ltfan.m3x.backdrop.BackdropStyle
+import top.ltfan.m3x.backdrop.ScreenAngle
 import top.ltfan.m3x.backdrop.captureBackdrop
 import top.ltfan.m3x.backdrop.highlight.Highlight
-import top.ltfan.m3x.backdrop.highlight.HighlightDirection
+import top.ltfan.m3x.backdrop.highlight.HighlightLight
 import top.ltfan.m3x.backdrop.interaction.InteractionLighting
 import top.ltfan.m3x.backdrop.rememberBackdropLayer
 import top.ltfan.m3x.backdrop.shadow.Shadow
@@ -79,12 +80,24 @@ class FloatingBottomBarLensRenderingTest {
                                                     if (highlightEnabled.value)
                                                         Highlight.Contour(
                                                             width = 3.dp,
-                                                            blurRadius = 12.dp,
-                                                            colorGain = .35f,
+                                                            height = 3.dp,
+                                                            lights =
+                                                                listOf(
+                                                                    HighlightLight(
+                                                                        ScreenAngle.Top,
+                                                                        Color.White.copy(
+                                                                            alpha = .35f,
+                                                                        ),
+                                                                    ),
+                                                                    HighlightLight(
+                                                                        ScreenAngle.Bottom,
+                                                                        Color.White.copy(
+                                                                            alpha = .35f,
+                                                                        ),
+                                                                    ),
+                                                                ),
                                                             environmentGain = 1f,
                                                             opacity = 1f,
-                                                            direction = HighlightDirection.Uniform,
-                                                            color = Color.White,
                                                         )
                                                     else Highlight.None
                                                 }

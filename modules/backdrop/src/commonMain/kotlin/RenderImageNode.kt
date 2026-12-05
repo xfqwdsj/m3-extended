@@ -60,5 +60,6 @@ internal sealed interface RenderImageNode {
     data class Primitive<P : BackdropPrimitive<P>>(
         val primitive: P,
         val inputs: List<BackdropPrimitiveInput>,
+        val includesFirstInputBounds: Boolean = false,
     ) : RenderImageNode
 }

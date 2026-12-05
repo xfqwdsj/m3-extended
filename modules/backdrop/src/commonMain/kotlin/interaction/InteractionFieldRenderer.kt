@@ -13,12 +13,12 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.sqrt
-import top.ltfan.m3x.backdrop.BackdropCurve
 import top.ltfan.m3x.backdrop.RuntimeShaderVariantCache
-import top.ltfan.m3x.backdrop.internal.encodeExtendedSrgb
 import top.ltfan.m3x.backdrop.internal.setRuntimeShader
 import top.ltfan.m3x.backdrop.internal.shaderUniformCapacity
 import top.ltfan.m3x.backdrop.isRuntimeShaderSupported
+import top.ltfan.math.UnitCurve
+import top.ltfan.math.encodeExtendedSrgb
 
 /** Reuses shader programs and uniform storage while shared source positions move. */
 internal class InteractionFieldRenderer {
@@ -28,7 +28,7 @@ internal class InteractionFieldRenderer {
     private val uniformPackets = mutableMapOf<Int, InteractionLightUniforms>()
     private var softwareMesh: SoftwareMesh? = null
     private var softwareSources = FloatArray(0)
-    private var softwareCurves = arrayOfNulls<BackdropCurve>(0)
+    private var softwareCurves = arrayOfNulls<UnitCurve>(0)
     private var softwareSourceCount = 0
     private val softwarePaint =
         Paint().apply {

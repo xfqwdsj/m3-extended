@@ -3,15 +3,15 @@ package top.ltfan.m3x.backdrop.interaction
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastIsFinite
 import kotlin.math.exp
-import top.ltfan.m3x.backdrop.BackdropCurve
 import top.ltfan.m3x.backdrop.backdropCurveShader
+import top.ltfan.math.UnitCurve
 
 internal fun interactionLightWeight(
     distance: Float,
     radius: Float,
     sourceAlpha: Float,
     intensity: Float,
-    falloff: BackdropCurve,
+    falloff: UnitCurve,
 ): Float {
     if (!distance.fastIsFinite() || !radius.fastIsFinite() || radius <= 0f || distance >= radius)
         return 0f

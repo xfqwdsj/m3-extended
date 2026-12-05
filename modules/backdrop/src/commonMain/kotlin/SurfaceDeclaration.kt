@@ -4,7 +4,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.util.fastForEach
-import top.ltfan.m3x.backdrop.highlight.contourEnvironment
 import top.ltfan.m3x.backdrop.highlight.highlightWithConfig
 import top.ltfan.m3x.backdrop.interaction.InteractionLighting
 import top.ltfan.m3x.backdrop.interaction.interactionLight
@@ -43,7 +42,6 @@ public fun BackdropImageScope.surface(block: BackdropSurfaceScope.() -> Unit = {
         replace(optics)
         clipSurface()
     }
-    val environment = contourEnvironment(original, material, lighting)
     group {
         config.behindDrawings.fastForEach { decoration(it.value, material) }
         shadow(outer)
@@ -61,7 +59,7 @@ public fun BackdropImageScope.surface(block: BackdropSurfaceScope.() -> Unit = {
         }
         config.surfaceDrawings.fastForEach { decoration(it.value, material) }
         if (lighting is InteractionLighting.Config) interactionLight(lighting)
-        highlightWithConfig(contour, environment)
+        highlightWithConfig(contour, original)
     }
     val front: BackdropImageScope.() -> Unit = {
         innerShadow(inner)

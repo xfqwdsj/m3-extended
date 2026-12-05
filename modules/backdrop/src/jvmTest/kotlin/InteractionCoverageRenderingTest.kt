@@ -23,6 +23,7 @@ import kotlin.test.assertTrue
 import top.ltfan.m3x.backdrop.interaction.InteractionFieldRenderer
 import top.ltfan.m3x.backdrop.interaction.InteractionLightEntry
 import top.ltfan.m3x.backdrop.interaction.InteractionLightUniforms
+import top.ltfan.math.UnitCurve
 
 class InteractionCoverageRenderingTest {
     @Test
@@ -37,7 +38,7 @@ class InteractionCoverageRenderingTest {
                 10000f,
                 80f,
                 Color.Red,
-                BackdropCurve.Linear,
+                UnitCurve.Linear,
                 1f,
             )
         setContent {
@@ -80,7 +81,7 @@ class InteractionCoverageRenderingTest {
                     20f,
                     12f,
                     Color.Red,
-                    BackdropCurve.Linear,
+                    UnitCurve.Linear,
                     .4f,
                 )
             }
@@ -145,7 +146,7 @@ class InteractionCoverageRenderingTest {
                         center.y,
                         8f,
                         Color.Red,
-                        BackdropCurve.Linear,
+                        UnitCurve.Linear,
                         0f,
                     )
                 val uniforms = InteractionLightUniforms(4)
@@ -219,7 +220,7 @@ class InteractionCoverageRenderingTest {
                     center.y,
                     8f,
                     Color.Red,
-                    BackdropCurve.Linear,
+                    UnitCurve.Linear,
                     1f,
                 )
             val uniforms = InteractionLightUniforms(4)
@@ -250,7 +251,7 @@ class InteractionCoverageRenderingTest {
                         center.y,
                         8f,
                         Color.Red,
-                        BackdropCurve.Linear,
+                        UnitCurve.Linear,
                         1f,
                     )
                 }

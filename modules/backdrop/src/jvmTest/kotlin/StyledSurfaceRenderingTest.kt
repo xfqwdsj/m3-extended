@@ -31,8 +31,6 @@ import top.ltfan.m3x.backdrop.effects.colorControls
 import top.ltfan.m3x.backdrop.effects.layeredProgressiveBlur
 import top.ltfan.m3x.backdrop.effects.lens
 import top.ltfan.m3x.backdrop.effects.progressiveBlur
-import top.ltfan.m3x.backdrop.highlight.Highlight
-import top.ltfan.m3x.backdrop.highlight.HighlightDirection
 import top.ltfan.m3x.backdrop.highlight.highlight
 import top.ltfan.m3x.backdrop.shadow.InnerShadow
 import top.ltfan.m3x.backdrop.shadow.Shadow
@@ -71,16 +69,7 @@ class StyledSurfaceRenderingTest {
 
     private fun comparePipeline(shape: Shape) = runRenderTest {
         val algorithm = mutableStateOf<BackdropBlur>(BackdropBlur.Uniform(3.dp))
-        val contour =
-            Highlight(
-                width = 4.dp,
-                blurRadius = 12.dp,
-                colorGain = .22f,
-                environmentGain = 1f,
-                opacity = 1f,
-                direction = HighlightDirection.Uniform,
-                color = Color.White,
-            )
+        val contour = uniformHighlight(width = 4.dp, intensity = .22f, environmentGain = 1f)
         val inner = InnerShadow(radius = 3.dp, color = Color.Blue.copy(alpha = .4f))
         val outer = Shadow(radius = 2.dp)
         val style = BackdropStyle.NoEffects {
@@ -108,8 +97,9 @@ class StyledSurfaceRenderingTest {
                 }
                 Box(
                     Modifier.size(80.dp).testTag("native").drawBackdrop(source, { shape }) {
+                        val page = current
                         val optics = image {
-                            source()
+                            replace(page)
                             effects { colorControls(brightness = .08f, contrast = .8f) }
                             when (val value = algorithm.value) {
                                 BackdropBlur.None -> Unit
@@ -136,17 +126,11 @@ class StyledSurfaceRenderingTest {
                             replace(optics)
                             clipSurface()
                         }
-                        val coverage = image { fill(Color.White) }
-                        val environment = image {
-                            source()
-                            mask(coverage, inverse = true)
-                            draw(material, blendMode = BlendMode.Plus)
-                        }
                         group {
                             shadow(outer)
                             draw(material)
                             fill(Color.Green.copy(alpha = .35f))
-                            highlight(contour, environment = environment)
+                            highlight(contour, environment = page)
                         }
                         foreground {
                             innerShadow(inner)

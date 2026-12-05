@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.ceil
+import kotlin.math.floor
 import top.ltfan.m3x.backdrop.BackdropRenderResources
 import top.ltfan.m3x.backdrop.internal.blur
 import top.ltfan.m3x.backdrop.internal.clipOutline
@@ -161,9 +162,9 @@ internal fun outerShadowBounds(config: Shadow.Config, size: Size, density: Densi
         val x = config.offset.x.toPx()
         val y = config.offset.y.toPx()
         Rect(
-            -support - maxOf(-x, 0f),
-            -support - maxOf(-y, 0f),
-            size.width + support + maxOf(x, 0f),
-            size.height + support + maxOf(y, 0f),
+            floor(x - support),
+            floor(y - support),
+            ceil(x + size.width + support),
+            ceil(y + size.height + support),
         )
     }

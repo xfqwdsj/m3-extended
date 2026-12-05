@@ -12,12 +12,18 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import top.ltfan.m3x.backdrop.effects.LayeredBlurPrimitive
 import top.ltfan.m3x.backdrop.effects.layeredBlurBand
+import top.ltfan.m3x.backdrop.effects.layeredBlurColors
+import top.ltfan.m3x.backdrop.effects.layeredBlurNode
 import top.ltfan.m3x.backdrop.effects.layeredBlurStops
 import top.ltfan.m3x.backdrop.effects.layeredBlurWeight
 import top.ltfan.m3x.backdrop.effects.layeredProgressiveBlur
 import top.ltfan.m3x.backdrop.effects.layeredProgressiveBlurImpl
+import top.ltfan.m3x.backdrop.effects.progressiveBlurGeometry
 import top.ltfan.m3x.backdrop.effects.progressiveBlurImpl
+import top.ltfan.math.CubicBezier
+import top.ltfan.math.UnitCurve
 
 class LayeredProgressiveBlurTest {
     @Test
@@ -29,7 +35,7 @@ class LayeredProgressiveBlurTest {
                 BackdropRamp(
                     from = if (reverse) 1f else 0f,
                     to = if (reverse) 0f else 1f,
-                    curve = BackdropCurve.Linear,
+                    curve = UnitCurve.Linear,
                 )
             val first =
                 requireNotNull(
@@ -92,6 +98,64 @@ class LayeredProgressiveBlurTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun layeredGradientRetainsRepeatedVisitsToTheSameLevel() {
+        val ramp =
+            BackdropRamp(curve = CubicBezier.unit(1f / 3f, 1.2f, 2f / 3f, -.2f).asUnitCurve())
+        val levels = 65
+        val level = 32
+        val stops = layeredBlurStops(ramp, levels)
+        val colors = layeredBlurColors(stops, level, levels)
+        val peaks = colors.filter { it.second.alpha > .99f }.map { it.first }
+        assertEquals(3, peaks.size, "$peaks")
+        assertTrue(peaks[0] < .36f && peaks[1] in 0.49f..0.51f && peaks[2] > .64f)
+    }
+
+    @Test
+    fun partialRequestsExcludeInactiveBlurLevels() {
+        val primitive =
+            LayeredBlurPrimitive(
+                24f,
+                BackdropRamp(curve = UnitCurve.Linear),
+                8,
+                Offset.Zero,
+                Offset(0f, 120f),
+            )
+        assertEquals(Rect(12f, -8f, 84f, 20f), primitive.requiredInput(Rect(20f, 0f, 76f, 12f)))
+        assertEquals(
+            null,
+            layeredBlurBand(
+                primitive.ramp,
+                0,
+                8,
+                primitive.start,
+                primitive.end,
+                Rect(20f, 65f, 76f, 77f),
+            ),
+        )
+    }
+
+    @Test
+    fun layeredProgressiveBlurNormalizesMultipliersAboveOneIntoTheRadius() {
+        val scope = scope()
+        val ramp = BackdropRamp(from = 2f, to = .5f)
+        val geometry =
+            with(scope.density) {
+                requireNotNull(
+                    progressiveBlurGeometry(
+                        scope.size,
+                        scope.layoutDirection,
+                        BackdropEdge.Top,
+                        ramp,
+                    ),
+                )
+            }
+        val node = layeredBlurNode(scope.current, 16f, ramp, 8, geometry)
+        assertEquals(32f, node.primitive.radius)
+        assertEquals(1f, node.primitive.ramp.from)
+        assertEquals(.25f, node.primitive.ramp.to)
     }
 
     @Test

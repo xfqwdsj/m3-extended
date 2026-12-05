@@ -19,15 +19,21 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import top.ltfan.m3x.backdrop.BackdropBlur
 import top.ltfan.m3x.backdrop.BackdropFill
 import top.ltfan.m3x.backdrop.BackdropHost
 import top.ltfan.m3x.backdrop.BackdropStyle
+import top.ltfan.m3x.backdrop.ScreenAngle
 import top.ltfan.m3x.backdrop.backdropSurface
 import top.ltfan.m3x.backdrop.captureBackdrop
 import top.ltfan.m3x.backdrop.highlight.Highlight
+import top.ltfan.m3x.backdrop.highlight.HighlightEnvironment
+import top.ltfan.m3x.backdrop.highlight.HighlightLight
+import top.ltfan.m3x.backdrop.highlight.HighlightProfile
 import top.ltfan.m3x.backdrop.rememberBackdropLayer
 import top.ltfan.m3x.backdrop.shadow.Shadow
 import top.ltfan.m3x.material.backdrop.BackdropSurface
@@ -70,63 +76,75 @@ class BackdropSourceRenderingTest {
     }
 
     @Test
-    fun materialEnvironmentHighlightUsesTheSourceColorWithInteractiveLightingEnabled() =
-        runComposeUiTest {
-            var enabled by mutableStateOf(false)
-            setContent {
-                ProvideM3xMaterialRendering {
-                    MaterialTheme {
-                        val source = rememberBackdropLayer(Color.Red)
-                        BackdropHost(source) {
-                            Box(Modifier.size(96.dp).testTag("root")) {
-                                Box(
-                                    Modifier.fillMaxSize()
-                                        .background(Color.Red)
-                                        .captureBackdrop(source),
-                                )
-                                BackdropSurface(
-                                    Modifier.offset(24.dp, 24.dp).size(48.dp),
-                                    shape = RectangleShape,
-                                    containerColor = Color.Black,
-                                    material =
-                                        M3xBackdropMaterial(
-                                            style =
-                                                BackdropStyle.Default {
-                                                    fill = { BackdropFill(Color.Unspecified) }
-                                                    blur = { BackdropBlur.Uniform(0.dp) }
-                                                    shadow = { Shadow.None }
-                                                    highlight = {
-                                                        Highlight(
-                                                            width = 4.dp,
-                                                            colorGain = 1f,
-                                                            environmentGain =
-                                                                if (enabled) 1f else 0f,
-                                                        )
-                                                    }
-                                                },
-                                            tintAlpha = 1f,
-                                            adaptation = BackdropAdaptation.Fixed,
-                                            interactiveLighting = true,
-                                        ),
-                                ) {}
-                            }
+    fun materialEnvironmentReflectionIsOptInWithInteractiveLightingEnabled() = runComposeUiTest {
+        var enabled by mutableStateOf(false)
+        setContent {
+            ProvideM3xMaterialRendering {
+                MaterialTheme {
+                    val source = rememberBackdropLayer(Color.Red)
+                    BackdropHost(source) {
+                        Box(Modifier.size(96.dp).testTag("root")) {
+                            Box(
+                                Modifier.fillMaxSize()
+                                    .background(Color.Red)
+                                    .captureBackdrop(source),
+                            )
+                            BackdropSurface(
+                                Modifier.offset(24.dp, 24.dp).size(48.dp),
+                                shape = RectangleShape,
+                                containerColor = Color.Black,
+                                material =
+                                    M3xBackdropMaterial(
+                                        style =
+                                            BackdropStyle.Default {
+                                                fill = { BackdropFill(Color.Unspecified) }
+                                                blur = { BackdropBlur.Uniform(0.dp) }
+                                                shadow = { Shadow.None }
+                                                highlight = {
+                                                    Highlight(
+                                                        width = 4.dp,
+                                                        height = 4.dp,
+                                                        profile = HighlightProfile.Smoothstep,
+                                                        diffuseGain = 1f,
+                                                        lights =
+                                                            listOf(
+                                                                HighlightLight(
+                                                                    ScreenAngle.Top,
+                                                                    Color.White.copy(
+                                                                        alpha = .2f,
+                                                                    ),
+                                                                ),
+                                                            ),
+                                                        environment =
+                                                            if (enabled) HighlightEnvironment.Plane
+                                                            else HighlightEnvironment.None,
+                                                    )
+                                                }
+                                            },
+                                        tintAlpha = 1f,
+                                        adaptation = BackdropAdaptation.Fixed,
+                                        interactiveLighting = true,
+                                    ),
+                            ) {}
                         }
                     }
                 }
             }
-
-            val plain = onNodeWithTag("root").captureToImage().toPixelMap()
-            assertTrue(plain[48, 25].blue > 0.1f, "The static rim is white")
-            runOnIdle { enabled = true }
-            val lit = onNodeWithTag("root").captureToImage().toPixelMap()
-            assertTrue(
-                lit[48, 25].red > lit[48, 25].blue + 0.1f,
-                "The rim follows the red source, got ${lit[48, 25]}",
-            )
-            assertTrue(
-                lit[48, 25].red > plain[48, 25].red + 0.1f,
-                "The environment adds the source color to the static rim",
-            )
-            assertTrue(lit[48, 48].red < 0.1f, "The interior retains its material tint")
         }
+
+        val plain = onNodeWithTag("root").captureToImage().toPixelMap()
+        val neutral = (24..27).map { plain[48, it] }
+        assertTrue(
+            neutral.any { it.blue > .04f && abs(it.red - it.blue) < .02f },
+            "The static rim is white: $neutral",
+        )
+        runOnIdle { enabled = true }
+        val lit = onNodeWithTag("root").captureToImage().toPixelMap()
+        val rim = (24..27).map { lit[48, it] }
+        assertTrue(rim.any { it.red > it.blue + .1f }, "The reflected rim picks up the red source")
+        assertTrue(lit[48, 48].red < 0.1f, "The interior retains its material tint")
+        runOnIdle { enabled = false }
+        val disabled = onNodeWithTag("root").captureToImage().toPixelMap()
+        assertEquals(neutral, (24..27).map { disabled[48, it] })
+    }
 }

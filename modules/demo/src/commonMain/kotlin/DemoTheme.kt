@@ -7,7 +7,6 @@ import top.ltfan.m3x.backdrop.BackdropLens
 import top.ltfan.m3x.backdrop.BackdropRamp
 import top.ltfan.m3x.backdrop.BackdropRampAnchors
 import top.ltfan.m3x.backdrop.highlight.Highlight
-import top.ltfan.m3x.backdrop.highlight.HighlightDirection
 import top.ltfan.m3x.backdrop.shadow.InnerShadow
 import top.ltfan.m3x.backdrop.shadow.Shadow
 import top.ltfan.m3x.compose.ui.accessibility.AccessibilityPreference
@@ -19,7 +18,6 @@ import top.ltfan.m3x.material.backdrop.theme.M3xBackdropTheme
 
 internal fun DemoPreferences.themeBackdrop(
     interactionHdr: Boolean = false,
-    hdrHighlightAvailable: Boolean = false,
 ): M3xBackdropTheme {
     val base =
         when (appearance.preset) {
@@ -28,7 +26,7 @@ internal fun DemoPreferences.themeBackdrop(
             MaterialPreset.Clear -> BackdropPresets.GlassClear
         }
     val backdrop =
-        if (effects == DemoPreferences.Effects() && !interactionHdr && !hdrHighlightAvailable) base
+        if (effects == DemoPreferences.Effects() && !interactionHdr) base
         else
             base.copy(
                 control =
@@ -55,7 +53,7 @@ internal fun DemoPreferences.themeBackdrop(
                                     )
                                 }
                                 highlight = {
-                                    effects.backdropHighlight(hdrHighlightAvailable)
+                                    effects.backdropHighlight()
                                 }
                                 shadow = {
                                     if (effects.shadow) base.control.style.shadow!!.invoke()
@@ -74,11 +72,7 @@ internal fun DemoPreferences.themeBackdrop(
                     ),
                 panel =
                     base.panel
-                        .configuredPanel(
-                            effects,
-                            appearance.preset,
-                            hdrHighlightAvailable,
-                        )
+                        .configuredPanel(effects, appearance.preset)
                         .withBlur(
                             effects.customBlurRadii,
                             effects.panelBlurRadiusDp.dp,
@@ -92,11 +86,7 @@ internal fun DemoPreferences.themeBackdrop(
                         ),
                 inversePanel =
                     base.inversePanel
-                        .configuredPanel(
-                            effects,
-                            appearance.preset,
-                            hdrHighlightAvailable,
-                        )
+                        .configuredPanel(effects, appearance.preset)
                         .withBlur(
                             effects.customBlurRadii,
                             effects.panelBlurRadiusDp.dp,
@@ -170,7 +160,6 @@ private fun M3xBackdropMaterial.withBlur(
 private fun M3xBackdropMaterial.configuredPanel(
     settings: DemoPreferences.Effects,
     preset: MaterialPreset,
-    hdrHighlightAvailable: Boolean,
 ): M3xBackdropMaterial =
     copy(
         style =
@@ -183,7 +172,7 @@ private fun M3xBackdropMaterial.configuredPanel(
                 }
 
                 highlight = {
-                    settings.backdropHighlight(hdrHighlightAvailable)
+                    settings.backdropHighlight()
                 }
                 shadow = { if (settings.shadow) style.shadow!!.invoke() else Shadow.None }
                 innerShadow = {
@@ -192,18 +181,10 @@ private fun M3xBackdropMaterial.configuredPanel(
             },
     )
 
-private fun DemoPreferences.Effects.backdropHighlight(hdrHighlightAvailable: Boolean): Highlight =
+private fun DemoPreferences.Effects.backdropHighlight(): Highlight =
     if (!highlight) Highlight.None
-    else {
-        val colorGain =
-            if (hdrHighlightAvailable) DemoBackdropDefaults.HDR_HIGHLIGHT_COLOR_GAIN
-            else Highlight.Default.colorGain
+    else
         when (highlightType) {
-            DemoHighlightType.Basic -> Highlight.Basic(colorGain = colorGain)
-            DemoHighlightType.Contour ->
-                Highlight(
-                    colorGain = colorGain,
-                    direction = HighlightDirection(),
-                )
+            DemoHighlightType.Basic -> Highlight.Basic()
+            DemoHighlightType.Contour -> Highlight.Default
         }
-    }

@@ -30,17 +30,36 @@ internal fun genericBoundaryShaderFunctions(
             groupSearchStart(segmentCapacity, segmentGroupSize)
         }
     val searchEnd = if (segmentGroupSize == 0) "}" else "}\n    }\n  }"
+    val containmentStart =
+        if (segmentGroupSize == 0) {
+            """
+for (int i = 0; i < $segmentCapacity; ++i) {
+  if (i >= activeSegmentCount) break;
+  if (enabled) {
+"""
+        } else {
+            """
+for (int group = 0; group < ${segmentCapacity / segmentGroupSize}; ++group) {
+  if (group * $segmentGroupSize >= activeSegmentCount) break;
+  float4 bounds = segmentGroupBounds[group];
+  if (enabled && p.y >= bounds.y && p.y <= bounds.w) {
+    for (int member = 0; member < $segmentGroupSize; ++member) {
+      if (group * $segmentGroupSize + member >= activeSegmentCount) break;
+"""
+        }
+    val containmentEnd = if (segmentGroupSize == 0) "}\n  }" else searchEnd
     val segments = "uniform float4 segments[$segmentCapacity];"
     val normalSigns = "uniform float segmentNormalSigns[$segmentCapacity];"
     val classifyNormal = if (certifiedNormalsOnly) "outward *= bestNormalSign;" else ClassifyNormal
     return genericBoundarySource(
-        segmentCapacity,
         segments,
         normalSigns,
         groupBounds,
         searchStart,
         segmentIndex,
         searchEnd,
+        containmentStart,
+        containmentEnd,
         classifyNormal,
     )
 }
@@ -71,13 +90,14 @@ outward *= certified ? bestNormalSign : (inward ? -1.0 : 1.0);
 """
 
 private fun genericBoundarySource(
-    segmentCapacity: Int,
     segments: String,
     normalSigns: String,
     groupBounds: String,
     searchStart: String,
     segmentIndex: String,
     searchEnd: String,
+    containmentStart: String,
+    containmentEnd: String,
     classifyNormal: String,
 ): String =
     """
@@ -90,17 +110,13 @@ $groupBounds
 
 bool containsPoint(float2 p, bool enabled) {
   bool inside = false;
-  // The active count is uniform, so participating pixels share one containment loop range.
-  for (int i = 0; i < $segmentCapacity; ++i) {
-    if (i >= activeSegmentCount) break;
-    if (enabled) {
-      float4 segment = segments[i];
+$containmentStart
+      float4 segment = segments[$segmentIndex];
       float2 a = segment.xy;
       float2 b = segment.zw;
       bool crosses = (a.y > p.y) != (b.y > p.y);
       if (crosses && p.x < a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y)) inside = !inside;
-    }
-  }
+$containmentEnd
   return inside;
 }
 

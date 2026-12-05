@@ -20,11 +20,11 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import top.ltfan.m3x.backdrop.backdrops.rememberCanvasBackdrop
 import top.ltfan.m3x.backdrop.highlight.Highlight
-import top.ltfan.m3x.backdrop.highlight.HighlightAngleDomain
-import top.ltfan.m3x.backdrop.highlight.angles
+import top.ltfan.m3x.backdrop.highlight.HighlightLight
 import top.ltfan.m3x.backdrop.interaction.InteractionLighting
 import top.ltfan.m3x.backdrop.shadow.InnerShadow
 import top.ltfan.m3x.backdrop.shadow.Shadow
+import top.ltfan.math.degrees
 
 class BackdropAppearanceRenderingTest {
     @Test
@@ -54,7 +54,7 @@ class BackdropAppearanceRenderingTest {
     }
 
     @Test
-    fun angularPrimitiveUsesRelativeDirectionAndHardCutsTheBottomEdge() = runRenderTest {
+    fun angularWidthSelectsThePhysicalTopBevel() = runRenderTest {
         setContent {
             val source = rememberCanvasBackdrop { drawRect(Color.Black) }
             Box(
@@ -62,22 +62,23 @@ class BackdropAppearanceRenderingTest {
                     surface {
                         highlight {
                             width = 10.dp
-                            colorGain = 1f
+                            height = 10.dp
+                            lights =
+                                listOf(
+                                    HighlightLight(ScreenAngle.Bottom),
+                                    HighlightLight(ScreenAngle.Top),
+                                )
                             environmentGain = 0f
-                            angles(angle = 90f, domain = HighlightAngleDomain.Directed) {
-                                widthScale(0f, 360f, 1f)
-                                brightness(0f, 360f, 1f)
-                            }
-                            disabledAngles = setOf(0f..20f, 340f..360f)
+                            widthProfile = angleProfile { response(45.degrees, 135.degrees, 1f) }
                         }
                     }
                 },
             )
         }
         val pixels = onNodeWithTag("angular").captureToImage().toPixelMap()
-        assertTrue(pixels[40, 0].red > .9f, "top contour remains visible")
+        assertTrue(pixels[40, 1].red > .01f, "top contour remains visible")
         assertTrue(pixels[40, 79].red < .01f, "relative zero disables the bottom contour")
-        assertTrue(pixels[0, 40].red > .9f, "left contour remains visible")
+        assertTrue(pixels[1, 40].red < .01f, "undefined left width disables its contour")
     }
 
     @Test

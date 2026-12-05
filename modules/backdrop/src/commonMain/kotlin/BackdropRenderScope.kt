@@ -459,6 +459,10 @@ internal constructor(
         )
     }
 
+    internal fun selectPrimitive(node: RenderImageNode) {
+        current = add(node)
+    }
+
     internal fun drawPrimitive(node: RenderImageNode, alpha: Float, blendMode: BlendMode) {
         draw(add(node), alpha, blendMode)
     }

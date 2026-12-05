@@ -49,7 +49,6 @@ import top.ltfan.m3x.backdrop.backdrops.rememberCombinedBackdrop
 import top.ltfan.m3x.backdrop.backdrops.rememberLayerBackdrop
 import top.ltfan.m3x.backdrop.drawBackdrop
 import top.ltfan.m3x.backdrop.effects.lens
-import top.ltfan.m3x.backdrop.highlight.contourEnvironment
 import top.ltfan.m3x.backdrop.interaction.InteractionLight
 import top.ltfan.m3x.backdrop.interaction.InteractionLighting
 import top.ltfan.m3x.backdrop.interaction.interactionLight
@@ -176,7 +175,6 @@ public object BackdropFloatingBottomBarRenderer : FloatingBottomBarRenderer {
                             clipSurface()
                         }
                         val lighting = appearance.style.interactionLighting!!.invoke()
-                        val environment = contourEnvironment(input, material, lighting)
                         group {
                             val shadowConfig = appearance.style.shadow!!.invoke()
                             if (shadowConfig is Shadow.Config)
@@ -198,7 +196,7 @@ public object BackdropFloatingBottomBarRenderer : FloatingBottomBarRenderer {
                             if (lighting is InteractionLighting.Config) interactionLight(lighting)
                             materialHighlight(
                                 appearance.style.highlight!!.invoke(),
-                                environment,
+                                input,
                                 opacityScale = pressFraction(),
                             )
                         }

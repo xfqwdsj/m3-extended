@@ -14,6 +14,8 @@ import top.ltfan.m3x.backdrop.effects.layeredBlurNode
 import top.ltfan.m3x.backdrop.effects.progressiveBlur
 import top.ltfan.m3x.backdrop.effects.progressiveBlurGeometry
 import top.ltfan.m3x.backdrop.effects.validateProgressiveBlur
+import top.ltfan.math.CubicBezier
+import top.ltfan.math.UnitCurve
 
 /**
  * Explicit blur algorithms. Algorithm selection and unsupported-platform policy belong to callers.
@@ -32,6 +34,16 @@ public sealed interface BackdropBlur {
         }
     }
 
+    /**
+     * Uses a spatially varying blur shader.
+     *
+     * @property radius Sets the blur radius at unit ramp intensity.
+     * @property edge Sets the direction of the ramp.
+     * @property ramp Sets non-negative radius multipliers and a shader-compatible response.
+     * @throws IllegalArgumentException if the radius or a ramp endpoint is negative or non-finite,
+     *   the effective radius is non-finite, or the ramp curve is neither [UnitCurve.Linear] nor a
+     *   response from [CubicBezier.asUnitCurve]
+     */
     @Immutable
     public data class Progressive(
         public val radius: Dp,
@@ -41,6 +53,7 @@ public sealed interface BackdropBlur {
         init {
             validateRadius(radius)
             validateProgressiveBlur(radius.value, ramp)
+            ramp.curve.requireShaderEvaluation()
         }
     }
 
@@ -87,6 +100,11 @@ public data class BackdropColorControls(
 
 /**
  * Lens distances use dp; supported shapes and platform behavior follow the pixel-based lens effect.
+ *
+ * @property refractionHeight Sets the thickness of the refraction band.
+ * @property refractionAmount Sets the signed displacement. Negative values reverse its direction.
+ * @property depthEffect Includes a center-relative component when enabled.
+ * @property chromaticAberration Displaces color channels separately when enabled.
  */
 @Immutable
 public data class BackdropLens(
@@ -96,8 +114,10 @@ public data class BackdropLens(
     public val chromaticAberration: Boolean = false,
 ) {
     init {
-        validateRadius(refractionHeight)
-        validateRadius(refractionAmount)
+        require(refractionHeight.value.isFinite() && refractionHeight.value >= 0f) {
+            "Refraction height must be finite and non-negative"
+        }
+        require(refractionAmount.value.isFinite()) { "Refraction amount must be finite" }
     }
 
     public companion object {

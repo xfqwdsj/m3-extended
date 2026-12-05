@@ -26,7 +26,6 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertTrue
-import top.ltfan.m3x.backdrop.BackdropCurve
 import top.ltfan.m3x.backdrop.BackdropFill
 import top.ltfan.m3x.backdrop.BackdropRamp
 import top.ltfan.m3x.backdrop.LocalBackdrop
@@ -39,10 +38,11 @@ import top.ltfan.m3x.material.backdrop.theme.ProvideBackdropMaterial
 import top.ltfan.m3x.material.backdrop.theme.backdrop
 import top.ltfan.m3x.material.bundle.ProvideM3xMaterialRendering
 import top.ltfan.m3x.material.theme.extended
+import top.ltfan.math.UnitCurve
 
 class BackdropFillTest {
     /** A straight curve, so a test can predict the ramp by hand. */
-    private val linearCurve = BackdropCurve.Linear
+    private val linearCurve = UnitCurve.Linear
 
     @Test
     fun actionCapsuleSamplesTheExportedBarAtItsOwnPosition() = runComposeUiTest {

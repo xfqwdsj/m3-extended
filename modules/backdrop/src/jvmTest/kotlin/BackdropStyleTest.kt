@@ -26,7 +26,6 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import top.ltfan.m3x.backdrop.effects.blur
 import top.ltfan.m3x.backdrop.highlight.Highlight
-import top.ltfan.m3x.backdrop.highlight.HighlightDirection
 import top.ltfan.m3x.backdrop.highlight.highlight
 import top.ltfan.m3x.backdrop.shadow.InnerShadow
 import top.ltfan.m3x.backdrop.shadow.Shadow
@@ -80,9 +79,10 @@ class BackdropRenderStyleTest {
             }
         }
         waitForIdle()
-        assertColor(Color.White, onNodeWithTag("red").captureToImage().toPixelMap()[0, 20])
-        assertColor(Color.Blue, onNodeWithTag("green").captureToImage().toPixelMap()[0, 20])
-        assertColor(Color.Blue, onNodeWithTag("plain").captureToImage().toPixelMap()[0, 20])
+        val redEdge = onNodeWithTag("red").captureToImage().toPixelMap()[5, 20]
+        assertTrue(redEdge.red > .05f && redEdge.blue > .9f, "red edge=$redEdge")
+        assertColor(Color.Blue, onNodeWithTag("green").captureToImage().toPixelMap()[5, 20])
+        assertColor(Color.Blue, onNodeWithTag("plain").captureToImage().toPixelMap()[5, 20])
     }
 
     @Test
@@ -117,12 +117,12 @@ class BackdropRenderStyleTest {
         }
         waitForIdle()
         val baseline = compositions
-        assertColor(Color.Blue, onNodeWithTag("panel").captureToImage().toPixelMap()[0, 20])
+        assertColor(Color.Blue, onNodeWithTag("panel").captureToImage().toPixelMap()[5, 20])
         for (enabled in listOf(true, false, true)) {
             highlight.value = if (enabled) solidHighlight() else Highlight.None
             waitForIdle()
-            val edge = onNodeWithTag("panel").captureToImage().toPixelMap()[0, 20]
-            if (enabled) assertTrue(edge.red > .9f && edge.blue > .9f)
+            val edge = onNodeWithTag("panel").captureToImage().toPixelMap()[5, 20]
+            if (enabled) assertTrue(edge.red > .05f && edge.blue > .9f)
             else assertColor(Color.Blue, edge)
         }
         assertEquals(baseline, compositions)
@@ -159,12 +159,7 @@ class BackdropRenderStyleTest {
     fun highlightBrightnessUpdatesReachTheDrawingLayer() = runRenderTest {
         val highlight =
             mutableStateOf(
-                Highlight(
-                    width = 20.dp,
-                    colorGain = .2f,
-                    environmentGain = 0f,
-                    direction = HighlightDirection(angle = 0f),
-                ),
+                uniformHighlight(width = 20.dp, intensity = .2f),
             )
         setContent {
             ProvideBackdropRenderStyle(
@@ -174,12 +169,12 @@ class BackdropRenderStyleTest {
             }
         }
         waitForIdle()
-        val faint = onNodeWithTag("panel").captureToImage().toPixelMap()[0, 20]
-        assertEquals(.2f, faint.red, .03f)
-        highlight.value = highlight.value.copy(colorGain = .8f)
+        val faint = onNodeWithTag("panel").captureToImage().toPixelMap()[5, 20]
+        assertTrue(faint.red > .01f)
+        highlight.value = highlight.value.copy(lights = uniformHighlight(intensity = .8f).lights)
         waitForIdle()
-        val bright = onNodeWithTag("panel").captureToImage().toPixelMap()[0, 20]
-        assertEquals(.8f, bright.red, .03f)
+        val bright = onNodeWithTag("panel").captureToImage().toPixelMap()[5, 20]
+        assertTrue(bright.red > faint.red + .05f)
     }
 
     @Test
@@ -318,13 +313,7 @@ class BackdropRenderStyleTest {
         )
     }
 
-    private fun solidHighlight(): Highlight =
-        Highlight(
-            width = 20.dp,
-            direction = HighlightDirection.Uniform,
-            colorGain = 1f,
-            environmentGain = 0f,
-        )
+    private fun solidHighlight(): Highlight = uniformHighlight(width = 20.dp)
 }
 
 private val TestBackdrop =

@@ -44,12 +44,10 @@ foreground with this fixed order:
 
 1. Color controls, the selected blur algorithm, vibrancy, lens, then shape clipping.
 2. Background: outer shadow, processed source, fill, additive interior interaction light, then the
-   environment-lit highlight.
+   contour highlight.
 3. Compose child content.
 4. Foreground: inner shadow.
 
-The highlight samples a Gaussian-filtered input built from the processed source and interior
-interaction light before fill and child content.
 Vibrancy appends saturation to the existing color processing. `BackdropBlur` explicitly selects
 uniform, shader-progressive or layered-progressive blur; unsupported-platform behavior follows the
 selected algorithm. The library chooses no fallback. A fill's ramp and edge request their
@@ -105,76 +103,88 @@ is an empty render declaration. See [Render graphs](render-graphs.md) for compos
 
 ## Shape the contour response
 
-`Highlight.Contour`, also built by `Highlight(...)` or `Highlight { ... }`, uses an inner band. An environment image passes through a standard Gaussian blur and is sampled in place
-by visible inner-band pixels. Set `blurRadius = 0.dp` to sample the environment directly.
+`Highlight.Contour`, also built by `Highlight(...)` or `Highlight { ... }`, shades a bevel on the
+inside of the outline. Its width, height, and radial profile determine the surface normal used for
+directional lighting.
 
-Use `highlight(Highlight.Basic())` for a uniform white inner stroke. Configure its `width`, `color`, `colorGain`, and `opacity`. The environment input and Gaussian
-blur belong to contour highlights. Platforms without runtime shaders use the same stroke drawing
-path with the configured width, color, gain, and opacity.
+The default `HighlightEnvironment.None` uses directional lights alone. Set `environment` to
+`HighlightEnvironment.Plane` to reflect the source image or `HighlightEnvironment.ParallelLightBand`
+to use exterior source pixels as contour lighting. Styled and declarative surfaces use the original
+input before effects and fill. In an explicit graph, pass the image to `highlight(config, environment)`.
+`sampling` selects how plane reflection integrates the pixel footprint. `contourColorSpread` adds
+plane-reflection color along the contour tangent.
 
-`HighlightDirection(angle, mode, strength, widthScale)` uses normal incidence: the normal's dot
-product with the chosen direction is truncated for Single or folded by absolute value for Double.
-Its width and strength have independent curves. `Uniform` removes directional modulation.
-The inner-band profile is fixed to `1 - smoothstep(0, localWidth, distance)`.
+Use `Highlight.Classic()` for the fixed-color inner band with the two-sided directional response.
+Its default `environmentEnabled = false` uses the fixed color alone. Set `environmentEnabled = true`
+to add Gaussian-filtered source color. `blurRadius` sets the filter radius and zero uses the source
+directly. Classic accepts absolute normal arcs and separate `AngleProfile` values for width and
+fixed-light strength. Styled surfaces supply the original source image to either contour model.
 
-For explicit angular curves, surface and graph declarations accept the same configuration values.
-Import `highlight` and `angles` from `top.ltfan.m3x.backdrop.highlight`:
+Use `highlight(Highlight.Basic())` for a uniform inner stroke with its own width, color, gain, and
+opacity. On platforms without runtime shaders, a contour uses a native inner stroke from its
+configured fixed color or strongest directional light.
+
+Backdrop interprets `top.ltfan.math.Angle` in physical screen coordinates. `ScreenAngle` names
+left at 0°, top at 90°, right at 180°, and bottom at 270°. Positive angles turn clockwise.
+The same convention applies to outward normals and light source sides.
+`HighlightLight.sourceAngle = 0.degrees` lights the object's left side.
+
+`AngleProfile` maps absolute outward-normal angles to non-negative responses.
+`Highlight.Contour.widthProfile` uses that response as a physical bevel-width multiplier. Its
+default is `AngleProfile.constant(1f)`.
 
 ```kotlin
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import top.ltfan.m3x.backdrop.angleProfile
+import top.ltfan.m3x.backdrop.highlight.HighlightLight
+import top.ltfan.m3x.backdrop.highlight.highlight
+import top.ltfan.math.degrees
+
 highlight {
-    width = 2.dp
-    angles(angle = 90f, domain = HighlightAngleDomain.Directed) {
-        widthScale(0f, 180f, .5f, 1f, curve = BackdropCurve.CubicBezier(.4f, 0f, .8f, 1f))
-        brightness(0f, 180f, .2f, 1.5f, curve = BackdropCurve.CubicBezier(.2f, 0f, .8f, 1f))
-        mirror()
-        clear(setOf(0f..30f, 330f..360f))
+    width = 4.dp
+    height = 2.dp
+    widthProfile = angleProfile {
+        response(0.degrees, 90.degrees, .5f, 1f)
+        mirror(90.degrees)
     }
+    lights = listOf(HighlightLight(270.degrees, Color.White.copy(alpha = .05f)))
 }
 ```
 
-`Highlight { ... }` also builds that configuration independently. Graph declarations accept an
-explicit `environment` image. The surface DSL uses its processed source and interior interaction
-light. Import `incidence` from the highlight package to select a normal-incidence response inside
-the builder. Both branches use `angle` for orientation: 0 points right, 90 down, 180 left, 270 up.
-Angular segments are relative to that orientation.
+`response(range, fromValue, toValue, curve)` declares a directed arc. `AngleArc`
+supports point ranges, cross-zero ranges and `AngleArc.Full`; undefined angles evaluate to zero.
+Later declarations replace earlier values in their interval. `mirror(axis)` appends reflected
+copies of the preceding declarations with their response order preserved along each arc. Immutable
+profiles can be evaluated on the CPU and transformed with `rotated(delta)` or `mirrored()`.
 
-| Domain | Relative coordinate |
-| --- | --- |
-| `Unsigned` | Shortest separation in 0..180 degrees; both sides share the response. |
-| `Directed` | Clockwise turn in 0..360 degrees; the sides can differ. |
+`disabledNormalAngles: Set<AngleArc>` suppresses lighting at
+absolute physical outward-normal angles. `MaterialSurfaceEdge.Bottom` maps to the physical 270°
+point range.
 
-Each segment interpolates from `from` to `to` over its relative angular interval using `curve`.
-Width and brightness accept independent `BackdropCurve.Linear` or `BackdropCurve.CubicBezier`
-responses; omitting `curve` selects linear interpolation.
-Width scale multiplies base width; brightness multiplies emission and may exceed one for HDR.
-Undefined channels are zero. Later declarations replace earlier values only in their specified
-interval and channel. `clear` hard-zeros both channels. Shared endpoints are closed with a 0.001°
-tolerance; later declarations win there too. Split cross-seam intervals at 0/360. `mirror(axis)`
-appends reflected declarations including reversed curves; Unsigned already folds the two sides.
-Profiles snapshot and precompute uniform arrays once and can be shared across rotated instances.
-Shaders are specialized by segment capacity, not individual values or rotation.
-
-Parameterized `disabledAngles: Set<ClosedFloatingPointRange<Float>>` applies a final hard cut.
-`disabledAngleDomain` supports the same Unsigned and Directed meanings. These ranges are also
-relative to the direction's `angle`.
-For a uniform response, the orientation is zero. Cuts affect the complete environment-lit response.
+Highlight angles are physical and do not mirror automatically in RTL. `BackdropEdge.Start` and
+`BackdropEdge.End` remain the reading-order APIs for effects that need logical sides. Callers that
+want mirrored lighting can mirror the profile with `mirrored()`, each light direction with
+`ScreenAngle.mirror()`, and each disabled arc with `reflected(ScreenAngle.Top)`. Horizontal
+mirroring maps `θ` to `180° - θ` in the same clockwise convention.
 
 ## Color and geometry
 
-The renderer evaluates one nearest-contour response and clips through the original outline,
-including holes and disconnected contours. `colorGain` scales the fixed `color` contribution,
-including its alpha. `environmentGain` scales the Gaussian-filtered environment RGB normalized
-by alpha. Fully transparent samples contribute zero color. Exterior samples carry three times
-the weight of interior samples, which preserves a uniform environment color. The terms are
-evaluated in linear extended sRGB. At full opacity, an environment-lit contour using
-`BlendMode.SrcOver` replaces the destination where coverage is complete. The inner-edge falloff
-and outline coverage determine the blend at intermediate pixels. With `BlendMode.Plus`, choose
-gains for the destination brightness.
+The renderer derives the bevel normal from the nearest contour, the angular width response, and the
+radial height profile. It evaluates directional diffuse and specular lighting in linear extended
+sRGB and clips the result through the original outline, including holes and disconnected contours.
 
 `ContourShape` can supply ordered line, arc and cubic segments. Rectangle and circular-corner
 rounded outlines use analytic geometry. Backdrop can use a supplied single contour for other
 shapes and falls back to the ordinary outline for absent or multiple loops. Capsule implements
 the [shape contract](../design-system/shapes.md#s2-factories-preserve-the-role-model).
+
+For image or video rendering, provide `LocalHighlightPrecision` with a `HighlightPrecision` value
+around the receiver. Set `contourFlatness` in local output pixels, `sdfResolutionDivisor` to the
+number of output pixels per SDF texel, and `edgeSamples` or `interiorSamples` to the desired pixel
+integration counts. A divisor of one requests full-resolution sampling. The field still stores
+eight-bit distance and normal channels and falls back to contour evaluation when unavailable.
+Use `LocalHighlightSdfSettings` to select when the field is prepared.
 
 ## Shadows
 

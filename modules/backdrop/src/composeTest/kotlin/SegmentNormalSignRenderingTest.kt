@@ -83,6 +83,8 @@ class SegmentNormalSignRenderingTest : PlatformGraphicsTest() {
                 holedPath(),
                 disconnectedPath(),
                 thinNotchPath(),
+                manySegmentPath(33),
+                curvedPath(),
                 largeCoordinatePath(),
             )
         for (path in fixtures) {
@@ -90,12 +92,32 @@ class SegmentNormalSignRenderingTest : PlatformGraphicsTest() {
             val geometry = boundary.cpuGeometry()
             var capacity = 16
             while (capacity < geometry.segmentCount) capacity *= 2
-            val points =
-                sampleQueries(geometry) +
-                    listOf(Offset.Zero, Offset(16f, 16f), Offset(-1000000f, -1000000f))
+            val groupEdges =
+                listOf(4, 8, 16).flatMap { groupSize ->
+                    val bounds = boundary.segmentGroupBounds(capacity, groupSize)
+                    (bounds.indices step 4).flatMap { index ->
+                        listOf(
+                            Offset(bounds[index] - .5f, bounds[index + 1]),
+                            Offset(bounds[index] - .5f, bounds[index + 3]),
+                        )
+                    }
+                }
+            val points = buildList {
+                addAll(this@SegmentNormalSignRenderingTest.sampleQueries(geometry))
+                addAll(groupEdges)
+                addAll(listOf(Offset.Zero, Offset(16f, 16f), Offset(-1000000f, -1000000f)))
+            }
             val original =
                 render(
                     createProbeShader(geometry, points.size, capacity),
+                    geometry,
+                    points,
+                    geometry.normalSigns,
+                    capacity,
+                )
+            val originalContainment =
+                render(
+                    createProbeShader(geometry, points.size, capacity, containment = true),
                     geometry,
                     points,
                     geometry.normalSigns,
@@ -114,6 +136,22 @@ class SegmentNormalSignRenderingTest : PlatformGraphicsTest() {
                         bounds,
                     )
                 assertContentEquals(original, grouped)
+                val groupedContainment =
+                    render(
+                        createProbeShader(
+                            geometry,
+                            points.size,
+                            capacity,
+                            groupSize,
+                            containment = true,
+                        ),
+                        geometry,
+                        points,
+                        geometry.normalSigns,
+                        capacity,
+                        bounds,
+                    )
+                assertContentEquals(originalContainment, groupedContainment)
             }
         }
     }
@@ -172,8 +210,20 @@ class SegmentNormalSignRenderingTest : PlatformGraphicsTest() {
         count: Int,
         capacity: Int = geometry.segmentCount,
         groupSize: Int = 0,
+        containment: Boolean = false,
     ): RuntimeShader {
         val probeCount = minOf(count, MAX_PROBE_POINTS)
+        val probeResult =
+            if (containment)
+                "return half4(containsPoint(probePoint(index)) ? 1.0 : 0.0, 0.0, 0.0, 1.0);"
+            else
+                """
+                float2 closest;
+                float3 boundary = nearestBoundaryWithPosition(probePoint(index), closest);
+                return half4(boundary.x / outputScale, (boundary.y + 1.0) * 0.5,
+                  (boundary.z + 1.0) * 0.5, 1.0);
+                """
+                    .trimIndent()
         return RuntimeShader(
             """
             ${genericBoundaryShaderFunctions(geometry.segmentCount, capacity, groupSize)}
@@ -185,10 +235,7 @@ class SegmentNormalSignRenderingTest : PlatformGraphicsTest() {
             }
             half4 main(float2 coord) {
               int index = int(floor(coord.x));
-              float2 closest;
-              float3 boundary = nearestBoundaryWithPosition(probePoint(index), closest);
-              return half4(boundary.x / outputScale, (boundary.y + 1.0) * 0.5,
-                (boundary.z + 1.0) * 0.5, 1.0);
+              $probeResult
             }
             """
                 .trimIndent(),

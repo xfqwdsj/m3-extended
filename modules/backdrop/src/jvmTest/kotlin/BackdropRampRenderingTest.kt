@@ -82,7 +82,7 @@ class BackdropRampRenderingTest {
                                                                 // calculations verbatim.
                                                                 val inspected =
                                                                     string.replace(
-                                                                        "return blur(coord, mix(0.0, blurRadius, intensity));",
+                                                                        "return blur(coord, min(blurRadius * intensity, radiusLimit));",
                                                                         "return vec4(intensity, intensity, intensity, 1.0);",
                                                                     )
                                                                 return actual.obtainRuntimeShader(

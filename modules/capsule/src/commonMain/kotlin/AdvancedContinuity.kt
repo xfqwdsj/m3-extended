@@ -6,9 +6,9 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import top.ltfan.m3x.compose.shape.PathSegments
-import top.ltfan.m3x.compose.shape.Point
 import top.ltfan.m3x.compose.shape.buildCirclePathSegments
 import top.ltfan.m3x.compose.shape.toPath
+import top.ltfan.math.Point
 
 @Immutable
 public abstract class AdvancedContinuity : Continuity {

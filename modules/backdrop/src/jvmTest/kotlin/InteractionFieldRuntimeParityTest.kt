@@ -22,6 +22,8 @@ import top.ltfan.m3x.backdrop.interaction.interactionFieldResponse
 import top.ltfan.m3x.backdrop.interaction.interactionFieldShader
 import top.ltfan.m3x.backdrop.interaction.interactionInteriorShader
 import top.ltfan.m3x.backdrop.interaction.interactionLightWeight
+import top.ltfan.math.CubicBezier
+import top.ltfan.math.UnitCurve
 
 class InteractionFieldRuntimeParityTest {
     @Test
@@ -45,11 +47,11 @@ class InteractionFieldRuntimeParityTest {
                     1f,
                     0f,
                     0f,
-                    BackdropCurve.CubicBezier(.25f, .1f, .75f, .9f),
+                    CubicBezier.unit(.25f, .1f, .75f, .9f).asUnitCurve(),
                 ),
-                TestLight(1f, .5f, 1.5f, .9f, .75f, 0f, 0f, 1f, BackdropCurve.Linear),
-                TestLight(.5f, .5f, 20f, 100f, 0f, 0f, 1f, 0f, BackdropCurve.Linear),
-                TestLight(10f, 10f, .1f, 1f, 1f, 1f, 1f, 1f, BackdropCurve.Linear),
+                TestLight(1f, .5f, 1.5f, .9f, .75f, 0f, 0f, 1f, UnitCurve.Linear),
+                TestLight(.5f, .5f, 20f, 100f, 0f, 0f, 1f, 0f, UnitCurve.Linear),
+                TestLight(10f, 10f, .1f, 1f, 1f, 1f, 1f, 1f, UnitCurve.Linear),
             )
         val shader4 = obtain(4)
         for (count in listOf(0, 1, 2, 4, 0)) {
@@ -69,7 +71,7 @@ class InteractionFieldRuntimeParityTest {
         }
 
         val eightLights =
-            List(8) { TestLight(.5f, .5f, 4f, .1f, 1f, 1f, .25f, .05f, BackdropCurve.Linear) }
+            List(8) { TestLight(.5f, .5f, 4f, .1f, 1f, 1f, .25f, .05f, UnitCurve.Linear) }
         val shader8 = obtain(8)
         upload(shader8, eightLights, 8, 8)
         val eightResult = render(shader8, 1)
@@ -98,7 +100,7 @@ class InteractionFieldRuntimeParityTest {
 
     @Test
     fun extendedLinearSourceValuesRemainExtendedInShaderAndCpuMath() {
-        val light = TestLight(.5f, .5f, 2f, 1f, 1f, 2.5f, -.25f, 0f, BackdropCurve.Linear)
+        val light = TestLight(.5f, .5f, 2f, 1f, 1f, 2.5f, -.25f, 0f, UnitCurve.Linear)
         val expected = cpuField(Offset(.5f, .5f), listOf(light))
         assertEquals(2.5f, expected[0], .0001f)
         assertEquals(-.25f, expected[1], .0001f)
@@ -128,7 +130,7 @@ class InteractionFieldRuntimeParityTest {
                                 sourceValue,
                                 sourceValue,
                                 sourceValue,
-                                BackdropCurve.Linear,
+                                UnitCurve.Linear,
                             )
                         upload(shader, listOf(light), 1, 4)
                         shader.setFloatUniform("opacity", opacity)
@@ -186,18 +188,7 @@ class InteractionFieldRuntimeParityTest {
             colors[offset + 3] = light.alpha
             parameters[offset] = light.radius
             parameters[offset + 1] = light.intensity
-            when (val curve = light.curve) {
-                BackdropCurve.Linear -> {
-                    curves[offset + 2] = 1f
-                    curves[offset + 3] = 1f
-                }
-                is BackdropCurve.CubicBezier -> {
-                    curves[offset] = curve.x1
-                    curves[offset + 1] = curve.y1
-                    curves[offset + 2] = curve.x2
-                    curves[offset + 3] = curve.y2
-                }
-            }
+            light.curve.writeShaderControls(curves, offset)
         }
         shader.setFloatUniform("interactionPositions", positions)
         shader.setFloatUniform("interactionColors", colors)
@@ -293,6 +284,6 @@ class InteractionFieldRuntimeParityTest {
         val red: Float,
         val green: Float,
         val blue: Float,
-        val curve: BackdropCurve,
+        val curve: UnitCurve,
     )
 }

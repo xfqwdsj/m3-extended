@@ -10,7 +10,6 @@ import top.ltfan.m3x.backdrop.effects.lens
 import top.ltfan.m3x.backdrop.effects.progressiveBlurGeometry
 import top.ltfan.m3x.backdrop.effects.vibrancy
 import top.ltfan.m3x.backdrop.highlight.Highlight
-import top.ltfan.m3x.backdrop.highlight.contourEnvironment
 import top.ltfan.m3x.backdrop.highlight.highlightWithConfig
 import top.ltfan.m3x.backdrop.interaction.InteractionLighting
 import top.ltfan.m3x.backdrop.interaction.interactionLight
@@ -20,9 +19,8 @@ import top.ltfan.m3x.backdrop.shadow.shadow
 /**
  * Applies one fixed-order appearance to [input]. Unspecified fields inherit at this receiver. Color
  * controls, blur, vibrancy and lens precede surface clipping. Background contains shadow, processed
- * input, fill, interior light and highlight. The highlight environment combines processed input and
- * interaction light inside the material with original input outside it. Child content draws between
- * the background and the foreground inner shadow.
+ * input, fill, interior light and highlight. Child content draws between the background and the
+ * foreground inner shadow.
  *
  * A root may declare this once, without another surface or foreground owner. Use graph operations
  * for additional background drawing and [BackdropRenderScope.appendForeground] for later foreground
@@ -49,14 +47,13 @@ public fun BackdropRenderScope.styledSurface(
     val outer = appearance.shadow()
     val inner = appearance.innerShadow()
     val lighting = appearance.interactionLighting()
-    val environment = contourEnvironment(input, material, lighting)
     styleInsets = appearance::insets
     group {
         shadow(outer)
         draw(material)
         paintFill(appearance::fill)
         if (lighting is InteractionLighting.Config) interactionLight(lighting)
-        highlightWithConfig(contour, environment)
+        highlightWithConfig(contour, input)
     }
     styledForeground {
         innerShadow(inner)

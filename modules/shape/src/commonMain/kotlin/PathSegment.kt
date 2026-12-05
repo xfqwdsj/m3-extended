@@ -6,6 +6,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.util.fastIsFinite
 import kotlin.math.PI
 import kotlin.math.abs
+import top.ltfan.math.Angle
+import top.ltfan.math.Point
+import top.ltfan.math.pointOnCircle
 
 /** A double-precision segment shared by generated paths and closed contours. */
 @Immutable
@@ -121,16 +124,8 @@ public sealed interface PathSegment {
     }
 }
 
-internal fun PathSegment.Circular.pointAtAngle(radians: Double): Point {
-    // Exact cardinal points keep full turns and adjacent quarter arcs joined.
-    return when (val angle = normalizeRadians(radians)) {
-        0.0 -> Point(center.x + radius, center.y)
-        PI * 0.5 -> Point(center.x, center.y + radius)
-        PI -> Point(center.x - radius, center.y)
-        PI * 1.5 -> Point(center.x, center.y - radius)
-        else -> pointOnCircle(center.x, center.y, radius, angle, ::Point)
-    }
-}
+internal fun PathSegment.Circular.pointAtAngle(radians: Double): Point =
+    pointOnCircle(center, radius, Angle.fromRadians(radians))
 
 private fun PathSegment.Circular.requireValidGeometry() {
     require(

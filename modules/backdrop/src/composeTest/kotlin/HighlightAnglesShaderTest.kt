@@ -1,67 +1,55 @@
 package top.ltfan.m3x.backdrop
 
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import top.ltfan.m3x.backdrop.highlight.HighlightAngleDomain
-import top.ltfan.m3x.backdrop.highlight.angularDirectionShader
-import top.ltfan.m3x.backdrop.highlight.highlightAngles
+import top.ltfan.math.AngleArc
+import top.ltfan.math.CubicBezier
+import top.ltfan.math.degrees
 
 class HighlightAnglesShaderTest : PlatformGraphicsTest() {
     @Test
-    fun angularShaderMatchesCpuForRotationFoldingSeamsAndClearing() {
+    fun angleProfileShaderMatchesCpuForAbsoluteAnglesCrossZeroAndMirroring() {
         val count = 1441
-        for (domain in HighlightAngleDomain.entries) {
-            val limit = if (domain == HighlightAngleDomain.Unsigned) 180f else 360f
-            val profile =
-                highlightAngles(domain) {
-                    widthScale(0f, limit, .2f, 2f, BackdropCurve.CubicBezier(.1f, .3f, .7f, .8f))
-                    brightness(0f, limit, 2f, .5f)
-                    clear(setOf(40f..50f, 90f..110f))
-                    widthScale(45f, 46f, 3f)
-                }
-            for (rotation in listOf(0f, 37.25f, 270f)) {
-                val shader =
-                    RuntimeShader(
-                        """
-                    uniform float2 directionVector;
-                    uniform float rotation;
+        val base = angleProfile {
+            response(
+                350.degrees,
+                10.degrees,
+                .2f,
+                2f,
+                CubicBezier.unit(.1f, .3f, .7f, .8f).asUnitCurve(),
+            )
+            response(40.degrees, 50.degrees, 0f)
+            response(ScreenAngle.Top, ScreenAngle.Right, .4f, 1.2f)
+        }
+        val oneTurn = angleProfile { response(AngleArc(37.125.degrees, 360.degrees), .2f, .8f) }
+        val twoTurns = angleProfile { response(AngleArc(37.125.degrees, (-720).degrees), .2f, .8f) }
+        for (profile in
+            listOf(base, base.rotated(37.25f.degrees), base.mirrored(), oneTurn, twoTurns)) {
+            val shader =
+                RuntimeShader(
+                    """
                     ${backdropCurveShader()}
-                    ${angularDirectionShader(profile.capacity)}
+                    ${angleShader()}
+                    ${angleProfileShader(profile.capacity)}
                     half4 main(float2 p) {
-                        float angle = radians(floor(p.x) * 0.25 + rotation);
-                        float2 value = angularResponse(float2(cos(angle), sin(angle)));
-                        return half4(value, 0.0, 1.0);
+                      float angle = radians(floor(p.x) * 0.25);
+                      float2 normal = float2(-cos(angle), -sin(angle));
+                      float value = angleProfileValue(angleFromNormal(normal));
+                      return half4(value, 0.0, 0.0, 1.0);
                     }
-                """
-                            .trimIndent(),
-                    )
-                val radians = rotation.toDouble() * PI / 180.0
-                shader.setFloatUniform(
-                    "directionVector",
-                    cos(radians).toFloat(),
-                    sin(radians).toFloat(),
+                    """
+                        .trimIndent(),
                 )
-                shader.setFloatUniform("rotation", rotation)
-                profile.upload(shader)
-                val pixels = renderTestShader(shader, count, 1)
-                repeat(count) { i ->
-                    val angle = i * .25f
-                    assertEquals(
-                        profile.widthScaleAt(angle),
-                        pixels[i * 4],
-                        .003f,
-                        "width domain=$domain rotation=$rotation angle=$angle",
-                    )
-                    assertEquals(
-                        profile.brightnessAt(angle),
-                        pixels[i * 4 + 1],
-                        .003f,
-                        "brightness domain=$domain rotation=$rotation angle=$angle",
-                    )
-                }
+            profile.upload(shader)
+            val pixels = renderTestShader(shader, count, 1)
+            repeat(count) { index ->
+                val angle = index * .25f
+                assertEquals(
+                    profile.evaluate(angle.degrees),
+                    pixels[index * 4],
+                    .003f,
+                    "angle=$angle",
+                )
             }
         }
     }

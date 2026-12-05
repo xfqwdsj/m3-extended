@@ -23,7 +23,6 @@ import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import top.ltfan.m3x.backdrop.highlight.Highlight
 import top.ltfan.m3x.backdrop.highlight.highlight
 
 class CertifiedHighlightRenderingTest {
@@ -67,13 +66,7 @@ class CertifiedHighlightRenderingTest {
                 val size = Size(width.intValue.toFloat(), 80f)
                 val graph = BackdropRenderScope(this, size, shape, layoutDirection)
                 graph.foreground {
-                    highlight(
-                        Highlight(
-                            width = 5.dp,
-                            colorGain = 1f,
-                            environmentGain = 0f,
-                        ),
-                    )
+                    highlight(uniformHighlight(width = 5.dp))
                 }
                 drawRect(Color.Black)
                 val renderer = if (fresh.value) reference.also { it.close() } else retained

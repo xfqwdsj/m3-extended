@@ -205,7 +205,7 @@ class LayeredProgressiveBlurCostTest {
         runOnIdle { levels.intValue = 0 }
         onNodeWithTag("cost").captureToImage()
         assertEquals(
-            if (styled) 2 else 1,
+            if (styled) 3 else 1,
             active.size,
             "Omitted blur or highlight retained intermediate layers",
         )

@@ -19,6 +19,7 @@ import top.ltfan.m3x.backdrop.BackdropPrimitiveDrawContext
 import top.ltfan.m3x.backdrop.BackdropPrimitiveRenderer
 import top.ltfan.m3x.backdrop.BackdropRamp
 import top.ltfan.m3x.backdrop.BackdropRenderResources
+import top.ltfan.m3x.backdrop.internal.pixelAligned
 import top.ltfan.m3x.backdrop.recordLayerRegion
 
 /** Retains gradient weights and branch layers independently of animated blur radii. */
@@ -29,6 +30,50 @@ internal data class LayeredBlurPrimitive(
     val start: Offset,
     val end: Offset,
 ) : BackdropPrimitive<LayeredBlurPrimitive> {
+    private val stops by lazy { layeredBlurStops(ramp, levels) }
+    private val activeLevels: IntRange =
+        floor(minOf(ramp.from, ramp.to) * (levels - 1)).toInt()..ceil(
+                    maxOf(ramp.from, ramp.to) * (levels - 1),
+                )
+                .toInt()
+
+    private data class Band(val level: Int, val output: Rect, val input: Rect)
+
+    private var plannedOutput: Rect? = null
+    private var plannedBands: List<Band> = emptyList()
+
+    private fun plan(output: Rect): List<Band> {
+        if (plannedOutput == output) return plannedBands
+        val bands = buildList {
+            for (level in activeLevels) {
+                val band = layeredBlurBand(stops, level, levels, start, end, output) ?: continue
+                val input =
+                    if (level == 0) band
+                    else band.pixelAligned().inflate(gaussianSupport(radiusAt(level)))
+                add(Band(level, band, input))
+            }
+        }
+        plannedOutput = output
+        plannedBands = bands
+        return bands
+    }
+
+    fun requiredInput(output: Rect): Rect {
+        var left = output.left
+        var top = output.top
+        var right = output.right
+        var bottom = output.bottom
+        for (band in plan(output)) {
+            left = minOf(left, band.input.left)
+            top = minOf(top, band.input.top)
+            right = maxOf(right, band.input.right)
+            bottom = maxOf(bottom, band.input.bottom)
+        }
+        return Rect(left, top, right, bottom)
+    }
+
+    private fun radiusAt(level: Int): Float = radius * (level.toFloat() / (levels - 1))
+
     override fun bounds(geometry: BackdropGeometry): Rect = geometry.surfaceBounds
 
     override fun createRenderer(
@@ -46,7 +91,6 @@ internal data class LayeredBlurPrimitive(
         BackdropPrimitiveRenderer<LayeredBlurPrimitive> {
         private var cached: LayeredBlurPrimitive? = null
         private var activeLevels = IntRange.EMPTY
-        private var stops: List<Pair<Float, Float>> = emptyList()
         private val branches =
             resources.resourcePool<Int, Branch> { level ->
                 val weighted =
@@ -66,45 +110,30 @@ internal data class LayeredBlurPrimitive(
                     old.start != primitive.start ||
                     old.end != primitive.end
             ) {
-                stops = layeredBlurStops(primitive.ramp, primitive.levels)
-                val scale = primitive.levels - 1
-                val first = floor(minOf(primitive.ramp.from, primitive.ramp.to) * scale).toInt()
-                val last = ceil(maxOf(primitive.ramp.from, primitive.ramp.to) * scale).toInt()
-                activeLevels = first..last
+                val direction = layeredBlurStopDirection(primitive.stops)
+                activeLevels = primitive.activeLevels
                 branches.retainOnly(activeLevels.toSet())
                 for (level in activeLevels) {
                     branches.getOrCreate(level).brush =
                         Brush.linearGradient(
-                            *layeredBlurColors(stops, level, primitive.levels).toTypedArray(),
+                            *layeredBlurColors(primitive.stops, level, primitive.levels, direction)
+                                .toTypedArray(),
                             start = primitive.start,
                             end = primitive.end,
                         )
                 }
             }
             cached = primitive
-            for (level in activeLevels) {
+            for (level in activeLevels) branches.getOrCreate(level).outputBounds = Rect.Zero
+            for ((level, output, input) in primitive.plan(context.requestedBounds)) {
                 val branch = branches.getOrCreate(level)
-                val radius = primitive.radius * (level.toFloat() / (primitive.levels - 1))
+                val radius = primitive.radiusAt(level)
                 if (branch.radius != radius) {
                     branch.blurred?.renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
                     branch.radius = radius
                 }
-                branch.outputBounds =
-                    layeredBlurBand(
-                        stops,
-                        level,
-                        primitive.levels,
-                        primitive.start,
-                        primitive.end,
-                        context.surfaceBounds,
-                    ) ?: Rect.Zero
-                val support = gaussianSupport(radius)
-                branch.blurredBounds =
-                    if (branch.blurred == null) {
-                        Rect.Zero
-                    } else {
-                        branch.outputBounds.inflate(support).intersect(context.inputBounds[0])
-                    }
+                branch.outputBounds = output
+                branch.blurredBounds = input.intersect(context.inputBounds[0])
             }
         }
 

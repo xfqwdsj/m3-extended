@@ -1,17 +1,20 @@
 package top.ltfan.m3x.demo
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.ltfan.m3x.backdrop.BackdropBlur
 import top.ltfan.m3x.backdrop.highlight.Highlight
-import top.ltfan.m3x.backdrop.highlight.HighlightDirection
+import top.ltfan.m3x.backdrop.highlight.HighlightLight
 import top.ltfan.m3x.material.backdrop.BackdropPresets
+import top.ltfan.math.degrees
 
 /** Shared sources for the demo's adjustable Backdrop defaults. */
 internal object DemoBackdropDefaults {
     val highlight = Highlight.Default
-    val direction: HighlightDirection.Incidence =
-        highlight.direction as HighlightDirection.Incidence
+    private val sideLightRatio = highlight.lights[2].color.alpha / highlight.lights[0].color.alpha
+    val primaryLightIntensity: Float = highlight.lights.first().color.alpha
 
     const val BLUR_RADIUS = 4.0f
     const val REFRACTION_HEIGHT = 12.0f
@@ -22,7 +25,6 @@ internal object DemoBackdropDefaults {
     const val CONTRAST = 1.0f
     const val SATURATION = 1.0f
 
-    const val HIGHLIGHT_FALLOFF = 1.0f
     const val HIGHLIGHT_WIDTH_FALLOFF = 3.0f
 
     const val SHADOW_RADIUS = 16.0f
@@ -43,7 +45,23 @@ internal object DemoBackdropDefaults {
     const val HDR_HEADROOM = 4.0f
     const val HDR_REFRESH_INTERVAL_MS = 200.0f
     const val HDR_WHITE_INTENSITY = 4.0f
-    const val HDR_HIGHLIGHT_COLOR_GAIN = .06f
+
+    fun highlightLights(angle: Float, intensity: Float): List<HighlightLight> =
+        listOf(
+            light(angle, intensity),
+            light(angle + 180f, intensity),
+            light(angle + 90f, intensity * sideLightRatio),
+            light(angle - 90f, intensity * sideLightRatio),
+        )
+
+    private fun light(angle: Float, intensity: Float): HighlightLight {
+        val colorChannel = intensity.coerceAtLeast(1f)
+        val alpha = intensity.coerceIn(0f, 1f)
+        return HighlightLight(
+            angle.degrees,
+            Color(colorChannel, colorChannel, colorChannel, alpha, ColorSpaces.LinearExtendedSrgb),
+        )
+    }
 }
 
 internal val BackdropBlur.radius: Dp

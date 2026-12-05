@@ -112,7 +112,7 @@ internal fun DrawScope.clipToExtendedShape(
     }
 }
 
-/** Bounds the same extended outline used for drawing, before antialiasing coverage. */
+/** Bounds the extended outline and its raster coverage. */
 internal fun extendedSurfaceClipBounds(
     shape: Shape,
     surfaceSize: Size,
@@ -125,24 +125,27 @@ internal fun extendedSurfaceClipBounds(
     return when (val outline = shape.createOutline(surfaceSize, layoutDirection, density)) {
         is Rectangle ->
             Rect(
-                outline.rect.left - extension.left,
-                outline.rect.top - extension.top,
-                outline.rect.right + extension.right,
-                outline.rect.bottom + extension.bottom,
-            )
+                    outline.rect.left - extension.left,
+                    outline.rect.top - extension.top,
+                    outline.rect.right + extension.right,
+                    outline.rect.bottom + extension.bottom,
+                )
+                .pixelAligned()
         is Rounded ->
             Rect(
-                outline.roundRect.left - extension.left,
-                outline.roundRect.top - extension.top,
-                outline.roundRect.right + extension.right,
-                outline.roundRect.bottom + extension.bottom,
-            )
+                    outline.roundRect.left - extension.left,
+                    outline.roundRect.top - extension.top,
+                    outline.roundRect.right + extension.right,
+                    outline.roundRect.bottom + extension.bottom,
+                )
+                .inflate(1f)
         is Generic ->
-            if (extension.isZero) outline.bounds
+            if (extension.isZero) outline.bounds.inflate(1f)
             else
                 shape
                     .createOutline(extendedSize, layoutDirection, density)
                     .bounds
                     .translate(-extension.left, -extension.top)
+                    .inflate(1f)
     }
 }

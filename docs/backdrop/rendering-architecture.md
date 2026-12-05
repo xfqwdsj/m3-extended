@@ -68,11 +68,11 @@ Remaining segments retain declaration order and the nearest-boundary tolerance;
 the full contour remains available for outward-normal fallback. Group bounds share geometry
 lifetime and refresh when padded uniform capacity changes.
 
-Angular highlight profiles store ordered interval channels and precomputed uniform arrays.
-Both domains are relative to the configured direction: shortest unsigned separation or a directed
-clockwise turn. Profiles share closed-endpoint tolerance; the shader corrects native atan
-approximation before testing intervals. Hard cuts use relative signed-angle evaluation
-to retain precision near parallel normals. Each response uses the nearest-contour geometry.
+Angular highlight profiles store ordered absolute-angle intervals and precomputed uniform arrays.
+`AngleArc` from ltmath uses a start and a signed sweep, so cross-zero arcs remain continuous.
+Profiles share closed-endpoint tolerance; the shader corrects native atan approximation before
+testing intervals. Hard cuts use the same absolute range evaluation. Each response uses the
+nearest-contour geometry.
 
 ## Keep ownership local
 
@@ -216,24 +216,22 @@ outlines keep the generic path.
 
 Contour geometry can certify a central rectangle containing no boundary. Generic paths use
 the bounds of their flattened segments, including holes and disconnected contours. Analytic
-rectangles and circular rounded rectangles use the diagonal inset of the largest corner when
-the platform merges environment-lit tiles. The renderer shrinks the certificate by the maximum
-band width and antialiasing room and rounds inward to pixel boundaries. Shapes without a usable
-interior retain one complete output tile.
+rectangles and circular rounded rectangles use the diagonal inset of the largest corner. The
+renderer shrinks the certificate by the maximum band width and antialiasing room and rounds inward
+to pixel boundaries. Shapes without a usable interior retain one complete output tile.
 
 Independently recorded tiles retain one pixel of neighboring storage for presentation interpolation.
 Disjoint output clips partition those edges while the original outline owns outer-edge antialiasing.
-Shader origins translate tile coordinates into surface coordinates. For multiple environment-lit
-tiles, Skiko records one live environment input layer and merges cropped native filter outputs
-before presentation. The crops share the source pixels at replay time, after the source has
-recorded its content.
-HWUI binds the environment through each tile's RenderEffect. Receivers reuse compatible layers and
-release unused ones when the layout contracts. Shader signatures and geometry storage remain
-independent of tile layout.
+Shader origins translate tile coordinates into surface coordinates. Each tile evaluates bevel
+lighting in those shared surface coordinates. When environment reflection is enabled, the graph
+requests source pixels for the configured travel, filtering, and pixel footprint. Each tile records
+its destination and reflection input in separate regions of one shader input layer. Receivers reuse
+compatible layers and release unused ones as the layout contracts.
 
-Basic highlights use a clipped uniform stroke. When the platform supports environment-lit contours,
-resolution observes the highlight type and blur radius to select the environment input. Stroke
-color and gain, width and opacity remain drawing parameters.
+Basic highlights use a clipped uniform stroke whose color, gain, width, and opacity are drawing
+parameters. The classic contour shades an inner band and blends it over the destination. When its
+environment is enabled, a graph stage weights exterior source pixels more strongly and applies the
+requested Gaussian blur before shading.
 
 Generic shaders retain power-of-two segment storage and pass the active segment count as a
 uniform. Segment, group and containment traversal stop at that count, including partially filled
@@ -267,12 +265,11 @@ It rejects disjoint segment groups and containment groups outside the query's ve
 Small contours use direct scans; the resulting certificate persists with geometry while its
 construction index is released.
 
-Each covered pixel uses its nearest boundary position and outward normal to evaluate one shading
-response. Direction strength and direction-scaled width are independent. The visible band uses a
-fixed inner-distance smoothstep. Exclusions mask that nearest normal. The environment image is
-blurred once by a native Gaussian and sampled in place; the fixed color contribution and the environment
-contribution are combined in linear extended-sRGB before premultiplied output. Platforms without
-runtime shaders use a native inner stroke with the configured width and color.
+The physical contour uses the nearest boundary position and outward normal to derive a bevel
+normal. `widthProfile` scales the physical bevel width, and the radial profile determines the
+slope used for directional light and the height used for reflection. Exclusions apply to the
+nearest boundary normal. The renderer combines directional diffuse and specular light with the
+material in linear extended sRGB before premultiplied output.
 
 Follow [HighlightRenderer](../../modules/backdrop/src/commonMain/kotlin/highlight/HighlightRenderer.kt),
 [BoundaryGeometry](../../modules/backdrop/src/commonMain/kotlin/internal/BoundaryGeometry.kt),

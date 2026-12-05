@@ -5,6 +5,7 @@ import androidx.compose.ui.geometry.Size
 import kotlin.math.abs
 import kotlin.math.sqrt
 import top.ltfan.m3x.backdrop.BackdropSampling
+import top.ltfan.math.roundedRectangleDistance
 
 private const val BILINEAR_TEXEL_RADIUS = 0.5f
 
@@ -38,29 +39,55 @@ internal fun lensSampling(
 /** Contour normals may face any direction, including towards a hole in the surface. */
 internal fun contourLensSampling(
     size: Size,
-    contourBounds: Rect,
+    contourRegions: List<Rect>,
+    safeInterior: Rect,
     height: Float,
     amount: Float,
     dispersion: Boolean,
-): BackdropSampling = BackdropSampling { output ->
-    val active = output.intersect(contourBounds.inflate(height))
-    if (active.isEmpty) return@BackdropSampling output
+    coordinateScale: Float,
+): BackdropSampling {
+    // Candidate regions bound the same segments as the shader. Expand for its distance
+    // arithmetic before looking for the output pixels that can select each segment.
+    val margin = height + maxOf(.001f, coordinateScale * .000004f)
+    val activeRegions = contourRegions.map { it.inflate(margin) }
     val halfWidth = size.width / 2f
     val halfHeight = size.height / 2f
-    val x = maxOf(abs(active.left - halfWidth), abs(active.right - halfWidth)) / halfWidth
-    val y = maxOf(abs(active.top - halfHeight), abs(active.bottom - halfHeight)) / halfHeight
-    val support = amount * (if (dispersion) 1f + x * y else 1f) + BILINEAR_TEXEL_RADIUS
-    val sampled = active.inflate(support)
-    Rect(
-        minOf(output.left, sampled.left),
-        minOf(output.top, sampled.top),
-        maxOf(output.right, sampled.right),
-        maxOf(output.bottom, sampled.bottom),
-    )
+    val displacement = abs(amount)
+    return BackdropSampling { output ->
+        if (safeInterior.strictlyContains(output)) return@BackdropSampling output
+        var left = output.left
+        var top = output.top
+        var right = output.right
+        var bottom = output.bottom
+        for (region in activeRegions) {
+            val active = output.intersect(region)
+            if (active.isEmpty || safeInterior.strictlyContains(active)) continue
+            val support =
+                if (dispersion) {
+                    val x =
+                        maxOf(abs(active.left - halfWidth), abs(active.right - halfWidth)) /
+                            halfWidth
+                    val y =
+                        maxOf(abs(active.top - halfHeight), abs(active.bottom - halfHeight)) /
+                            halfHeight
+                    displacement * (1f + x * y) + BILINEAR_TEXEL_RADIUS
+                } else {
+                    displacement + BILINEAR_TEXEL_RADIUS
+                }
+            left = minOf(left, active.left - support)
+            top = minOf(top, active.top - support)
+            right = maxOf(right, active.right + support)
+            bottom = maxOf(bottom, active.bottom + support)
+        }
+        Rect(left, top, right, bottom)
+    }
 }
 
+private fun Rect.strictlyContains(other: Rect): Boolean =
+    other.left > left && other.top > top && other.right < right && other.bottom < bottom
+
 private fun bounds(output: Rect, size: Size, amount: Float, dispersion: Boolean): Rect {
-    if (amount <= 0f) return output
+    if (amount == 0f) return output
 
     val halfWidth = size.width * 0.5f
     val halfHeight = size.height * 0.5f
@@ -71,8 +98,10 @@ private fun bounds(output: Rect, size: Size, amount: Float, dispersion: Boolean)
     val maxX = maxOf(abs(centeredLeft), abs(centeredRight)) / halfWidth
     val maxY = maxOf(abs(centeredTop), abs(centeredBottom)) / halfHeight
     val maxIntensity = if (dispersion) maxX * maxY else 0f
-    val inward = amount * (1f + maxIntensity)
-    val outward = amount * maxOf(0f, maxIntensity - 1f)
+    val main = abs(amount) * (1f + maxIntensity)
+    val opposite = abs(amount) * maxOf(0f, maxIntensity - 1f)
+    val inward = if (amount > 0f) main else opposite
+    val outward = if (amount > 0f) opposite else main
 
     val (leftOutset, rightOutset) = axisOutsets(centeredLeft, centeredRight, inward, outward)
     val (topOutset, bottomOutset) = axisOutsets(centeredTop, centeredBottom, inward, outward)
@@ -109,33 +138,44 @@ internal fun maximumInteriorSdf(
                     else -> 0
                 }
             val radius = radii[radiusIndex]
-            val topLeft = roundedRectSdf(left, top, halfWidth, halfHeight, radius)
-            val topRight = roundedRectSdf(right, top, halfWidth, halfHeight, radius)
-            val bottomLeft = roundedRectSdf(left, bottom, halfWidth, halfHeight, radius)
-            val bottomRight = roundedRectSdf(right, bottom, halfWidth, halfHeight, radius)
+            val topLeft =
+                roundedRectangleDistance(
+                    left - halfWidth,
+                    top - halfHeight,
+                    halfWidth,
+                    halfHeight,
+                    radius,
+                )
+            val topRight =
+                roundedRectangleDistance(
+                    right - halfWidth,
+                    top - halfHeight,
+                    halfWidth,
+                    halfHeight,
+                    radius,
+                )
+            val bottomLeft =
+                roundedRectangleDistance(
+                    left - halfWidth,
+                    bottom - halfHeight,
+                    halfWidth,
+                    halfHeight,
+                    radius,
+                )
+            val bottomRight =
+                roundedRectangleDistance(
+                    right - halfWidth,
+                    bottom - halfHeight,
+                    halfWidth,
+                    halfHeight,
+                    radius,
+                )
             if (topLeft > 0f || topRight > 0f || bottomLeft > 0f || bottomRight > 0f) return null
             maximum =
                 maxOf(maximum, maxOf(maxOf(topLeft, topRight), maxOf(bottomLeft, bottomRight)))
         }
     }
     return if (maximum.isFinite()) maximum else null
-}
-
-private fun roundedRectSdf(
-    x: Float,
-    y: Float,
-    halfWidth: Float,
-    halfHeight: Float,
-    radius: Float,
-): Float {
-    val centeredX = x - halfWidth
-    val centeredY = y - halfHeight
-    val cornerX = abs(centeredX) - (halfWidth - radius)
-    val cornerY = abs(centeredY) - (halfHeight - radius)
-    val outsideX = maxOf(cornerX, 0f)
-    val outsideY = maxOf(cornerY, 0f)
-    return sqrt(outsideX * outsideX + outsideY * outsideY) - radius +
-        minOf(maxOf(cornerX, cornerY), 0f)
 }
 
 private fun axisOutsets(min: Float, max: Float, inward: Float, outward: Float): Pair<Float, Float> =

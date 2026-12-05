@@ -20,8 +20,9 @@ import top.ltfan.m3x.backdrop.isRenderEffectSupported
 /**
  * Approximates spatial blur by mixing adjacent uniformly blurred versions of the current image.
  * [levels] includes the unchanged, zero-radius input and must be at least two. Each other level
- * independently blurs that same input at a radius evenly spaced between zero and [radius], in
- * surface pixels. Each branch records the region where its weight is positive, with sampling room.
+ * independently blurs that same input. The radii span zero to [radius] in surface pixels, extended
+ * to the largest effective radius when a ramp endpoint exceeds one. Each branch records the bounds
+ * of its positive weights within the requested output, with room for sampling.
  *
  * [ramp] shares its anchors, curve and coverage with [progressiveBlur]. Its [BackdropRamp.stops]
  * controls the initial curve sampling, independently of the number of blur levels. Level crossings
@@ -29,10 +30,10 @@ import top.ltfan.m3x.backdrop.isRenderEffectSupported
  * premultiplied weights, subject to color and render-target quantization. Blur can redistribute
  * source alpha; a separate alpha mask controls the resulting image's fade.
  *
- * Radius must be finite and non-negative, and ramp endpoints must be finite and in `0..1`. Anchors
- * must resolve to a finite increasing span. Unsupported render effects and zero radius preserve the
- * current image and request no coverage; radius, endpoint and level-count validation still applies.
- * Algorithm selection belongs to the caller.
+ * Radius and ramp endpoint multipliers must be finite and non-negative, with a finite product.
+ * Anchors must resolve to a finite increasing span. Unsupported render effects and zero radius
+ * preserve the current image and request no coverage; radius, endpoint and level-count validation
+ * still applies. Algorithm selection belongs to the caller.
  */
 public fun BackdropImageScope.layeredProgressiveBlur(
     radius: Float,
@@ -74,25 +75,21 @@ internal fun layeredBlurNode(
     levels: Int,
     geometry: ProgressiveBlurGeometry,
 ): RenderImageNode.Primitive<LayeredBlurPrimitive> {
-    val scale = levels - 1
-    val lastLevel = ceil(maxOf(ramp.from, ramp.to) * scale).toInt()
-    val support =
-        if (lastLevel == 0) 0f else gaussianSupport(radius * (lastLevel.toFloat() / scale))
+    val peak = maxOf(1f, ramp.from, ramp.to)
+    val normalized =
+        if (peak == 1f) ramp else ramp.copy(from = ramp.from / peak, to = ramp.to / peak)
+    val primitive =
+        LayeredBlurPrimitive(radius * peak, normalized, levels, geometry.start, geometry.end)
     return RenderImageNode.Primitive(
-        LayeredBlurPrimitive(radius, ramp, levels, geometry.start, geometry.end),
-        listOf(
-            BackdropPrimitiveInput(
-                original,
-                BackdropSampling.outsets(support, support, support, support),
-            ),
-        ),
+        primitive,
+        listOf(BackdropPrimitiveInput(original, BackdropSampling(primitive::requiredInput))),
     )
 }
 
 /**
  * Returns the surface-local region in which [level] can have a non-zero gradient weight. The
  * gradient keeps its endpoint value beyond the anchors, so endpoint-active levels extend to the
- * corresponding surface edge. A one-pixel margin protects fractional layer boundaries.
+ * corresponding surface edge. The band is rounded out to the recording grid.
  */
 internal fun layeredBlurBand(
     ramp: BackdropRamp,
@@ -135,23 +132,21 @@ internal fun layeredBlurBand(
     val axisEnd = if (vertical) end.y else end.x
     val first =
         if (fromFraction == 0f && layeredBlurWeight(stops.first().second, level, levels) > 0f) {
-            if (axisStart <= axisEnd) surface.topOrLeft(vertical)
-            else surface.bottomOrRight(vertical)
+            if (axisStart <= axisEnd) Float.NEGATIVE_INFINITY else Float.POSITIVE_INFINITY
         } else {
             axisStart + (axisEnd - axisStart) * fromFraction
         }
     val second =
         if (toFraction == 1f && layeredBlurWeight(stops.last().second, level, levels) > 0f) {
-            if (axisStart <= axisEnd) surface.bottomOrRight(vertical)
-            else surface.topOrLeft(vertical)
+            if (axisStart <= axisEnd) Float.POSITIVE_INFINITY else Float.NEGATIVE_INFINITY
         } else {
             axisStart + (axisEnd - axisStart) * toFraction
         }
     var low = minOf(first, second)
     var high = maxOf(first, second)
     if (low >= high) return null
-    low = maxOf(surface.topOrLeft(vertical), low - 1f)
-    high = minOf(surface.bottomOrRight(vertical), high + 1f)
+    low = maxOf(surface.topOrLeft(vertical), floor(low))
+    high = minOf(surface.bottomOrRight(vertical), ceil(high))
     if (low >= high) return null
     return if (vertical) {
         Rect(surface.left, low, surface.right, high)
@@ -199,24 +194,36 @@ internal fun layeredBlurColors(
     stops: List<Pair<Float, Float>>,
     level: Int,
     levels: Int,
+    direction: Int = layeredBlurStopDirection(stops),
 ): List<Pair<Float, Color>> = buildList {
-    val direction = if (stops.first().second <= stops.last().second) 1 else -1
     val scale = levels - 1
     val center = (direction * level).toFloat()
-    // Search the monotone ramp in level coordinates. Include equal limits to retain the exact
-    // zero-weight neighbors even when a crossing rounds to a sampled intensity.
-    val from = stops.firstMatchingStop { direction * (it * scale) >= center - 1f }
-    val until = stops.firstMatchingStop { direction * (it * scale) > center + 1f }
+    // Keep the zero-weight neighbors of each active band. A sampled ramp with several bands
+    // can visit the same level more than once.
+    val from =
+        if (direction == 0) 0
+        else stops.firstMatchingStop { direction * (it * scale) >= center - 1f } - 1
+    val until =
+        if (direction == 0) stops.lastIndex
+        else stops.firstMatchingStop { direction * (it * scale) > center + 1f }
     fun weight(index: Int): Float = layeredBlurWeight(stops[index].second, level, levels)
     fun addStop(index: Int, alpha: Float) {
         add(stops[index].first to Color.White.copy(alpha = alpha))
     }
     addStop(0, weight(0))
-    for (index in maxOf(1, from - 1)..minOf(stops.lastIndex - 1, until)) {
+    for (index in maxOf(1, from)..minOf(stops.lastIndex - 1, until)) {
         val alpha = weight(index)
         if (alpha != weight(index - 1) || alpha != weight(index + 1)) addStop(index, alpha)
     }
     addStop(stops.lastIndex, weight(stops.lastIndex))
+}
+
+internal fun layeredBlurStopDirection(stops: List<Pair<Float, Float>>): Int {
+    val direction = if (stops.first().second <= stops.last().second) 1 else -1
+    for (index in 1..stops.lastIndex) {
+        if (direction * (stops[index].second - stops[index - 1].second) < 0f) return 0
+    }
+    return direction
 }
 
 private inline fun List<Pair<Float, Float>>.firstMatchingStop(matches: (Float) -> Boolean): Int {

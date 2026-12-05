@@ -14,7 +14,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toComposeImageBitmap
@@ -22,10 +21,10 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import org.jetbrains.skia.impl.use
 import top.ltfan.m3x.backdrop.backdrops.layerBackdrop
 import top.ltfan.m3x.backdrop.backdrops.rememberLayerBackdrop
-import top.ltfan.m3x.backdrop.highlight.HighlightDirection
 import top.ltfan.m3x.backdrop.highlight.HighlightSdfMode
 import top.ltfan.m3x.backdrop.highlight.HighlightSdfSettings
 import top.ltfan.m3x.backdrop.highlight.LocalHighlightSdfSettings
@@ -33,7 +32,7 @@ import top.ltfan.m3x.backdrop.highlight.highlight
 
 class HighlightTileFrameTest {
     @Test
-    fun tiledHighlightReadsTheRecordedSourceFromTheSameFrame() {
+    fun tiledHighlightReadsTheMaterialFromTheSameFrame() {
         val shape = GenericShape { size, _ ->
             addRoundRect(RoundRect(Rect(Offset.Zero, size), CornerRadius(8f)))
         }
@@ -42,7 +41,8 @@ class HighlightTileFrameTest {
     }
 
     private fun assertHighlightReadsCurrentFrame(shape: Shape) {
-        val colors = listOf(Color.Red, Color.Green, Color.Blue, Color.Yellow)
+        val colors =
+            listOf(Color(0xff882222), Color(0xff228822), Color(0xff222288), Color(0xff888822))
         val marker = mutableIntStateOf(0)
         val scene =
             ImageComposeScene(width = 96, height = 96) {
@@ -62,17 +62,10 @@ class HighlightTileFrameTest {
                                 backdrop,
                                 { shape },
                             ) {
-                                val environment = image { source() }
-                                replace(image { paint { drawRect(Color.Black) } })
-                                highlight(
-                                    environment = environment,
-                                    blendMode = BlendMode.SrcOver,
-                                ) {
+                                replace(image { source() })
+                                highlight {
                                     width = 8.dp
-                                    blurRadius = 4.dp
-                                    colorGain = 0f
-                                    environmentGain = 1f
-                                    direction = HighlightDirection.Uniform
+                                    height = 12.dp
                                 }
                             },
                         )
@@ -81,11 +74,14 @@ class HighlightTileFrameTest {
             }
         try {
             var time = 0L
-            fun sample(): Pair<Color, Color> {
+            fun sample(): Pair<Color, List<Color>> {
                 time += 8_333_333L
                 return scene.render(time).use { image ->
                     val pixels = image.toComposeImageBitmap().toPixelMap()
-                    pixels[8, 48] to pixels[17, 48]
+                    pixels[8, 48] to
+                        buildList {
+                            for (y in 16..28) for (x in 20..76) add(pixels[x, y])
+                        }
                 }
             }
 
@@ -97,6 +93,9 @@ class HighlightTileFrameTest {
                 }
             assertEquals(colors, reference.map { it.first })
             assertEquals(colors.size, reference.map { it.second }.distinct().size)
+            for ((base, rim) in reference) {
+                assertTrue(rim.any { it.red > base.red + .01f })
+            }
             repeat(12) { frame ->
                 val index = frame % colors.size
                 marker.intValue = index

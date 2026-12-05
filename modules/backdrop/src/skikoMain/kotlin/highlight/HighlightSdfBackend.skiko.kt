@@ -19,7 +19,6 @@ import org.jetbrains.skia.Rect
 import org.jetbrains.skia.SamplingMode
 import org.jetbrains.skia.Shader
 import org.jetbrains.skia.impl.use
-import top.ltfan.m3x.backdrop.BackdropImageInput
 import top.ltfan.m3x.backdrop.RuntimeShader
 import top.ltfan.m3x.backdrop.asSkikoRuntimeShader
 import top.ltfan.m3x.backdrop.internal.BoundaryGeometry
@@ -58,7 +57,7 @@ internal actual fun uploadHighlightSdf(
             shader: RuntimeShader,
             index: Int,
             origin: Offset,
-            environment: BackdropImageInput?,
+            inputBounds: ComposeRect?,
         ): RenderEffect? {
             layout.bindTextureCoordinates(shader, index)
             shader.asSkikoRuntimeShader().child("sdfField", texture)
@@ -115,7 +114,7 @@ private class ReplayHighlightSdf(
         shader: RuntimeShader,
         index: Int,
         origin: Offset,
-        environment: BackdropImageInput?,
+        inputBounds: ComposeRect?,
     ): RenderEffect {
         val tile = layout.tiles[index]
         val scale = layout.divisor.toFloat()
@@ -131,7 +130,7 @@ private class ReplayHighlightSdf(
         // Both children use this layer's coordinates. The field picture only contains geometry.
         shader.setFloatUniform("sdfMap", origin.x, origin.y, 1f, layout.range)
         val builder = shader.asSkikoRuntimeShader()
-        if (environment == null) {
+        if (inputBounds == null) {
             return ImageFilter.makeRuntimeShader(builder, "sdfField", field).asComposeRenderEffect()
         }
         val output =
@@ -141,10 +140,10 @@ private class ReplayHighlightSdf(
                 tile.output.right + origin.x,
                 tile.output.bottom + origin.y,
             )
-        return runtimeShaderInputFilter(environment.bounds.translate(origin), output).use { input ->
+        return runtimeShaderInputFilter(inputBounds, output).use { input ->
             ImageFilter.makeRuntimeShader(
                     builder,
-                    arrayOf("sdfField", "environment"),
+                    arrayOf("sdfField", "destination"),
                     arrayOf(field, input),
                 )
                 .asComposeRenderEffect()

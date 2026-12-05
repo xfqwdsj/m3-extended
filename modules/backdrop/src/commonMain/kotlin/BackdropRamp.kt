@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.util.fastCoerceIn
+import top.ltfan.math.UnitCurve
 
 /**
  * Surface-axis geometry in pixels, increasing from the content side toward the far edge. [occupied]
@@ -107,7 +108,8 @@ public data class BackdropRamp(
     public val from: Float = 0f,
     /** The intensity at the ramp's larger coordinate. */
     public val to: Float = 1f,
-    public val curve: BackdropCurve = Default,
+    /** The response that maps normalized position to interpolation weight. */
+    public val curve: UnitCurve = DefaultBackdropCurve,
     /** Samples of the curve [brush] paints, between [MIN_STOPS] and [MAX_STOPS]. */
     public val stops: Int = DEFAULT_STOPS,
 ) {
@@ -120,7 +122,7 @@ public data class BackdropRamp(
     /** The span this ramp runs between on [axis], in that axis's coordinates. */
     public fun span(axis: BackdropAxis): ClosedFloatingPointRange<Float> = anchors(axis)
 
-    /** The intensity at [position] along the ramp: [from] at zero, [to] at one, through [curve]. */
+    /** Returns the intensity at [position], clamped to the normalized span from zero to one. */
     public fun intensityAt(position: Float): Float =
         from + (to - from) * curve.transform(position.fastCoerceIn(0f, 1f))
 
