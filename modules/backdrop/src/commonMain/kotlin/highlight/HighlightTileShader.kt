@@ -111,7 +111,7 @@ float profileSlope(float depth) {
             """
 float profileSlope(float depth) {
   if (isLinearCurve(profileCurve)) return 1.0;
-  ${if (defaultProfileAbscissas) DefaultProfileParameterShader else "float t = backdropCurveParameter(depth, profileCurve);"}
+${if (defaultProfileAbscissas) defaultProfileParameterSource("depth") else "  float t = backdropCurveParameter(depth, profileCurve);"}
   float u = 1.0 - t;
   float2 a = profileCurve.xy;
   float2 b = profileCurve.zw;
@@ -147,7 +147,8 @@ float2 widthGradient(float2 p, float2 outward, float localBandWidth) {
             widthUniforms = widthUniforms,
             widthValue = widthValue,
             profileUniforms = profileUniforms,
-            profileFunctions = reflectionProfileFunctions(smoothstepProfile),
+            profileFunctions =
+                reflectionProfileFunctions(smoothstepProfile, defaultProfileAbscissas),
             gradientSource = gradientSource,
             exclusionSource = exclusionShader(exclusionCount),
             reflection = reflection,
@@ -180,16 +181,17 @@ float2 widthGradient(float2 p, float2 outward, float localBandWidth) {
     )
 }
 
-private const val DefaultProfileParameterShader =
+/** Emits a two-step Newton solve for the default profile's x-axis parameterization. */
+internal fun defaultProfileParameterSource(value: String): String =
     """
-  // The default x derivative is a quadratic Bernstein blend bounded below by 0.75.
-  float t = clamp(depth, 0.0, 1.0);
-  for (int i = 0; i < 3; ++i) {
-    float u = 1.0 - t;
-    float derivative = 3.0 * (u * u * $DefaultProfileX1 +
-        2.0 * u * t * ($DefaultProfileX2 - $DefaultProfileX1) + t * t * (1.0 - $DefaultProfileX2));
-    t = clamp(t - (backdropCurveAxis(t, $DefaultProfileX1, $DefaultProfileX2) - depth) / derivative, 0.0, 1.0);
-  }
+// The default x derivative is a quadratic Bernstein blend bounded below by 0.75.
+float t = clamp($value, 0.0, 1.0);
+for (int i = 0; i < 2; ++i) {
+  float u = 1.0 - t;
+  float derivative = 3.0 * (u * u * $DefaultProfileX1 +
+      2.0 * u * t * ($DefaultProfileX2 - $DefaultProfileX1) + t * t * (1.0 - $DefaultProfileX2));
+  t = clamp(t - (backdropCurveAxis(t, $DefaultProfileX1, $DefaultProfileX2) - $value) / derivative, 0.0, 1.0);
+}
 """
 
 internal fun sdfGeometrySource(usesValidityMask: Boolean): String {

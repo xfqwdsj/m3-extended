@@ -458,8 +458,7 @@ internal class ContourHighlightRenderer(
                 usesSdfValidityMask = field?.usesValidityMask == true,
                 smoothstepProfile = highlight.profile.isSmoothstep,
                 defaultProfileAbscissas =
-                    reflection == null &&
-                        profileControls != null &&
+                    profileControls != null &&
                         profileControls[0] == DefaultProfileX1 &&
                         profileControls[2] == DefaultProfileX2,
                 edgeSamples = precision.edgeSamples,

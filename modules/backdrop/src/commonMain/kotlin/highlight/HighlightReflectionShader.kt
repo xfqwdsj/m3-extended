@@ -9,7 +9,10 @@ internal data class HighlightReflectionShader(
     val orderedControls: Boolean,
 )
 
-internal fun reflectionProfileFunctions(smoothstepProfile: Boolean): String =
+internal fun reflectionProfileFunctions(
+    smoothstepProfile: Boolean,
+    defaultProfileAbscissas: Boolean,
+): String =
     if (smoothstepProfile) {
         """
 float profileParameter(float x) { return x; }
@@ -31,10 +34,20 @@ float profileGradientProductBound(float maximumWidthSlope) {
     } else {
         """
 float profileParameter(float x) {
-  return isLinearCurve(profileCurve) ? x : backdropCurveParameter(x, profileCurve);
+  if (x <= 0.0 || x >= 1.0) return x;
+  ${if (defaultProfileAbscissas) """
+  ${defaultProfileParameterSource("x")}
+  return t;
+""" else """
+  return backdropCurveParameter(x, profileCurve);
+"""}
 }
 float profilePosition(float t) {
+${if (defaultProfileAbscissas) """
+  return backdropCurveAxis(t, $DefaultProfileX1, $DefaultProfileX2);
+""" else """
   return isLinearCurve(profileCurve) ? t : backdropCurveAxis(t, profileCurve.x, profileCurve.z);
+"""}
 }
 float2 profileAtParameter(float t) {
   if (isLinearCurve(profileCurve)) return float2(t, 1.0);
