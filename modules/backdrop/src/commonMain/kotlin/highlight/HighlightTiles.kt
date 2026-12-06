@@ -7,7 +7,7 @@ import androidx.compose.ui.util.fastCoerceIn
 import kotlin.math.ceil
 import kotlin.math.floor
 
-/** Retains disjoint output rectangles around the contour's certified transparent interior. */
+/** Plans a full-surface tile or four disjoint bands around the certified transparent interior. */
 internal class HighlightTiles {
     private val tiles = arrayOfNulls<IntRect>(4)
     var count: Int = 0
@@ -15,9 +15,20 @@ internal class HighlightTiles {
 
     operator fun get(index: Int): IntRect = requireNotNull(tiles[index])
 
-    fun prepare(size: IntSize, empty: Rect, maximumBandWidth: Float) {
+    fun prepare(
+        size: IntSize,
+        singleTilePixelBudget: Int,
+        empty: Rect,
+        maximumBandWidth: Float,
+    ) {
         count = 0
         if (size.width <= 0 || size.height <= 0) return
+        // One tile avoids duplicating the effect chain across narrow contour bands while its
+        // full-surface fragment cost remains bounded.
+        if (size.width.toLong() * size.height <= singleTilePixelBudget) {
+            add(0, 0, size.width, size.height)
+            return
+        }
         val margin = maximumBandWidth + maxOf(.0001f, maximumBandWidth * .000001f) + .5f
         // Rounding inward keeps every omitted pixel footprint within the transparent certificate.
         val left = ceil(empty.left + margin).toInt().fastCoerceIn(0, size.width)
@@ -49,3 +60,9 @@ internal class HighlightTiles {
         count++
     }
 }
+
+/** Pixel-area limit where classic and light-band effects use one full-surface tile. */
+internal const val HighlightCompactSingleTilePixelBudget = 512 * 512
+
+/** Pixel-area limit where contours without light-band integration use one full-surface tile. */
+internal const val HighlightContourSingleTilePixelBudget = 1024 * 512

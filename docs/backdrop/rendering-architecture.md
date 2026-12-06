@@ -218,7 +218,11 @@ Contour geometry can certify a central rectangle containing no boundary. Generic
 the bounds of their flattened segments, including holes and disconnected contours. Analytic
 rectangles and circular rounded rectangles use the diagonal inset of the largest corner. The
 renderer shrinks the certificate by the maximum band width and antialiasing room and rounds inward
-to pixel boundaries. Shapes without a usable interior retain one complete output tile.
+to pixel boundaries.
+
+Each highlight path has a pixel budget for one complete output tile. Larger outputs split into four
+bands around the certified transparent interior; shapes without a usable interior always retain one
+complete tile.
 
 Independently recorded tiles retain one pixel of neighboring storage for presentation interpolation.
 Disjoint output clips partition those edges while the original outline owns outer-edge antialiasing.

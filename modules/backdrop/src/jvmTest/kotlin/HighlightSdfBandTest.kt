@@ -25,6 +25,7 @@ import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.Rect as SkiaRect
 import org.jetbrains.skia.Surface
+import top.ltfan.m3x.backdrop.highlight.HighlightContourSingleTilePixelBudget
 import top.ltfan.m3x.backdrop.highlight.HighlightSdfField
 import top.ltfan.m3x.backdrop.highlight.HighlightSdfLayout
 import top.ltfan.m3x.backdrop.highlight.HighlightTiles
@@ -99,7 +100,12 @@ internal class HighlightSdfBandTest {
             )
         val tiles =
             HighlightTiles().apply {
-                prepare(IntSize(360, 96), geometry.contourFreeBounds, 8f)
+                prepare(
+                    IntSize(360, 96),
+                    HighlightContourSingleTilePixelBudget,
+                    geometry.contourFreeBounds,
+                    8f,
+                )
             }
         var checked = 0
         for (divisor in listOf(1, 2, 3, 4)) {
@@ -253,7 +259,12 @@ internal class HighlightSdfBandTest {
             val visibleWidth = 8f
             val tiles =
                 HighlightTiles().apply {
-                    prepare(IntSize(width, height), geometry.contourFreeBounds, visibleWidth)
+                    prepare(
+                        IntSize(width, height),
+                        HighlightContourSingleTilePixelBudget,
+                        geometry.contourFreeBounds,
+                        visibleWidth,
+                    )
                 }
             val layout = HighlightSdfLayout(List(tiles.count) { tiles[it] }, 2, visibleWidth)
             val complete = bakeHighlightCpuSdf(layout, geometry, cullFarSamples = false)

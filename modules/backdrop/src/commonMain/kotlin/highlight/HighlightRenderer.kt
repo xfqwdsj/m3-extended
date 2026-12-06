@@ -236,16 +236,22 @@ internal class ContourHighlightRenderer(
         }
         val safeSize = IntSize(ceil(size.width).toInt(), ceil(size.height).toInt())
         val contourFreeBounds = if (geometry.isAnalytic) Rect.Zero else geometry.contourFreeBounds
-        tiles.prepare(safeSize, contourFreeBounds, maximumBandWidth)
+        tiles.prepare(
+            safeSize,
+            HighlightCompactSingleTilePixelBudget,
+            contourFreeBounds,
+            maximumBandWidth,
+        )
         val field =
             sdf?.field(
                 geometry,
                 size,
+                safeSize,
+                HighlightCompactSingleTilePixelBudget,
                 density,
                 fontScale,
                 layoutDirection,
                 maximumBandWidth,
-                safeSize,
                 precision.sdfResolutionDivisor,
                 highlight.widthProfile?.isConstant != true,
             )
@@ -408,16 +414,25 @@ internal class ContourHighlightRenderer(
         val hasRoughness = reflection != null && (roughnessRadius > 0f || hasLightBand)
         val reflectionSupport = reflection?.samplingSupport(density) ?: 0f
         val safeSize = IntSize(ceil(size.width).toInt(), ceil(size.height).toInt())
-        tiles.prepare(safeSize, geometry.contourFreeBounds, maximumBandWidth)
+        val singleTilePixelBudget =
+            if (hasLightBand) HighlightCompactSingleTilePixelBudget
+            else HighlightContourSingleTilePixelBudget
+        tiles.prepare(
+            safeSize,
+            singleTilePixelBudget,
+            geometry.contourFreeBounds,
+            maximumBandWidth,
+        )
         val field =
             sdf?.field(
                 geometry,
                 size,
+                safeSize,
+                singleTilePixelBudget,
                 density,
                 fontScale,
                 layoutDirection,
                 maximumBandWidth,
-                safeSize,
                 precision.sdfResolutionDivisor,
                 highlight.hasVariableWidth,
             )

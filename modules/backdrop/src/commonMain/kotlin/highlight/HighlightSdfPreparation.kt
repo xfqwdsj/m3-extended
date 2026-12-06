@@ -29,6 +29,7 @@ internal class HighlightSdfPreparation(private val host: HighlightRenderHost) {
     private data class Key(
         val geometry: BoundaryGeometry,
         val size: Size,
+        val singleTilePixelBudget: Int,
         val density: Float,
         val fontScale: Float,
         val layoutDirection: LayoutDirection,
@@ -51,11 +52,12 @@ internal class HighlightSdfPreparation(private val host: HighlightRenderHost) {
     fun field(
         geometry: BoundaryGeometry,
         size: Size,
+        safeSize: IntSize,
+        singleTilePixelBudget: Int,
         density: Float,
         fontScale: Float,
         layoutDirection: LayoutDirection,
         maximumWidth: Float,
-        safeSize: IntSize,
         divisor: Int,
         variableWidth: Boolean,
     ): HighlightSdfField? {
@@ -80,6 +82,7 @@ internal class HighlightSdfPreparation(private val host: HighlightRenderHost) {
             Key(
                 geometry,
                 size,
+                singleTilePixelBudget,
                 density,
                 fontScale,
                 layoutDirection,
@@ -117,7 +120,12 @@ internal class HighlightSdfPreparation(private val host: HighlightRenderHost) {
         started = true
         val outputs =
             HighlightTiles().apply {
-                prepare(safeSize, geometry.contourFreeBounds, reservedWidth)
+                prepare(
+                    safeSize,
+                    singleTilePixelBudget,
+                    geometry.contourFreeBounds,
+                    reservedWidth,
+                )
             }
         val outputRects = List(outputs.count) { outputs[it] }
         val target = HighlightSdfLayout(outputRects, divisor, reservedWidth, variableWidth)

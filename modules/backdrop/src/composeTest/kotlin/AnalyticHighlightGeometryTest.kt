@@ -20,6 +20,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import top.ltfan.m3x.backdrop.highlight.HighlightCompactSingleTilePixelBudget
 import top.ltfan.m3x.backdrop.highlight.HighlightTiles
 import top.ltfan.m3x.backdrop.highlight.createSdfBakeShader
 import top.ltfan.m3x.backdrop.internal.BoundaryGeometry
@@ -37,8 +38,8 @@ class AnalyticHighlightGeometryTest : PlatformGraphicsTest() {
                     RoundRect(
                         0f,
                         0f,
-                        100f,
-                        100f,
+                        513f,
+                        513f,
                         CornerRadius(90f),
                         CornerRadius.Zero,
                         CornerRadius(90f),
@@ -48,7 +49,12 @@ class AnalyticHighlightGeometryTest : PlatformGraphicsTest() {
             )
         val width = 6f
         val tiles = HighlightTiles()
-        tiles.prepare(IntSize(100, 100), geometry.contourFreeBounds, width)
+        tiles.prepare(
+            IntSize(513, 513),
+            HighlightCompactSingleTilePixelBudget,
+            geometry.contourFreeBounds,
+            width,
+        )
         assertEquals(4, tiles.count)
         for (y in tiles[0].bottom until tiles[1].top) {
             for (x in tiles[2].right until tiles[3].left) {
