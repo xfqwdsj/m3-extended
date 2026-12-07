@@ -6,8 +6,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import top.ltfan.m3x.backdrop.highlight.exclusionShader
 import top.ltfan.m3x.backdrop.highlight.exclusionWeight
+import top.ltfan.m3x.backdrop.highlight.highlightExclusionShader
 import top.ltfan.math.AngleArc
 import top.ltfan.math.degrees
 
@@ -17,8 +17,8 @@ class HighlightExclusionShaderTest : PlatformGraphicsTest() {
         val shader =
             RuntimeShader(
                 """
-                ${angleShader()}
-                ${exclusionShader(2)}
+                $AngleShader
+                ${highlightExclusionShader(2)}
                 half4 main(float2 p) {
                     float2 normal = p.x < 1.0 ? float2(-1.0, 0.0) :
                         (p.x < 2.0 ? float2(0.0, -1.0) :
@@ -53,8 +53,8 @@ class HighlightExclusionShaderTest : PlatformGraphicsTest() {
         val shader =
             RuntimeShader(
                 """
-                ${angleShader()}
-                ${exclusionShader(ranges.size)}
+                $AngleShader
+                ${highlightExclusionShader(ranges.size)}
                 half4 main(float2 p) {
                     float angle = floor(p.x) * 0.1 * 0.0174532925199433;
                     float2 normal = float2(-cos(angle), -sin(angle));

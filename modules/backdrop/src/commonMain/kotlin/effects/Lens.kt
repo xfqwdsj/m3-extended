@@ -4,17 +4,15 @@ import androidx.annotation.FloatRange
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import org.intellij.lang.annotations.Language
 import top.ltfan.m3x.backdrop.BackdropEffectScope
 import top.ltfan.m3x.backdrop.BackdropEffectScopeImpl
 import top.ltfan.m3x.backdrop.BackdropLens
 import top.ltfan.m3x.backdrop.RuntimeShader
 import top.ltfan.m3x.backdrop.internal.BoundaryGeometry
 import top.ltfan.m3x.backdrop.internal.BoundaryGeometryCache
-import top.ltfan.m3x.backdrop.internal.RoundedRectRefractionShader
-import top.ltfan.m3x.backdrop.internal.RoundedRectRefractionWithDispersionShader
 import top.ltfan.m3x.backdrop.internal.bindBoundary
 import top.ltfan.m3x.backdrop.internal.contourLensSampling
-import top.ltfan.m3x.backdrop.internal.lensRefractionShader
 import top.ltfan.m3x.backdrop.internal.lensSampling
 import top.ltfan.m3x.backdrop.internal.shaderUniformCapacity
 import top.ltfan.m3x.backdrop.isRuntimeShaderSupported
@@ -81,12 +79,18 @@ private fun BackdropEffectScope.applyLens(
         setFloatUniform("depthEffect", if (depthEffect) 1f else 0f)
     }
     if (contour != null) {
-        runtimeShaderEffect("Lens", contour.shader(chromaticAberration), "content", sampling, bind)
+        runtimeShaderEffect(
+            "Lens",
+            contour.shaderSource(chromaticAberration),
+            "content",
+            sampling,
+            bind,
+        )
     } else {
-        val program =
+        val refractionShader =
             if (chromaticAberration) RoundedRectRefractionWithDispersionShader
             else RoundedRectRefractionShader
-        runtimeShaderEffect("Lens", program, "content", sampling, bind)
+        runtimeShaderEffect("Lens", refractionShader, "content", sampling, bind)
     }
 }
 
@@ -94,8 +98,14 @@ internal class ContourLens(private val boundary: BoundaryGeometry) {
     private val capacity = shaderUniformCapacity(boundary.segmentCount)
     private val groupSize = boundary.segmentGroupSize(capacity)
 
-    private val singleSample by lazy { createShader(dispersion = false) }
-    private val dispersed by lazy { createShader(dispersion = true) }
+    @get:Language("AGSL")
+    private val singleSampleShaderSource by lazy {
+        contourLensShader(boundary, capacity, groupSize, dispersion = false)
+    }
+    @get:Language("AGSL")
+    private val dispersedShaderSource by lazy {
+        contourLensShader(boundary, capacity, groupSize, dispersion = true)
+    }
 
     private val samplingRegions: List<Rect> by lazy {
         if (boundary.isAnalytic || (groupSize == 0 && boundary.usesConvexSupport)) {
@@ -136,24 +146,9 @@ internal class ContourLens(private val boundary: BoundaryGeometry) {
             boundary.coordinateScale,
         )
 
-    fun shader(dispersion: Boolean): String = if (dispersion) dispersed else singleSample
-
-    private fun createShader(dispersion: Boolean): String {
-        val functions =
-            boundary.shaderFunctions(
-                capacity,
-                groupSize,
-                unrollConvexSupportSearch = boundary.segmentCount <= 8,
-            )
-        val search =
-            if (boundary.isAnalytic) "nearestBoundaryWithPosition(point, closest)"
-            else "nearestBoundaryWithPosition(point, refractionHeight, closest)"
-        return lensRefractionShader(
-            contourRefractionBoundary(functions, search),
-            dispersion,
-            skipInterior = true,
-        )
-    }
+    @Language("AGSL")
+    fun shaderSource(dispersion: Boolean): String =
+        if (dispersion) dispersedShaderSource else singleSampleShaderSource
 
     fun bind(shader: RuntimeShader, height: Float) {
         boundary.bindBoundary(shader, capacity, groupSize)
@@ -203,12 +198,3 @@ private fun contourSafeInterior(boundary: BoundaryGeometry, height: Float): Rect
     val margin = height + maxOf(1f, boundary.coordinateScale * .000002f)
     return boundary.contourFreeBounds.deflate(margin).takeUnless { it.isEmpty } ?: Rect.Zero
 }
-
-private fun contourRefractionBoundary(functions: String, search: String): String =
-    """
-$functions
-float3 refractionBoundary(float2 point, float2 centeredCoord) {
-  float2 closest;
-  return $search;
-}
-"""

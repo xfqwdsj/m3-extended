@@ -43,8 +43,6 @@ and invalidates recorded layers.
 Skiko compiles each fixed built-in program on first use. Each owner key, source slot, and analytic
 SDF bake receives its own builder. Android creates those mutable shaders directly from source.
 
-Production AGSL starts at the left margin and uses two spaces per block level. Named declarations
-hold fixed text. Parameterized templates assemble fragments with explicit line breaks.
 Layered progressive blur retains its branch layers and records each branch in surface coordinates
 over the band where it contributes, including its sampling room. It retains gradient weights
 across radius updates and reuses layers for levels that remain active when the ramp changes.
@@ -283,6 +281,32 @@ implementation when changing this path. [Styles and decorations](styles-and-deco
 public parameters, and
 [Backdrop integration](../backdrops.md#configure-contour-highlight-preparation) describes SDF
 preparation.
+
+## Write and place shader source
+
+Keep production AGSL in top-level declarations in a feature-specific `*Shader.kt` file in the
+owning package. Keep the whole program and its private fragments together. Renderers, effects, and
+geometry can select, cache, configure, and bind those declarations.
+A factory for a fixed program can live with its source, as in
+[`LensRefractionShader.kt`](../../modules/backdrop/src/commonMain/kotlin/effects/LensRefractionShader.kt).
+Tests can keep shader fixtures next to the behavior they exercise.
+
+Include `Shader` in the names of source properties, source-producing functions, and named fragments.
+Use names such as `AngleShader`, `contourLensShader`, and `geometryShaderFunctions` to identify the
+code at its use site. Use `ShaderSource` where the name needs to distinguish text from a shader
+factory or instance. Annotate source properties, source-producing functions, and string parameters
+that accept shader code with `@Language("AGSL")`. The receiving parameter can supply the
+annotation for an inline literal. Prefer `const val` for fixed text when the initializer supports
+it. Use a function when Kotlin inputs determine the source.
+
+Format the AGSL as it appears in Kotlin. Keep fixed raw-string fragments at the left margin and use
+two spaces per shader block level. A simple embedded shader statement block can stay flush with the
+surrounding template. Indent complex blocks to show their nesting in the source. Use raw string
+templates for constants and for large programs with several fragments or inline substitutions.
+Use `trimIndent()` where it keeps an indented raw literal readable. The compiler can fold it for a
+fixed literal. Current Kotlin still rejects the call in a `const val` initializer. In a multiline
+concatenation, a leading `"" +` lets the Kotlin formatter align the pieces. Keep assembled shader
+behavior and control flow intact when changing source layout.
 
 ## Platform adapters
 

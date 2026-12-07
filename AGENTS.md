@@ -31,6 +31,8 @@ details in build configuration.
   identifiers, and string-based external names are exempt.
 - `gradle/libs.versions.toml` owns dependency and plugin versions. Add dependencies to the catalog;
   do not declare versions inline in build scripts.
+- Keep production AGSL in feature-specific shader files and identify shader source in declaration
+  names. Follow the [Backdrop shader source conventions](docs/backdrop/rendering-architecture.md#write-and-place-shader-source).
 - Source roots omit the longest common prefix of their package declarations from directory paths.
   Keep only subpackage suffix directories; a sole package becomes the source root prefix.
 - Compose-only utility modules use `top.ltfan.m3x.compose.<subject>` for both the Kotlin package

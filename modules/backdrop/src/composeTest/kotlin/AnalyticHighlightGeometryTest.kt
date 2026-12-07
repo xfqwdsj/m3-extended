@@ -20,6 +20,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import org.intellij.lang.annotations.Language
 import top.ltfan.m3x.backdrop.highlight.HighlightCompactSingleTilePixelBudget
 import top.ltfan.m3x.backdrop.highlight.HighlightTiles
 import top.ltfan.m3x.backdrop.highlight.createSdfBakeShader
@@ -130,8 +131,8 @@ class AnalyticHighlightGeometryTest : PlatformGraphicsTest() {
             BoundaryGeometry(
                 Outline.Rounded(RoundRect(Rect(4f, 1f, 48f, 39f), CornerRadius(14f))),
             )
-        val source = first.shaderFunctions(1) + probeMain()
-        assertEquals(source, second.shaderFunctions(1) + probeMain())
+        val source = first.shaderFunctions(1) + BoundaryProbeShader
+        assertEquals(source, second.shaderFunctions(1) + BoundaryProbeShader)
         val shader = RuntimeShader(source)
         val point = Offset(8.25f, 7.5f)
         first.configureShader(shader)
@@ -159,7 +160,7 @@ class AnalyticHighlightGeometryTest : PlatformGraphicsTest() {
             )
         for (unroll in listOf(false, true)) {
             val functions = convexBoundaryShaderFunctions(capacity, unrollSupportSearch = unroll)
-            val shader = RuntimeShader(functions + probeMain())
+            val shader = RuntimeShader(functions + BoundaryProbeShader)
             boundary.bindBoundary(shader, capacity, 0)
             for (point in points) {
                 shader.setFloatUniform("probePoint", point.x, point.y)
@@ -202,7 +203,7 @@ class AnalyticHighlightGeometryTest : PlatformGraphicsTest() {
         val capacity = shaderUniformCapacity(boundary.segmentCount)
         val points = listOf(Offset(32f, 32f), Offset(59.5f, 32f), Offset(65f, 48f))
         for (point in points) {
-            val shader = RuntimeShader(boundary.shaderFunctions(capacity) + probeMain())
+            val shader = RuntimeShader(boundary.shaderFunctions(capacity) + BoundaryProbeShader)
             boundary.bindBoundary(shader, capacity, groupSize = 0)
             shader.setFloatUniform("probePoint", point.x, point.y)
             assertShaderBoundary(boundary, shader, point, capacity)
@@ -212,7 +213,7 @@ class AnalyticHighlightGeometryTest : PlatformGraphicsTest() {
         assertEquals(8, groupSize)
         val functions = boundary.shaderFunctions(capacity, groupSize)
         for (point in points) {
-            val shader = RuntimeShader(functions + probeMain())
+            val shader = RuntimeShader(functions + BoundaryProbeShader)
             boundary.bindBoundary(shader, capacity, groupSize)
             shader.setFloatUniform("probePoint", point.x, point.y)
             assertShaderBoundary(boundary, shader, point, capacity, functions, groupSize)
@@ -308,14 +309,14 @@ class AnalyticHighlightGeometryTest : PlatformGraphicsTest() {
         assertTrue(boundary.isAnalytic)
         assertFalse(boundary.contains(point))
 
-        val shader = RuntimeShader(boundary.shaderFunctions(1) + containsProbeMain())
+        val shader = RuntimeShader(boundary.shaderFunctions(1) + ContainmentProbeShader)
         boundary.configureShader(shader)
         shader.setFloatUniform("probePoint", point.x, point.y)
         assertEquals(0f, render(shader)[0])
     }
 
     private fun assertGpuMatchesCpu(boundary: BoundaryGeometry, point: Offset) {
-        val shader = RuntimeShader(boundary.shaderFunctions(1) + probeMain())
+        val shader = RuntimeShader(boundary.shaderFunctions(1) + BoundaryProbeShader)
         boundary.configureShader(shader)
         shader.setFloatUniform("probePoint", point.x, point.y)
         assertShaderBoundary(boundary, shader, point)
@@ -335,7 +336,7 @@ class AnalyticHighlightGeometryTest : PlatformGraphicsTest() {
         assertEquals((expected.outwardNormal.x + 1f) * .5f, actual[1], .002f)
         assertEquals((expected.outwardNormal.y + 1f) * .5f, actual[2], .002f)
 
-        val positionShader = RuntimeShader(functions + positionProbeMain())
+        val positionShader = RuntimeShader(functions + PositionProbeShader)
         if (boundary.isAnalytic) boundary.configureShader(positionShader)
         else boundary.bindBoundary(positionShader, capacity, groupSize)
         positionShader.setFloatUniform("probePoint", point.x, point.y)
@@ -344,38 +345,41 @@ class AnalyticHighlightGeometryTest : PlatformGraphicsTest() {
         assertEquals(expected.position.y / 32f, position[1], .003f)
     }
 
-    private fun probeMain(): String =
-        """
-        uniform float2 probePoint;
-        half4 main(float2 coord) {
-          float2 closest;
-          float3 boundary = nearestBoundaryWithPosition(probePoint, closest);
-          return half4(boundary.x / 64.0, (boundary.y + 1.0) * 0.5,
-            (boundary.z + 1.0) * 0.5, 1.0);
-        }
-        """
-            .trimIndent()
-
-    private fun containsProbeMain(): String =
-        """
-        uniform float2 probePoint;
-        half4 main(float2 coord) {
-          return half4(containsPoint(probePoint) ? 1.0 : 0.0, 0.0, 0.0, 1.0);
-        }
-        """
-            .trimIndent()
-
-    private fun positionProbeMain(): String =
-        """
-        uniform float2 probePoint;
-        half4 main(float2 coord) {
-          float2 closest;
-          nearestBoundaryWithPosition(probePoint, closest);
-          return half4(closest.x / 32.0, closest.y / 32.0, 0.0, 1.0);
-        }
-        """
-            .trimIndent()
-
     private fun render(shader: RuntimeShader): FloatArray =
         renderTestShader(shader, 1, 1, premultiplied = false)
 }
+
+@Language("AGSL")
+private val BoundaryProbeShader =
+    """
+    uniform float2 probePoint;
+    half4 main(float2 coord) {
+      float2 closest;
+      float3 boundary = nearestBoundaryWithPosition(probePoint, closest);
+      return half4(boundary.x / 64.0, (boundary.y + 1.0) * 0.5,
+        (boundary.z + 1.0) * 0.5, 1.0);
+    }
+    """
+        .trimIndent()
+
+@Language("AGSL")
+private val ContainmentProbeShader =
+    """
+    uniform float2 probePoint;
+    half4 main(float2 coord) {
+      return half4(containsPoint(probePoint) ? 1.0 : 0.0, 0.0, 0.0, 1.0);
+    }
+    """
+        .trimIndent()
+
+@Language("AGSL")
+private val PositionProbeShader =
+    """
+    uniform float2 probePoint;
+    half4 main(float2 coord) {
+      float2 closest;
+      nearestBoundaryWithPosition(probePoint, closest);
+      return half4(closest.x / 32.0, closest.y / 32.0, 0.0, 1.0);
+    }
+    """
+        .trimIndent()

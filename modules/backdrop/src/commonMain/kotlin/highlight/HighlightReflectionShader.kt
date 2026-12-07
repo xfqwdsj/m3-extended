@@ -1,6 +1,7 @@
 package top.ltfan.m3x.backdrop.highlight
 
-import top.ltfan.m3x.backdrop.angleShader
+import org.intellij.lang.annotations.Language
+import top.ltfan.m3x.backdrop.AngleShader
 
 internal data class HighlightReflectionShader(
     val mode: HighlightEnvironment,
@@ -9,34 +10,36 @@ internal data class HighlightReflectionShader(
     val orderedControls: Boolean,
 )
 
-internal fun reflectionProfileFunctions(
+@Language("AGSL")
+internal fun reflectionProfileShaderFunctions(
     smoothstepProfile: Boolean,
     defaultProfileAbscissas: Boolean,
-): String =
+): String {
     if (smoothstepProfile) {
+        return """
+        float profileParameter(float x) { return x; }
+        float profilePosition(float t) { return t; }
+        float2 profileAtParameter(float t) {
+          return float2(t * t * (3.0 - 2.0 * t), 6.0 * t * (1.0 - t));
+        }
+        float2 profileHeightAndSlope(float x) { return profileAtParameter(x); }
+        float maximumProfileSlopeAt(float low, float high) {
+          float x = clamp(0.5, low, high);
+          return 6.0 * x * (1.0 - x);
+        }
+        float maximumProfileSlope(float low, float high) { return maximumProfileSlopeAt(low, high); }
+        float maximumSlopeParameter(float low, float high) { return clamp(0.5, low, high); }
+        float profileGradientProductBound(float maximumWidthSlope) {
+          return length(float2(0.888889, 0.632813 * maximumWidthSlope));
+        }
         """
-float profileParameter(float x) { return x; }
-float profilePosition(float t) { return t; }
-float2 profileAtParameter(float t) {
-  return float2(t * t * (3.0 - 2.0 * t), 6.0 * t * (1.0 - t));
-}
-float2 profileHeightAndSlope(float x) { return profileAtParameter(x); }
-float maximumProfileSlopeAt(float low, float high) {
-  float x = clamp(0.5, low, high);
-  return 6.0 * x * (1.0 - x);
-}
-float maximumProfileSlope(float low, float high) { return maximumProfileSlopeAt(low, high); }
-float maximumSlopeParameter(float low, float high) { return clamp(0.5, low, high); }
-float profileGradientProductBound(float maximumWidthSlope) {
-  return length(float2(0.888889, 0.632813 * maximumWidthSlope));
-}
-"""
-    } else {
-        """
+            .trimIndent()
+    }
+    return """
 float profileParameter(float x) {
   if (x <= 0.0 || x >= 1.0) return x;
   ${if (defaultProfileAbscissas) """
-  ${defaultProfileParameterSource("x")}
+  ${defaultProfileParameterShader("x")}
   return t;
 """ else """
   return backdropCurveParameter(x, profileCurve);
@@ -132,19 +135,20 @@ float profileGradientProductBound(float maximumWidthSlope) {
   return profileSlopeProductBound() * sqrt(1.0 + maximumWidthSlope * maximumWidthSlope);
 }
 """
-    }
+}
 
-internal fun reflectedHighlightSource(
-    geometry: String,
-    sdfSource: String,
-    nearestSource: String,
-    signedNearestSource: String,
-    widthUniforms: String,
-    widthValue: String,
-    profileUniforms: String,
-    profileFunctions: String,
-    gradientSource: String,
-    exclusionSource: String,
+@Language("AGSL")
+internal fun reflectedHighlightShader(
+    @Language("AGSL") geometryShaderFunctions: String,
+    @Language("AGSL") sdfGeometryShaderFunctions: String,
+    @Language("AGSL") nearestBoundaryShader: String,
+    @Language("AGSL") signedNearestBoundaryShader: String,
+    @Language("AGSL") widthUniformsShader: String,
+    @Language("AGSL") widthResponseShader: String,
+    @Language("AGSL") profileUniformsShader: String,
+    @Language("AGSL") profileShaderFunctions: String,
+    @Language("AGSL") widthGradientShader: String,
+    @Language("AGSL") exclusionShaderFunctions: String,
     reflection: HighlightReflectionShader,
     variableWidth: Boolean,
     conservativeReflectionCull: Boolean,
@@ -157,14 +161,13 @@ internal fun reflectedHighlightSource(
     val hasLightBand = reflection.mode == HighlightEnvironment.ParallelLightBand
     val hasContourColorSpread = reflection.hasContourColorSpread
     val projectedSamples = reflection.projectedSamples
-    val environmentContribution =
-        if (hasLightBand) ParallelLightBandContribution else PlaneEnvironmentContribution
+    val environmentContributionShader =
+        if (hasLightBand) ParallelLightBandContributionShader
+        else PlaneEnvironmentContributionShader
     return """
-$geometry
-$sdfSource
-
+$geometryShaderFunctions
+$sdfGeometryShaderFunctions
 $HighlightCurveShader
-
 uniform float4 tileBounds;
 uniform float width;
 uniform float height;
@@ -177,72 +180,56 @@ uniform float reflectionTint;
 uniform float maximumLuminanceGain;
 layout(color) uniform float4 srgbMidGray;
 uniform float reflectionDistance;
-${angleShader()}
+$AngleShader
 uniform float4 edgeBounds;
-$exclusionSource
-$profileUniforms
-$widthUniforms
-$ReflectionInputUniforms
+$exclusionShaderFunctions
+$profileUniformsShader
+$widthUniformsShader
+$ReflectionInputUniformsShader
 uniform int activeLightCount;
 uniform float2 lightDirections[$lightCapacity];
 uniform float4 lightColors[$lightCapacity];
-
-$profileFunctions
-
+$profileShaderFunctions
 float4 nearestBoundaryForHighlight(float2 p) {
-$nearestSource
+$nearestBoundaryShader
 }
-
 float4 signedNearestBoundaryForHighlight(float2 p) {
-$signedNearestSource
+$signedNearestBoundaryShader
 }
-
 float contourWidthScale(float2 normal) {
-$widthValue
+$widthResponseShader
 }
-
 float nearbyWidth(float2 p, float fallbackWidth) {
   float4 nearest = nearestBoundaryForHighlight(p);
   if (nearest.w < 0.5 || nearest.x > maximumBandWidth + 0.5) return fallbackWidth;
   return width * contourWidthScale(nearest.yz);
 }
-
-$gradientSource
-
+$widthGradientShader
 bool excludedAt(float2 outwardNormal) {
   return exclusionWeight(outwardNormal) == 0.0;
 }
-
 float luminance(float3 color) {
   return dot(color, float3(0.2126, 0.7152, 0.0722));
 }
-
 float maxChannel(float3 color) {
   return max(color.r, max(color.g, color.b));
 }
-
-$DestinationComposition
-
+$DestinationCompositionShader
 $HighlightColorSpaceShader
-
 float4 bevelOpticsWithProfile(float2 outward, float2 widthSlope, float bandWidth, float distance,
     float2 profile) {
   float depth = distance / bandWidth;
   float2 gradient = (-outward - depth * widthSlope) * (height * profile.y / bandWidth);
   return float4(normalize(float3(-gradient, 1.0)), height * profile.x);
 }
-
 float4 bevelOptics(float2 outward, float2 widthSlope, float bandWidth, float distance) {
   return bevelOpticsWithProfile(outward, widthSlope, bandWidth, distance,
       profileHeightAndSlope(distance / bandWidth));
 }
-
-
 float4 environmentLinear(float2 source, bool untagged) {
   float4 color = float4(destination.eval(source));
   return float4(color.a > 0.0 ? max(decodeHighlightColor(color.rgb / color.a, untagged), float3(0.0)) * color.a : float3(0.0), color.a);
 }
-
 float directionalLampResponse(float3 normal, float2 direction, float reflectance) {
   float lambert = max(dot(normal, float3(direction, 0.0)), 0.0);
   float3 halfway = float3(direction, 1.0) * 0.707106781;
@@ -250,40 +237,33 @@ float directionalLampResponse(float3 normal, float2 direction, float reflectance
   float specular = pow(max(dot(normal, halfway), 0.0), exponent) * (exponent + 2.0) / 34.0;
   return lambert * (diffuseGain + reflectance * specularGain * specular);
 }
-
 struct BevelReflection {
   float3 color;
   float energy;
   float tint;
 };
-
 BevelReflection sampleBevelReflection(float2 p, float2 outward, float4 optics, float reflectance, bool untagged) {
   float3 normal = optics.xyz;
   float surfaceHeight = optics.w;
   float3 reflection = float3(0.0);
   float reflectedEnergy = 0.0;
   float tintWeight = 0.0;
-$environmentContribution
+  $environmentContributionShader
   return BevelReflection(reflection, reflectedEnergy, tintWeight);
 }
-
 float3 reflectedRadiance(BevelReflection reflection) {
   return reflection.color * (reflection.energy / max(luminance(reflection.color), 0.000001));
 }
-
 float3 sampleBevelLamps(float3 normal, float reflectance) {
   float3 lamps = float3(0.0);
-
   for (int i = 0; i < $lightCapacity; ++i) {
     if (i >= activeLightCount) break;
     float amount = lightColors[i].a *
         directionalLampResponse(normal, lightDirections[i], reflectance);
     lamps += max(lightColors[i].rgb, float3(0.0)) * amount;
   }
-
   return lamps;
 }
-
 float4 shadeBevel(
   float2 p, float2 outward, float2 widthSlope, float bandWidth, float distance,
   float reflectance, float4 base, bool untagged
@@ -291,7 +271,7 @@ float4 shadeBevel(
   float4 optics = bevelOptics(outward, widthSlope, bandWidth, distance);
   BevelReflection reflection = sampleBevelReflection(p, outward, optics, reflectance, untagged);
   float3 lamps = sampleBevelLamps(optics.xyz, reflectance);
-${if (hasLightBand) """
+  ${if (hasLightBand) """
   return composeBevel(base, lamps + reflectedRadiance(reflection), reflection.color,
       float3(0.0), 0.0, reflection.tint, highlightOpacity);
 """ else """
@@ -299,14 +279,12 @@ ${if (hasLightBand) """
       reflection.energy, reflection.tint, highlightOpacity);
 """}
 }
-
 float4 shadeBevelLamps(float2 outward, float2 widthSlope, float bandWidth, float distance,
     float reflectance, float4 base) {
   float4 optics = bevelOptics(outward, widthSlope, bandWidth, distance);
   return composeBevel(base, sampleBevelLamps(optics.xyz, reflectance), float3(0.0),
       float3(0.0), 0.0, 0.0, highlightOpacity);
 }
-
 float projectedFootprintCdf(float value, float2 outward, float2 size) {
   float2 axes = abs(outward) * size;
   float span = axes.x + axes.y;
@@ -316,11 +294,9 @@ float projectedFootprintCdf(float value, float2 outward, float2 size) {
   float b = max(x - axes.y, 0.0);
   return clamp((x * x - a * a - b * b) / (2.0 * axes.x * axes.y), 0.0, 1.0);
 }
-
 float projectedPixelCdf(float value, float2 outward) {
   return projectedFootprintCdf(value, outward, float2(1.0));
 }
-
 float2 footprintTangentRange(float2 outward, float offset, float2 size) {
   float2 tangent = float2(-outward.y, outward.x);
   float2 range = float2(-2.0, 2.0);
@@ -334,18 +310,15 @@ float2 footprintTangentRange(float2 outward, float offset, float2 size) {
   }
   return range;
 }
-
 float2 pixelTangentRange(float2 outward, float offset) {
   return footprintTangentRange(outward, offset, float2(1.0));
 }
-
 float maximumBevelGradient(float2 outward, float2 widthSlope, float bandWidth, float low, float high) {
   float2 first = -outward - (low / bandWidth) * widthSlope;
   float2 last = -outward - (high / bandWidth) * widthSlope;
   return height / bandWidth * maximumProfileSlope(low / bandWidth, high / bandWidth) *
       max(length(first), length(last));
 }
-
 bool bevelCanReflect(float2 outward, float2 widthSlope, float bandWidth, float low, float high) {
   float maxSlope = maximumBevelGradient(outward, widthSlope, bandWidth, low, high) * 1.0001;
   if (maxSlope <= 1.0) return false;
@@ -353,7 +326,6 @@ bool bevelCanReflect(float2 outward, float2 widthSlope, float bandWidth, float l
   float minHeight = height * max(0.0, profileHeightAndSlope(low / bandWidth).x - 0.00005);
   return 2.0 * minHeight < reflectionDistance * (maxSlope - 1.0 / maxSlope);
 }
-
 bool bevelCanReflectAt(float2 outward, float2 widthSlope, float bandWidth, float low, float high,
     float lowParameter, float highParameter) {
   float2 first = -outward - (low / bandWidth) * widthSlope;
@@ -365,15 +337,12 @@ bool bevelCanReflectAt(float2 outward, float2 widthSlope, float bandWidth, float
   float minHeight = height * max(0.0, profileAtParameter(lowParameter).x - 0.00005);
   return 2.0 * minHeight < reflectionDistance * (maxSlope - 1.0 / maxSlope);
 }
-
-${if (hasContourColorSpread) ContourColorSpreadSource else ""}
-
+${if (hasContourColorSpread) ContourColorSpreadShader else ""}
 ${when {
     !hasPlane -> ""
-    projectedSamples == 0 -> FullReflectionFootprint
-    else -> projectedReflectionFootprint(projectedSamples, hasContourColorSpread)
+    projectedSamples == 0 -> FullReflectionFootprintShader
+    else -> projectedReflectionFootprintShader(projectedSamples, hasContourColorSpread)
 }}
-
 half4 shadeAt(float2 coord) {
   half4 base = destination.eval(coord);
   float2 p = coord - origin;
@@ -387,7 +356,6 @@ half4 shadeAt(float2 coord) {
   float distance = nearest.x;
   if (distance < footprint && !containsPoint(p)) distance = -distance;
   if (excludedAt(outward)) return base;
-
   // Untagged sRGB targets leave the color transform of the known mid-gray at 0.5.
   bool untagged = toLinearSrgb(srgbMidGray.rgb).r > 0.4;
   float alpha = float(base.a);
@@ -401,10 +369,9 @@ half4 shadeAt(float2 coord) {
   float coveredEnd = min(bandWidth, pixelEnd);
   float coveredLength = coveredEnd - coveredStart;
   if (coveredLength <= 0.0) return base;
-${coveredPixelShading(hasLightBand, hasPlane, projectedSamples, hasContourColorSpread,
+  ${coveredPixelShadingShader(hasLightBand, hasPlane, projectedSamples, hasContourColorSpread,
     conservativeReflectionCull, variableWidth, segmentCapacity, edgeSamples, interiorSamples,)}
 }
-
 half4 main(float2 coord) {
   float2 p = coord - origin;
   if (
@@ -418,7 +385,8 @@ half4 main(float2 coord) {
 """
 }
 
-private fun coveredPixelShading(
+@Language("AGSL")
+private fun coveredPixelShadingShader(
     hasLightBand: Boolean,
     hasPlane: Boolean,
     projectedSamples: Int,
@@ -431,103 +399,101 @@ private fun coveredPixelShading(
 ): String {
     if (hasLightBand) {
         return """
-  bool interior = bandWidth >= 4.0 && distance >= footprint && pixelEnd <= bandWidth;
-  if (interior && $interiorSamples == 1) {
-    return encodeBevel(
-        shadeBevel(p, outward, widthSlope, bandWidth, distance, reflectance, linearBase, untagged),
-        untagged);
-  }
-  int sampleCount = interior ? $interiorSamples : $edgeSamples;
-  float bandStep = coveredLength / float(sampleCount);
-  float4 bandSum = float4(0.0);
-  float bandCovered = 0.0;
-  for (int i = 0; i < ${maxOf(edgeSamples, interiorSamples)}; ++i) {
-    if (i >= sampleCount) break;
-    float start = coveredStart + float(i) * bandStep;
-    float end = start + bandStep;
-    float sampleDistance = (start + end) * 0.5;
-    float weight = projectedPixelCdf(end - distance, outward) - projectedPixelCdf(start - distance, outward);
-    float2 samplePoint = p - outward * (sampleDistance - distance);
-    bandSum += shadeBevel(samplePoint, outward, widthSlope, bandWidth, sampleDistance,
-        reflectance, linearBase, untagged) * weight;
-    bandCovered += weight;
-  }
-  float bandInside = 1.0 - projectedPixelCdf(-distance, outward);
-  return encodeBevel((bandSum + linearBase * max(bandInside - bandCovered, 0.0)) /
-      max(bandInside, 0.000001), untagged);
+bool interior = bandWidth >= 4.0 && distance >= footprint && pixelEnd <= bandWidth;
+if (interior && $interiorSamples == 1) {
+  return encodeBevel(
+      shadeBevel(p, outward, widthSlope, bandWidth, distance, reflectance, linearBase, untagged),
+      untagged);
+}
+int sampleCount = interior ? $interiorSamples : $edgeSamples;
+float bandStep = coveredLength / float(sampleCount);
+float4 bandSum = float4(0.0);
+float bandCovered = 0.0;
+for (int i = 0; i < ${maxOf(edgeSamples, interiorSamples)}; ++i) {
+  if (i >= sampleCount) break;
+  float start = coveredStart + float(i) * bandStep;
+  float end = start + bandStep;
+  float sampleDistance = (start + end) * 0.5;
+  float weight = projectedPixelCdf(end - distance, outward) - projectedPixelCdf(start - distance, outward);
+  float2 samplePoint = p - outward * (sampleDistance - distance);
+  bandSum += shadeBevel(samplePoint, outward, widthSlope, bandWidth, sampleDistance,
+      reflectance, linearBase, untagged) * weight;
+  bandCovered += weight;
+}
+float bandInside = 1.0 - projectedPixelCdf(-distance, outward);
+return encodeBevel((bandSum + linearBase * max(bandInside - bandCovered, 0.0)) /
+    max(bandInside, 0.000001), untagged);
 """
     }
-    val reflectionComposition =
+    val reflectionCompositionShader =
         if (hasPlane) {
-            val shading =
+            val shadingShader =
                 if (projectedSamples == 0) {
-                    val lampLevel =
-                        if (hasContourColorSpread) "    float lampLevel = luminance(direct.rgb);\n"
+                    val lampLevelShader =
+                        if (hasContourColorSpread) "float lampLevel = luminance(direct.rgb);"
                         else ""
-                    lampLevel +
-                        FullReflectionComposition +
+                    lampLevelShader +
+                        FullReflectionCompositionShader +
                         if (hasContourColorSpread) {
                             """
-    float middle = (coveredStart + coveredEnd) * 0.5;
-    float coverage = (projectedPixelCdf(coveredEnd - distance, outward) -
-        projectedPixelCdf(coveredStart - distance, outward)) /
-        max(1.0 - projectedPixelCdf(-distance, outward), 0.000001);
-    direct = finishContourColorSpread(p - outward * (middle - distance), outward,
-        bevelOptics(outward, widthSlope, bandWidth, middle), middle / bandWidth, reflectance,
-        linearBase, direct, lampLevel,
-        0.0, 0.0, coverage, untagged, highlightOpacity);
-"""
+                            float middle = (coveredStart + coveredEnd) * 0.5;
+                            float coverage = (projectedPixelCdf(coveredEnd - distance, outward) -
+                                projectedPixelCdf(coveredStart - distance, outward)) /
+                                max(1.0 - projectedPixelCdf(-distance, outward), 0.000001);
+                            direct = finishContourColorSpread(p - outward * (middle - distance), outward,
+                                bevelOptics(outward, widthSlope, bandWidth, middle), middle / bandWidth, reflectance,
+                                linearBase, direct, lampLevel,
+                                0.0, 0.0, coverage, untagged, highlightOpacity);
+                            """
+                                .trimIndent()
                         } else ""
                 } else
-                    "    direct = shadeProjectedReflection(p, outward, widthSlope, bandWidth, distance, " +
+                    "direct = shadeProjectedReflection(p, outward, widthSlope, bandWidth, distance, " +
                         "coveredStart, coveredEnd, reflectance, linearBase, direct, untagged, highlightOpacity);"
-            """
-  if (!noReflection) {
-$shading
-  }
-"""
+            "if (!noReflection) { $shadingShader }"
         } else ""
     return """
-  // Stable tangent samples and signed-distance Lipschitz bound their distance from the center.
-  float distanceMargin = 1.54 + 0.000001907349 * ($segmentCapacity.0 + 4.0) *
-      max(geometryScale, max(abs(p.x), abs(p.y)) + 1.0);
-  bool globalNoReflection = $conservativeReflectionCull && distance > distanceMargin &&
-      distance - distanceMargin > height * profileGradientProductBound(maximumBandWidth * 0.25) * 1.001;
-  bool noReflection = $hasPlane && (globalNoReflection ||
-      (!$variableWidth && !bevelCanReflect(outward, widthSlope, bandWidth, coveredStart, coveredEnd)));
-  if (noReflection && $interiorSamples == 1 && bandWidth >= 4.0 &&
-      distance >= footprint && pixelEnd <= bandWidth) {
-    return encodeBevel(
-        shadeBevel(p, outward, widthSlope, bandWidth, distance, reflectance, linearBase, untagged),
-        untagged);
+// Stable tangent samples and signed-distance Lipschitz bound their distance from the center.
+float distanceMargin = 1.54 + 0.000001907349 * ($segmentCapacity.0 + 4.0) *
+    max(geometryScale, max(abs(p.x), abs(p.y)) + 1.0);
+bool globalNoReflection = $conservativeReflectionCull && distance > distanceMargin &&
+    distance - distanceMargin > height * profileGradientProductBound(maximumBandWidth * 0.25) * 1.001;
+bool noReflection = $hasPlane && (globalNoReflection ||
+    (!$variableWidth && !bevelCanReflect(outward, widthSlope, bandWidth, coveredStart, coveredEnd)));
+if (noReflection && $interiorSamples == 1 && bandWidth >= 4.0 &&
+    distance >= footprint && pixelEnd <= bandWidth) {
+  return encodeBevel(
+      shadeBevel(p, outward, widthSlope, bandWidth, distance, reflectance, linearBase, untagged),
+      untagged);
+}
+float4 direct;
+bool interior = bandWidth >= 4.0 && distance >= footprint && pixelEnd <= bandWidth;
+if (interior && $interiorSamples == 1) {
+  direct = shadeBevelLamps(outward, widthSlope, bandWidth, distance, reflectance, linearBase);
+} else {
+  int sampleCount = interior ? $interiorSamples : $edgeSamples;
+  float step = coveredLength / float(sampleCount);
+  float4 sum = float4(0.0);
+  float covered = 0.0;
+  for (int i = 0; i < ${maxOf(edgeSamples, interiorSamples)}; ++i) {
+    if (i >= sampleCount) break;
+    float start = coveredStart + float(i) * step;
+    float end = start + step;
+    float sampleDistance = (start + end) * 0.5;
+    float weight = projectedPixelCdf(end - distance, outward) - projectedPixelCdf(start - distance, outward);
+    sum += shadeBevelLamps(outward, widthSlope, bandWidth, sampleDistance, reflectance, linearBase) * weight;
+    covered += weight;
   }
-  float4 direct;
-  bool interior = bandWidth >= 4.0 && distance >= footprint && pixelEnd <= bandWidth;
-  if (interior && $interiorSamples == 1) {
-    direct = shadeBevelLamps(outward, widthSlope, bandWidth, distance, reflectance, linearBase);
-  } else {
-    int sampleCount = interior ? $interiorSamples : $edgeSamples;
-    float step = coveredLength / float(sampleCount);
-    float4 sum = float4(0.0);
-    float covered = 0.0;
-    for (int i = 0; i < ${maxOf(edgeSamples, interiorSamples)}; ++i) {
-      if (i >= sampleCount) break;
-      float start = coveredStart + float(i) * step;
-      float end = start + step;
-      float sampleDistance = (start + end) * 0.5;
-      float weight = projectedPixelCdf(end - distance, outward) - projectedPixelCdf(start - distance, outward);
-      sum += shadeBevelLamps(outward, widthSlope, bandWidth, sampleDistance, reflectance, linearBase) * weight;
-      covered += weight;
-    }
-    float inside = 1.0 - projectedPixelCdf(-distance, outward);
-    direct = (sum + linearBase * max(inside - covered, 0.0)) / max(inside, 0.000001);
-  }
-$reflectionComposition
-  return encodeBevel(direct, untagged);
+  float inside = 1.0 - projectedPixelCdf(-distance, outward);
+  direct = (sum + linearBase * max(inside - covered, 0.0)) / max(inside, 0.000001);
+}
+$reflectionCompositionShader
+return encodeBevel(direct, untagged);
 """
 }
 
-private const val FullReflectionFootprint =
+@Language("AGSL")
+private const val FullReflectionFootprintShader =
     """
 struct FootprintGeometry {
   float2 point;
@@ -537,13 +503,11 @@ struct FootprintGeometry {
   float distance;
   float reflectance;
 };
-
 bool sameFootprintOptics(FootprintGeometry first, FootprintGeometry second) {
   return first.outward.x == second.outward.x && first.outward.y == second.outward.y &&
       first.slope.x == second.slope.x && first.slope.y == second.slope.y &&
       first.bandWidth == second.bandWidth && first.reflectance == second.reflectance;
 }
-
 FootprintGeometry footprintGeometry(float2 point) {
   float4 nearest = signedNearestBoundaryForHighlight(point);
   float2 outward = nearest.yz;
@@ -553,7 +517,6 @@ FootprintGeometry footprintGeometry(float2 point) {
   return FootprintGeometry(point, outward, widthGradient(point, outward, localWidth),
       localWidth, signedDistance, reflectance);
 }
-
 bool footprintCanReflect(FootprintGeometry geometry, float2 center, float margin) {
   if (geometry.bandWidth <= 0.0) return false;
   float distance = geometry.distance - dot(center - geometry.point, geometry.outward);
@@ -562,7 +525,6 @@ bool footprintCanReflect(FootprintGeometry geometry, float2 center, float margin
   float high = min(geometry.bandWidth, distance + radius);
   return low < high && bevelCanReflect(geometry.outward, geometry.slope, geometry.bandWidth, low, high);
 }
-
 float3 reflectionFootprintPointWithOptics(float2 p, float2 outward, float distance, float depth, float4 optics) {
   float2 point = p - outward * (depth - distance);
   float3 reflected = reflect(float3(0.0, 0.0, -1.0), optics.xyz);
@@ -571,14 +533,12 @@ float3 reflectionFootprintPointWithOptics(float2 p, float2 outward, float distan
   if (length(offset) >= reflectionDistance) return float3(0.0);
   return float3(point + offset, 1.0);
 }
-
 struct FootprintIntegral {
   float4 difference;
   float tint;
   float tintSquare;
   float coverage;
 };
-
 FootprintIntegral shadeReflectionPatch(FootprintGeometry geometry, float2 size, float4 base, bool untagged) {
   float2 p = geometry.point;
   float2 outward = geometry.outward;
@@ -596,7 +556,6 @@ FootprintIntegral shadeReflectionPatch(FootprintGeometry geometry, float2 size, 
       !bevelCanReflect(outward, geometry.slope, geometry.bandWidth, low, high)) {
     return FootprintIntegral(float4(0.0), 0.0, 0.0, inside);
   }
-
   int node = 1;
   int level = 0;
   float span = high - low;
@@ -672,7 +631,6 @@ FootprintIntegral shadeReflectionPatch(FootprintGeometry geometry, float2 size, 
   }
   return FootprintIntegral(sum, tint, tintSquare, inside);
 }
-
 FootprintIntegral shadeChangedGeometry(float2 p, float2 outward, float4 base, bool untagged) {
   float4 total = float4(0.0);
   float tint = 0.0;
@@ -695,7 +653,6 @@ FootprintIntegral shadeChangedGeometry(float2 p, float2 outward, float4 base, bo
   }
   return FootprintIntegral(total, tint, tintSquare, inside);
 }
-
 FootprintIntegral shadeReflectionFootprint(
   float2 p, float2 outward, float2 widthSlope, float bandWidth, float distance,
   float coveredStart, float coveredEnd, float4 base, bool untagged
@@ -844,44 +801,45 @@ FootprintIntegral shadeReflectionFootprint(
   float interiorWeight = 1.0 - projectedPixelCdf(-distance, outward);
   return FootprintIntegral(sum, tint, tintSquare, interiorWeight);
 }
-
 """
 
-private const val FullReflectionComposition =
+@Language("AGSL")
+private const val FullReflectionCompositionShader =
     """
-    FootprintIntegral reflected = shadeReflectionFootprint(p, outward, widthSlope, bandWidth, distance,
-        coveredStart, coveredEnd, linearBase, untagged);
-    float4 result = direct + reflected.difference / max(reflected.coverage, 0.000001);
-    float baseLevel = luminance(linearBase.rgb / max(linearBase.a, 0.000001));
-    float premultipliedLevel = luminance(result.rgb);
-    float limit = max(luminance(linearBase.rgb), 0.0) + maximumLuminanceGain * highlightOpacity;
-    if (premultipliedLevel > limit + 0.000001) {
-      float3 chroma = result.rgb - premultipliedLevel;
-      float peak = max(maxChannel(result.rgb), max(1.0, maxChannel(linearBase.rgb / max(linearBase.a, 0.000001))) * result.a);
-      float scale = clamp(min(gamutScale(chroma.r, limit, peak),
-          min(gamutScale(chroma.g, limit, peak), gamutScale(chroma.b, limit, peak))), 0.0, 1.0);
-      result.rgb = float3(limit) + chroma * scale;
-    }
-    float meanTint = reflected.tint / max(reflected.coverage, 0.000001);
-    float pale = smoothstep(0.65, 0.9, baseLevel);
-    if (pale > 0.0 && meanTint > 0.0 && result.a > 0.0) {
-      float meanSquare = reflected.tintSquare / max(reflected.coverage, 0.000001);
-      // Preserve sparse reflection hue on pale surfaces without changing luminance.
-      float tintGain = mix(1.0, min(meanSquare / (meanTint * meanTint), 6.0), pale);
-      float3 lampColor = direct.rgb / max(direct.a, 0.000001);
-      float3 color = result.rgb / result.a;
-      float level = luminance(color);
-      float3 lampChroma = lampColor - luminance(lampColor);
-      float3 chroma = lampChroma + (color - level - lampChroma) * tintGain;
-      float peak = max(maxChannel(color), max(1.0, maxChannel(linearBase.rgb / max(linearBase.a, 0.000001))));
-      float scale = clamp(min(gamutScale(chroma.r, level, peak),
-          min(gamutScale(chroma.g, level, peak), gamutScale(chroma.b, level, peak))), 0.0, 1.0);
-      result.rgb = (float3(level) + chroma * scale) * result.a;
-    }
-    direct = result;
+FootprintIntegral reflected = shadeReflectionFootprint(p, outward, widthSlope, bandWidth, distance,
+    coveredStart, coveredEnd, linearBase, untagged);
+float4 result = direct + reflected.difference / max(reflected.coverage, 0.000001);
+float baseLevel = luminance(linearBase.rgb / max(linearBase.a, 0.000001));
+float premultipliedLevel = luminance(result.rgb);
+float limit = max(luminance(linearBase.rgb), 0.0) + maximumLuminanceGain * highlightOpacity;
+if (premultipliedLevel > limit + 0.000001) {
+  float3 chroma = result.rgb - premultipliedLevel;
+  float peak = max(maxChannel(result.rgb), max(1.0, maxChannel(linearBase.rgb / max(linearBase.a, 0.000001))) * result.a);
+  float scale = clamp(min(gamutScale(chroma.r, limit, peak),
+      min(gamutScale(chroma.g, limit, peak), gamutScale(chroma.b, limit, peak))), 0.0, 1.0);
+  result.rgb = float3(limit) + chroma * scale;
+}
+float meanTint = reflected.tint / max(reflected.coverage, 0.000001);
+float pale = smoothstep(0.65, 0.9, baseLevel);
+if (pale > 0.0 && meanTint > 0.0 && result.a > 0.0) {
+  float meanSquare = reflected.tintSquare / max(reflected.coverage, 0.000001);
+  // Preserve sparse reflection hue on pale surfaces without changing luminance.
+  float tintGain = mix(1.0, min(meanSquare / (meanTint * meanTint), 6.0), pale);
+  float3 lampColor = direct.rgb / max(direct.a, 0.000001);
+  float3 color = result.rgb / result.a;
+  float level = luminance(color);
+  float3 lampChroma = lampColor - luminance(lampColor);
+  float3 chroma = lampChroma + (color - level - lampChroma) * tintGain;
+  float peak = max(maxChannel(color), max(1.0, maxChannel(linearBase.rgb / max(linearBase.a, 0.000001))));
+  float scale = clamp(min(gamutScale(chroma.r, level, peak),
+      min(gamutScale(chroma.g, level, peak), gamutScale(chroma.b, level, peak))), 0.0, 1.0);
+  result.rgb = (float3(level) + chroma * scale) * result.a;
+}
+direct = result;
 """
 
-private fun projectedReflectionFootprint(
+@Language("AGSL")
+private fun projectedReflectionFootprintShader(
     projectedSamples: Int,
     hasContourColorSpread: Boolean,
 ): String =
@@ -892,32 +850,27 @@ struct ProjectedProjection {
   float2 numerator;
   float denominator;
 };
-
 ProjectedProjection projectBevel(float2 outward, float2 widthSlope, float width, float t) {
   float depth = width * profilePosition(t);
   float4 optics = bevelOpticsWithProfile(outward, widthSlope, width, depth, profileAtParameter(t));
   float3 ray = reflect(float3(0.0, 0.0, -1.0), optics.xyz);
   return ProjectedProjection(depth, optics.z, optics.w * ray.xy, -ray.z);
 }
-
 bool clipProjectedRange(float atStart, float atEnd, inout float2 range) {
   if (atStart < 0.0 && atEnd < 0.0) return false;
   if (atStart < 0.0) range.x = max(range.x, atStart / (atStart - atEnd));
   if (atEnd < 0.0) range.y = min(range.y, atStart / (atStart - atEnd));
   return range.x < range.y;
 }
-
 // Convert distance along the projected segment back to the fraction of the bevel it covers.
 float projectedDepthFraction(float s, float w0, float w1) {
   return (s * w0) / mix(w1, w0, s);
 }
-
 struct ProjectedReflection {
   float3 radiance;
   float3 tintColor;
   float hueWeight;
 };
-
 float4 sampleProjectedSource(float2 hit, float2 outward, bool mayHitShape, bool untagged) {
   float2 source = hit + reflectionOrigin;
   if (source.x < reflectionBounds.x || source.y < reflectionBounds.y ||
@@ -926,7 +879,6 @@ float4 sampleProjectedSource(float2 hit, float2 outward, bool mayHitShape, bool 
       hit.x <= edgeBounds.z && hit.y <= edgeBounds.w && containsPoint(hit)) return float4(0.0);
   return environmentLinear(source, untagged);
 }
-
 float2 projectedHalfMoment(float lo, float hi, float center, float lower, float span,
     float uLow, float uHigh, float tentSlope) {
   if (hi <= lo) return float2(0.0);
@@ -945,7 +897,6 @@ float2 projectedHalfMoment(float lo, float hi, float center, float lower, float 
       a3 * length * length2 * length2 / 80.0;
   return float2(weight, moment);
 }
-
 float2 projectedCellMoment(float center, float lower, float upper, float uLow, float uHigh) {
   float span = max(upper - lower, 0.000001);
   return projectedHalfMoment(max(lower, center - 1.0), min(upper, center), center, lower, span,
@@ -953,7 +904,6 @@ float2 projectedCellMoment(float center, float lower, float upper, float uLow, f
       projectedHalfMoment(max(lower, center), min(upper, center + 1.0), center, lower, span,
           uLow, uHigh, -1.0);
 }
-
 void accumulateProjectedReflection(
     float4 texel, float travel, float fresnel, float reflectance, float coverage,
     inout ProjectedReflection sum) {
@@ -964,7 +914,6 @@ void accumulateProjectedReflection(
   sum.tintColor += color * mass;
   sum.hueWeight += mass;
 }
-
 void integrateProjectedSegment(
     ProjectedProjection a, ProjectedProjection b, float2 edge, float2 outward, float centerDepth,
     float reflectance, float inside, bool untagged, inout ProjectedReflection sum) {
@@ -974,7 +923,6 @@ void integrateProjectedSegment(
   if (!clipProjectedRange(a.denominator - 0.000001, b.denominator - 0.000001, valid) ||
       !clipProjectedRange(reflectionDistance * a.denominator - length(a.numerator),
           reflectionDistance * b.denominator - length(b.numerator), valid)) return;
-
   float2 depth = mix(float2(a.depth), float2(b.depth), valid);
   float2 w = mix(float2(a.denominator), float2(b.denominator), valid);
   float2 pointA = edge - outward * depth.x;
@@ -996,7 +944,6 @@ void integrateProjectedSegment(
       !clipProjectedRange(upper.x - sourceA.x, upper.x - sourceB.x, range) ||
       !clipProjectedRange(sourceA.y - lower.y, sourceB.y - lower.y, range) ||
       !clipProjectedRange(upper.y - sourceA.y, upper.y - sourceB.y, range)) return;
-
   float2 startHit = mix(hitA, hitB, range.x);
   float2 endHit = mix(hitA, hitB, range.y);
   float2 delta = endHit - startHit;
@@ -1048,7 +995,6 @@ void integrateProjectedSegment(
     accumulateProjectedReflection(texel, travel, fresnel, reflectance, coverage, sum);
   }
 }
-
 float4 shadeProjectedReflection(float2 p, float2 outward, float2 widthSlope, float width, float distance,
     float low, float high, float reflectance, float4 base, float4 direct, bool untagged, float opacity) {
   if (reflectionDistance <= 0.0) return direct;
@@ -1056,7 +1002,6 @@ float4 shadeProjectedReflection(float2 p, float2 outward, float2 widthSlope, flo
   float begin = profileParameter(low / width);
   float end = profileParameter(high / width);
   if (!bevelCanReflectAt(outward, widthSlope, width, low, high, begin, end)) return direct;
-
   ProjectedProjection first = projectBevel(outward, widthSlope, width, begin);
   ProjectedProjection last = projectBevel(outward, widthSlope, width, end);
   first.depth = low;
@@ -1077,7 +1022,7 @@ float4 shadeProjectedReflection(float2 p, float2 outward, float2 widthSlope, flo
       (1.0 - smoothstep(0.0, 0.15, turn));
   if (resolved >= 1.0) {
     // Resolved footprints use the original 3D ray at the pixel center.
-${if (hasContourColorSpread) """
+    ${if (hasContourColorSpread) """
     return finishContourColorSpread(p, outward,
         bevelOptics(outward, widthSlope, width, distance), distance / width, reflectance,
         base, direct, luminance(direct.rgb),
@@ -1086,7 +1031,6 @@ ${if (hasContourColorSpread) """
     return shadeBevel(p, outward, widthSlope, width, distance, reflectance, base, untagged);
 """}
   }
-
   ProjectedReflection reflection = ProjectedReflection(float3(0.0), float3(0.0), 0.0);
   bool turns = peak > begin && peak < end;
   // Split at an interior turning point so that a narrow reflected interval cannot be skipped.
@@ -1104,7 +1048,6 @@ ${if (hasContourColorSpread) """
     if (i + 1 == pieces) break;
     left = right;
   }
-
   float4 result = direct;
   float energy = luminance(reflection.radiance);
   if (reflection.hueWeight > 0.0 || energy > 0.0) {
@@ -1128,7 +1071,7 @@ ${if (hasContourColorSpread) """
       result.rgb = float3(limit) + chroma * scale;
     }
   }
-${if (hasContourColorSpread) """
+  ${if (hasContourColorSpread) """
   float middle = mix((low + high) * 0.5, distance, resolved);
   return finishContourColorSpread(p - outward * (middle - distance), outward,
       bevelOptics(outward, widthSlope, width, middle), middle / width, reflectance,
@@ -1144,7 +1087,8 @@ ${if (hasContourColorSpread) """
 }
 """
 
-private const val PlaneEnvironmentContribution =
+@Language("AGSL")
+private const val PlaneEnvironmentContributionShader =
     """
 float3 view = float3(0.0, 0.0, -1.0);
 float3 reflected = reflect(view, normal);
@@ -1181,7 +1125,8 @@ if (surfaceHeight > 0.000001 && reflected.z < -0.000001) {
 }
 """
 
-private const val ParallelLightBandContribution =
+@Language("AGSL")
+private const val ParallelLightBandContributionShader =
     """
 float2 source = p + reflectionOrigin;
 if (source.x < reflectionBounds.x || source.y < reflectionBounds.y ||
@@ -1200,7 +1145,8 @@ if (band.a > 0.0 && reflectionDistance > 0.0) {
 }
 """
 
-private const val ReflectionInputUniforms =
+@Language("AGSL")
+private const val ReflectionInputUniformsShader =
     """
 uniform shader destination;
 uniform float2 reflectionOrigin;
@@ -1208,20 +1154,19 @@ uniform float4 reflectionBounds;
 uniform float highlightOpacity;
 """
 
-private const val DestinationComposition =
+@Language("AGSL")
+private const val DestinationCompositionShader =
     """
 float gamutScale(float chroma, float level, float peak) {
   if (chroma > 0.0) return (peak - level) / chroma;
   if (chroma < 0.0) return level / -chroma;
   return 1.0;
 }
-
 float softLimitGain(float gain, float limit) {
   float knee = limit * 0.5;
   float excess = max(gain - knee, 0.0);
   return min(gain, knee) + knee * (excess / max(knee + excess, 0.000001));
 }
-
 float4 composeBevel(
   float4 base, float3 lamps, float3 reflected, float3 reflectionLight,
   float energy, float tint, float opacity
@@ -1229,7 +1174,6 @@ float4 composeBevel(
   float lampLevel = luminance(lamps);
   float added = lampLevel + energy;
   if (added <= 0.0 && tint <= 0.0) return base;
-
   float alpha = base.a;
   float3 original = base.rgb / max(alpha, 0.000001);
   float level = max(luminance(original), 0.0);
@@ -1246,7 +1190,6 @@ float4 composeBevel(
   float3 reflectedChroma = (reflected - reflectedLevel) * tintScale;
   float3 chroma = mix(original - level, reflectedChroma, tint);
   chroma += (lamps - lampLevel) * lampScale;
-
   float peak = max(basePeak, level + max(added - 1.0, 0.0));
   float headroom = max(peak - lampTarget, 0.0);
   // Spend part of the remaining headroom on the positive channels of the reflected hue.
@@ -1257,7 +1200,6 @@ float4 composeBevel(
   float scale = clamp(min(gamutScale(chroma.r, target, peak),
       min(gamutScale(chroma.g, target, peak), gamutScale(chroma.b, target, peak))), 0.0, 1.0);
   float3 color = float3(target) + chroma * scale;
-
   // A translucent surface also carries the light over its uncovered portion.
   float3 emission = lamps * lampScale + reflectionLight * (reflectedLift / max(energy, 0.000001));
   float glowAlpha = clamp(maxChannel(emission), 0.0, 1.0);
@@ -1266,10 +1208,10 @@ float4 composeBevel(
 }
 """
 
-private const val ContourColorSpreadSource =
+@Language("AGSL")
+private const val ContourColorSpreadShader =
     """
 uniform float contourColorSpread;
-
 float3 contourPlaneHit(float2 p, float4 optics) {
   float3 ray = reflect(float3(0.0, 0.0, -1.0), optics.xyz);
   if (optics.w <= 0.000001 || ray.z >= -0.000001) return float3(p, -1.0);
@@ -1277,7 +1219,6 @@ float3 contourPlaneHit(float2 p, float4 optics) {
   float travel = length(offset);
   return float3(p + offset, travel < reflectionDistance ? travel : -1.0);
 }
-
 float4 contourSource(float2 hit, bool untagged) {
   float2 source = hit + reflectionOrigin;
   if (source.x < reflectionBounds.x || source.y < reflectionBounds.y ||
@@ -1286,11 +1227,9 @@ float4 contourSource(float2 hit, bool untagged) {
       hit.y >= edgeBounds.y && hit.y <= edgeBounds.w && containsPoint(hit)) return float4(0.0);
   return environmentLinear(source, untagged);
 }
-
 float3 contourColor(float4 sample, float3 fallback) {
   return sample.a > 0.000001 ? sample.rgb / sample.a : fallback;
 }
-
 float4 finishContourColorSpread(float2 p, float2 outward, float4 optics, float depth, float reflectance,
     float4 base, float4 result, float lampLevel, float resolved, float integratedWeight,
     float coverage, bool untagged, float opacity) {
@@ -1315,7 +1254,6 @@ float4 finishContourColorSpread(float2 p, float2 outward, float4 optics, float d
     result = mix(result, sharp, resolved);
   }
   if (result.a <= 0.000001) return result;
-
   float2 reach = float2(-outward.y, outward.x) * contourColorSpread;
   float3 core = contourColor(center, float3(0.0));
   float3 farLeft = contourColor(contourSource(hit.xy - 2.0 * reach, untagged), core);

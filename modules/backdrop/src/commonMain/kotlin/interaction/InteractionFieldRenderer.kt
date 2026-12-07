@@ -230,15 +230,3 @@ internal class InteractionFieldRenderer {
         capacity = next
     }
 }
-
-internal fun interactionInteriorShader(capacity: Int): String =
-    """
-${interactionFieldShader(capacity)}
-uniform float opacity;
-half4 main(float2 coord) {
-  float4 field = interactionField(coord);
-  float alpha = opacity * field.a;
-  // The field is linear; convert it to the target working color space before output.
-  return half4(fromLinearSrgb(field.rgb) * alpha, alpha);
-}
-"""

@@ -2,16 +2,17 @@ package top.ltfan.m3x.backdrop.highlight
 
 import androidx.compose.ui.geometry.Offset
 import kotlin.math.atan2
+import org.intellij.lang.annotations.Language
 import top.ltfan.m3x.backdrop.NormalAngleTolerance
 import top.ltfan.math.Angle
 import top.ltfan.math.AngleArc
 
-internal fun exclusionShader(exclusionCount: Int): String {
+@Language("AGSL")
+internal fun highlightExclusionShader(exclusionCount: Int): String {
     require(exclusionCount >= 0)
     if (exclusionCount == 0) return "float exclusionWeight(float2 normal) { return 1.0; }"
     return """
 uniform float2 exclusions[$exclusionCount];
-
 float exclusionWeight(float2 normal) {
   float angle = angleFromNormal(normal);
   for (int i = 0; i < $exclusionCount; ++i) {

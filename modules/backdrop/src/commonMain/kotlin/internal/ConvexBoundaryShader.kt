@@ -1,10 +1,13 @@
 package top.ltfan.m3x.backdrop.internal
 
+import org.intellij.lang.annotations.Language
+
 /**
  * Supporting-line distance for the interior of one convex closed contour, with finite-segment
  * search outside it. Callers bind `activeSegmentCount`, `segments`, `segmentNormalSigns`, and
  * `supportLines` in matching order.
  */
+@Language("AGSL")
 internal fun convexBoundaryShaderFunctions(
     segmentCount: Int,
     segmentCapacity: Int = segmentCount,
@@ -12,18 +15,19 @@ internal fun convexBoundaryShaderFunctions(
 ): String {
     require(segmentCount >= 3)
     require(segmentCapacity >= segmentCount)
-    val supportSearch =
+    val supportSearchShader =
         if (unrollSupportSearch) {
-            (0 until segmentCount).joinToString("\n") { index ->
-                "{ ${supportStep(index.toString())} }"
+            (0 until segmentCount).joinToString("") { index ->
+                "{ ${supportStepShader(index.toString())} }"
             }
         } else {
-            loopSupportSearch(segmentCapacity)
+            loopSupportSearchShader(segmentCapacity)
         }
-    return convexBoundarySource(segmentCapacity, supportSearch)
+    return convexBoundaryShaderSource(segmentCapacity, supportSearchShader)
 }
 
-private fun supportStep(index: String): String =
+@Language("AGSL")
+private fun supportStepShader(index: String): String =
     """
 float4 line = supportLines[$index];
 float signedDistance = dot(p - line.zw, line.xy);
@@ -35,15 +39,20 @@ if (distance < selectedDistance - tolerance) {
 }
 """
 
-private fun loopSupportSearch(segmentCapacity: Int): String =
+@Language("AGSL")
+private fun loopSupportSearchShader(segmentCapacity: Int): String =
     """
 for (int i = 0; i < $segmentCapacity; ++i) {
   if (i >= activeSegmentCount) break;
-${supportStep("i")}
+  ${supportStepShader("i")}
 }
 """
 
-private fun convexBoundarySource(segmentCapacity: Int, supportSearch: String): String =
+@Language("AGSL")
+private fun convexBoundaryShaderSource(
+    segmentCapacity: Int,
+    @Language("AGSL") supportSearchShader: String,
+): String =
     """
 uniform float2 origin;
 uniform float geometryScale;
@@ -51,12 +60,10 @@ uniform int activeSegmentCount;
 uniform float4 segments[$segmentCapacity];
 uniform float segmentNormalSigns[$segmentCapacity];
 uniform float4 supportLines[$segmentCapacity];
-
 float boundaryTolerance(float2 p) {
   float scale = max(geometryScale, max(abs(p.x), abs(p.y)));
   return 9.5367432e-7 * scale;
 }
-
 bool containsPoint(float2 p) {
   float tolerance = boundaryTolerance(p);
   for (int i = 0; i < $segmentCapacity; ++i) {
@@ -66,19 +73,17 @@ bool containsPoint(float2 p) {
   }
   return true;
 }
-
 float3 nearestBoundaryWithPosition(float2 p, float maximumDistance, out float2 closest) {
   float tolerance = boundaryTolerance(p);
   float selectedDistance = 3.402823466e+38;
   float2 bestOutward = float2(0.0, -1.0);
   bool inside = true;
-$supportSearch
+  $supportSearchShader
   if (inside) {
     float distance = max(selectedDistance, 0.0);
     closest = p + bestOutward * distance;
     return float3(distance, bestOutward);
   }
-
   selectedDistance = 3.402823466e+38;
   float2 bestDelta = float2(0.0);
   float2 bestTangent = float2(1.0, 0.0);
@@ -114,11 +119,9 @@ $supportSearch
       : float2(0.0, -1.0);
   return float3(selectedDistance, outward);
 }
-
 float3 nearestBoundaryWithPosition(float2 p, out float2 closest) {
   return nearestBoundaryWithPosition(p, 3.402823466e+38, closest);
 }
-
 float3 nearestBoundary(float2 p) {
   float2 closest;
   return nearestBoundaryWithPosition(p, closest);

@@ -10,6 +10,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import org.intellij.lang.annotations.Language
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorSpace
@@ -33,7 +34,7 @@ class InteractionFieldRuntimeParityTest {
         fun obtain(capacity: Int): RuntimeShader =
             cache.obtain(capacity) {
                 shaderBuilds++
-                interactionFieldShader(capacity) + fieldProbeMain()
+                interactionFieldShader(capacity) + FieldProbeShader
             }
 
         val lights =
@@ -105,7 +106,7 @@ class InteractionFieldRuntimeParityTest {
         assertEquals(2.5f, expected[0], .0001f)
         assertEquals(-.25f, expected[1], .0001f)
 
-        val shader = RuntimeShader(interactionFieldShader(4) + fieldProbeMain())
+        val shader = RuntimeShader(interactionFieldShader(4) + FieldProbeShader)
         upload(shader, listOf(light), 1, 4)
         val actual = render(shader, 1)
         assertEquals(expected[0], actual[0], .002f)
@@ -254,15 +255,6 @@ class InteractionFieldRuntimeParityTest {
         }
     }
 
-    private fun fieldProbeMain(): String =
-        """
-        half4 main(float2 coord) {
-          float4 field = interactionField(coord);
-          return half4(field.rgb * field.a, field.a);
-        }
-        """
-            .trimIndent()
-
     private fun halfToFloat(bits: Int): Float {
         val sign = if (bits and 0x8000 == 0) 1f else -1f
         val exponent = bits ushr 10 and 31
@@ -287,3 +279,13 @@ class InteractionFieldRuntimeParityTest {
         val curve: UnitCurve,
     )
 }
+
+@Language("AGSL")
+private val FieldProbeShader =
+    """
+    half4 main(float2 coord) {
+      float4 field = interactionField(coord);
+      return half4(field.rgb * field.a, field.a);
+    }
+    """
+        .trimIndent()

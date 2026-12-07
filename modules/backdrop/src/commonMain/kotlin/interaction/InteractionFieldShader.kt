@@ -3,6 +3,7 @@ package top.ltfan.m3x.backdrop.interaction
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastIsFinite
 import kotlin.math.exp
+import org.intellij.lang.annotations.Language
 import top.ltfan.m3x.backdrop.backdropCurveShader
 import top.ltfan.math.UnitCurve
 
@@ -27,6 +28,7 @@ internal fun interactionFieldResponse(totalWeight: Float): Float =
     if (totalWeight.fastIsFinite() && totalWeight > 0f) 1f - exp(-totalWeight) else 0f
 
 /** Evaluates the shared point-light field for the interior lighting pass. */
+@Language("AGSL")
 internal fun interactionFieldShader(capacity: Int): String {
     require(capacity >= 4 && capacity.countOneBits() == 1)
     return """
@@ -62,3 +64,16 @@ float4 interactionField(float2 p) {
 }
 """
 }
+
+@Language("AGSL")
+internal fun interactionInteriorShader(capacity: Int): String =
+    """
+${interactionFieldShader(capacity)}
+uniform float opacity;
+half4 main(float2 coord) {
+  float4 field = interactionField(coord);
+  float alpha = opacity * field.a;
+  // The field is linear; convert it to the target working color space before output.
+  return half4(fromLinearSrgb(field.rgb) * alpha, alpha);
+}
+"""

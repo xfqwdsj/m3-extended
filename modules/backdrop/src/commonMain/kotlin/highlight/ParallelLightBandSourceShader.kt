@@ -1,10 +1,12 @@
 package top.ltfan.m3x.backdrop.highlight
 
+import org.intellij.lang.annotations.Language
 import top.ltfan.m3x.backdrop.internal.BoundaryGeometry
 
 /**
  * Prepares an exterior-source light band with at least ceil(3 * bandRadius + 4) integration slots.
  */
+@Language("AGSL")
 internal fun parallelLightBandSourceShader(
     boundary: BoundaryGeometry,
     segmentCapacity: Int = boundary.segmentCount,
@@ -13,21 +15,20 @@ internal fun parallelLightBandSourceShader(
     sampleCapacity: Int,
 ): String {
     require(sampleCapacity in 1..4096)
-    val geometry = boundary.shaderFunctions(segmentCapacity, segmentGroupSize, certifiedNormalsOnly)
-    val nearest =
+    val geometryShaderFunctions =
+        boundary.shaderFunctions(segmentCapacity, segmentGroupSize, certifiedNormalsOnly)
+    val nearestBoundaryShader =
         if (boundary.isAnalytic) "nearestBoundaryWithPosition(p, closest)"
         else "nearestBoundaryWithPosition(p, 3.402823466e+38, closest)"
     return """
-$geometry
+$geometryShaderFunctions
 uniform shader environment;
 uniform float2 sourceOrigin;
 uniform float4 sourceBounds;
 uniform float4 outputBounds;
 uniform float bandRadius;
 layout(color) uniform float4 srgbMidGray;
-
 $HighlightColorSpaceShader
-
 float4 decodeBandTexel(float4 texel, bool untagged) {
   if (texel.a <= 0.0) return float4(0.0);
   return float4(max(decodeHighlightColor(texel.rgb / texel.a, untagged), float3(0.0)) * texel.a, texel.a);
@@ -37,19 +38,17 @@ float4 bandSourceTexel(float2 source, bool untagged) {
       source.x >= sourceBounds.z || source.y >= sourceBounds.w) return float4(0.0);
   return decodeBandTexel(float4(environment.eval(source)), untagged);
 }
-
 float4 bandCellColor(float2 source, float2 lower, float4 a, float4 b, float4 c, float4 d) {
   float2 fraction = clamp(source - lower, 0.0, 1.0);
   return mix(mix(a, b, fraction.x), mix(c, d, fraction.x), fraction.y);
 }
-
 half4 main(float2 coord) {
   if (bandRadius <= 0.0 ||
       coord.x < outputBounds.x || coord.y < outputBounds.y ||
       coord.x >= outputBounds.z || coord.y >= outputBounds.w) return half4(0.0);
   float2 p = coord - origin;
   float2 closest;
-  float3 nearest = $nearest;
+  float3 nearest = $nearestBoundaryShader;
   float2 outward = nearest.yz;
   float2 sourceStart = closest + sourceOrigin;
   bool untagged = toLinearSrgb(srgbMidGray.rgb).r > 0.4;

@@ -28,7 +28,7 @@ internal class ContourLensHdrTest {
         assertTrue(before[edge] > 1.5f && before[edge + 2] < 0f, "F16 baseline was clipped")
 
         for (dispersion in listOf(false, true)) {
-            val shader = RuntimeShader(contour.shader(dispersion))
+            val shader = RuntimeShader(contour.shaderSource(dispersion))
             contour.bind(shader, 12f)
             shader.setFloatUniform("size", 64f, 64f)
             shader.setFloatUniform("refractionHeight", 12f)

@@ -29,7 +29,7 @@ class HighlightAnglesShaderTest : PlatformGraphicsTest() {
                 RuntimeShader(
                     """
                     ${backdropCurveShader()}
-                    ${angleShader()}
+                    $AngleShader
                     ${angleProfileShader(profile.capacity)}
                     half4 main(float2 p) {
                       float angle = radians(floor(p.x) * 0.25);
