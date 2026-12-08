@@ -96,7 +96,7 @@ internal class InternalMutatorMutex {
             try {
                 block()
             } finally {
-                currentMutator.compareAndSet(mutator, null)
+                val _ = currentMutator.compareAndSet(mutator, null)
             }
         }
     }
@@ -135,7 +135,7 @@ internal class InternalMutatorMutex {
             try {
                 receiver.block()
             } finally {
-                currentMutator.compareAndSet(mutator, null)
+                val _ = currentMutator.compareAndSet(mutator, null)
             }
         }
     }
