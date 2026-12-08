@@ -104,9 +104,10 @@ import top.ltfan.m3x.overlay.LocalSharedElementTransitionsEnabled
 import top.ltfan.m3x.overlay.OverlayHost
 import top.ltfan.m3x.overlay.OverlayHostState
 
-/** Complete shared demo; platform launchers supply normal persisted application settings. */
+/** Complete shared demo with platform-backed persisted application settings. */
 @Composable
-fun DemoApp(storeFile: StoreFile = rememberDemoStoreFile()) {
+fun DemoApp() {
+    val storeFile = rememberDemoStoreFile()
     ProvidePrivateCornerRadii { DemoAppContent(storeFile) }
 }
 
