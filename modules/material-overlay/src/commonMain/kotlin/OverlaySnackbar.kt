@@ -27,15 +27,12 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.paddingFromBaseline
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ButtonDefaults as MaterialButtonDefaults
-import androidx.compose.material3.ComposeMaterial3Flags
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
@@ -57,9 +54,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.AlignmentLine
-import androidx.compose.ui.layout.FirstBaseline
-import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.AccessibilityManager
@@ -73,7 +67,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastFirst
 import androidx.compose.ui.util.fastFirstOrNull
-import kotlin.math.max
 import kotlin.math.min
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -92,33 +85,6 @@ import top.ltfan.m3x.material.theme.extended
 import top.ltfan.m3x.overlay.OverlayHandle
 import top.ltfan.m3x.overlay.OverlayHost
 
-/** Contains the default values used by the backdrop snackbar components. */
-public object OverlaySnackbarDefaults {
-    /** The default container color of a snackbar. */
-    public val color: Color
-        @Composable inline get() = SnackbarDefaults.color
-
-    /** The default content color of a snackbar. */
-    public val contentColor: Color
-        @Composable inline get() = SnackbarDefaults.contentColor
-
-    /** The default action color of a snackbar. */
-    public val actionColor: Color
-        @Composable inline get() = SnackbarDefaults.actionColor
-
-    /** The default action content color of a snackbar. */
-    public val actionContentColor: Color
-        @Composable inline get() = SnackbarDefaults.actionContentColor
-
-    /** The default dismiss action content color of a snackbar. */
-    public val dismissActionContentColor: Color
-        @Composable inline get() = SnackbarDefaults.dismissActionContentColor
-
-    /** The default shape of a snackbar. */
-    public val shape: Shape
-        @Composable inline get() = SnackbarDefaults.shape
-}
-
 /**
  * Hosts a [SnackbarHostState] above the overlay content: the current snackbar is drawn on a
  * backdrop surface in the lower area of the window, and each snackbar is dismissed after its
@@ -128,14 +94,15 @@ public object OverlaySnackbarDefaults {
  * snackbar is composed in place without host-managed ordering, modal isolation, back dispatch, or
  * backdrop stacking.
  *
- * @param hostState the state of the snackbar queue
- * @param modifier the [Modifier] to be applied to the host
- * @param snackbar the composable that draws a single snackbar
- * @param sharedContentState the state of the shared bounds between the current snackbar and the
- *   page element it grows out of, usually created with `rememberSharedContentState`. When it is
- *   `null` each snackbar keeps its own appearance animation.
- * @param sharedClipShape the shape the shared bounds are clipped to while they are drawn in the
- *   overlay, usually the shape of the snackbar
+ * @param hostState state of the snackbar queue
+ * @param modifier modifier applied to the host
+ * @param effects optional surface effects for the default snackbar
+ * @param snackbar content used to draw the current snackbar
+ * @param sharedContentState the optional shared bounds state for the snackbar and its source page
+ *   element, usually created with `rememberSharedContentState`. A snackbar with a null shared state
+ *   uses its own appearance animation.
+ * @param sharedClipShape the clip shape for shared bounds drawn in the overlay, typically the
+ *   snackbar shape
  */
 @Composable
 public fun OverlaySnackbarHost(
@@ -144,7 +111,7 @@ public fun OverlaySnackbarHost(
     effects: MaterialSurfaceEffects? = null,
     snackbar: @Composable (SnackbarData) -> Unit = { OverlaySnackbar(it, effects = effects) },
     sharedContentState: SharedContentState? = null,
-    sharedClipShape: Shape = OverlaySnackbarDefaults.shape,
+    sharedClipShape: Shape = SnackbarDefaults.shape,
 ) {
     val currentSnackbarData = hostState.currentSnackbarData
     val accessibilityManager = LocalAccessibilityManager.current
@@ -271,16 +238,18 @@ private fun OverlaySnackbarTransition(
 }
 
 /**
- * A snackbar that shows a [SnackbarData] message with optional action and dismiss controls. The
- * selected surface renderer determines its container treatment.
+ * Shows a [SnackbarData] message with an action when it has a label and a dismiss control when
+ * requested by its visuals. The selected surface renderer determines its container treatment.
+ * Request a dismiss control for [SnackbarDuration.Indefinite] to give users a way to close it.
  *
- * @param snackbarData the data of the snackbar
- * @param modifier the [Modifier] to be applied to the snackbar
- * @param actionOnNewLine whether the action is placed on its own line below the message
+ * @param snackbarData data for the current snackbar from [SnackbarHostState]
+ * @param modifier modifier applied to the snackbar
+ * @param actionOnNewLine whether the action is placed on its own line below the message. Use this
+ *   layout for a long action label.
  * @param shape the shape of the snackbar
  * @param containerColor the container color of the snackbar
  * @param contentColor the content color of the snackbar
- * @param actionColor the color of the action label
+ * @param actionColor color of the action label
  * @param actionContentColor the content color of the action
  * @param dismissActionContentColor the content color of the dismiss action
  * @param effects optional renderer-specific effects applied to the snackbar surface
@@ -290,12 +259,12 @@ public fun OverlaySnackbar(
     snackbarData: SnackbarData,
     modifier: Modifier = Modifier,
     actionOnNewLine: Boolean = false,
-    shape: Shape = OverlaySnackbarDefaults.shape,
-    containerColor: Color = OverlaySnackbarDefaults.color,
-    contentColor: Color = OverlaySnackbarDefaults.contentColor,
-    actionColor: Color = OverlaySnackbarDefaults.actionColor,
-    actionContentColor: Color = OverlaySnackbarDefaults.actionContentColor,
-    dismissActionContentColor: Color = OverlaySnackbarDefaults.dismissActionContentColor,
+    shape: Shape = SnackbarDefaults.shape,
+    containerColor: Color = SnackbarDefaults.color,
+    contentColor: Color = SnackbarDefaults.contentColor,
+    actionColor: Color = SnackbarDefaults.actionColor,
+    actionContentColor: Color = SnackbarDefaults.actionContentColor,
+    dismissActionContentColor: Color = SnackbarDefaults.dismissActionContentColor,
     effects: MaterialSurfaceEffects? = null,
 ) {
     val actionLabel = snackbarData.visuals.actionLabel
@@ -347,12 +316,16 @@ public fun OverlaySnackbar(
 }
 
 /**
- * A snackbar with custom content and a container drawn by the selected surface renderer.
+ * Shows custom snackbar content in a container drawn by the selected surface renderer. The inline
+ * layout centers the controls vertically alongside the message.
  *
- * @param modifier the [Modifier] to be applied to the snackbar
- * @param action the action of the snackbar
- * @param dismissAction the dismiss action of the snackbar
- * @param actionOnNewLine whether the action is placed on its own line below the message
+ * @param modifier modifier applied to the snackbar
+ * @param action an optional control for the snackbar's action. Use the theme's inverse primary
+ *   color when you need a Material color for a custom action.
+ * @param dismissAction an optional control that lets users close a snackbar that stays visible
+ *   indefinitely. Use the theme's inverse on-surface color for a custom dismiss control.
+ * @param actionOnNewLine whether the action is placed on its own line below the message. Use this
+ *   layout for a long action label.
  * @param shape the shape of the snackbar
  * @param containerColor the container color of the snackbar
  * @param contentColor the content color of the snackbar
@@ -361,18 +334,17 @@ public fun OverlaySnackbar(
  * @param effects optional renderer-specific effects applied to the snackbar surface
  * @param content the message of the snackbar
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 public fun OverlaySnackbar(
     modifier: Modifier = Modifier,
     action: @Composable (() -> Unit)? = null,
     dismissAction: @Composable (() -> Unit)? = null,
     actionOnNewLine: Boolean = false,
-    shape: Shape = OverlaySnackbarDefaults.shape,
-    containerColor: Color = OverlaySnackbarDefaults.color,
-    contentColor: Color = OverlaySnackbarDefaults.contentColor,
-    actionContentColor: Color = OverlaySnackbarDefaults.actionContentColor,
-    dismissActionContentColor: Color = OverlaySnackbarDefaults.dismissActionContentColor,
+    shape: Shape = SnackbarDefaults.shape,
+    containerColor: Color = SnackbarDefaults.color,
+    contentColor: Color = SnackbarDefaults.contentColor,
+    actionContentColor: Color = SnackbarDefaults.actionContentColor,
+    dismissActionContentColor: Color = SnackbarDefaults.dismissActionContentColor,
     effects: MaterialSurfaceEffects? = null,
     content: @Composable () -> Unit,
 ) {
@@ -398,208 +370,25 @@ public fun OverlaySnackbar(
                 LocalContentColor provides appearance.contentColor,
             ) {
                 if (actionOnNewLine && action != null) {
-                    if (ComposeMaterial3Flags.isSnackbarStylingFixEnabled) {
-                        NewLineButtonSnackbar(
-                            text = content,
-                            action = action,
-                            dismissAction = dismissAction,
-                            actionTextStyle = actionTextStyle,
-                            actionContentColor = actionContentColor,
-                            dismissActionContentColor = dismissActionContentColor,
-                        )
-                    } else {
-                        LegacyNewLineButtonSnackbar(
-                            text = content,
-                            action = action,
-                            dismissAction = dismissAction,
-                            actionTextStyle = actionTextStyle,
-                            actionContentColor = actionContentColor,
-                            dismissActionContentColor = dismissActionContentColor,
-                        )
-                    }
+                    NewLineButtonSnackbar(
+                        text = content,
+                        action = action,
+                        dismissAction = dismissAction,
+                        actionTextStyle = actionTextStyle,
+                        actionContentColor = actionContentColor,
+                        dismissActionContentColor = dismissActionContentColor,
+                    )
                 } else {
-                    if (ComposeMaterial3Flags.isSnackbarStylingFixEnabled) {
-                        OneRowSnackbar(
-                            text = content,
-                            action = action,
-                            dismissAction = dismissAction,
-                            actionTextStyle = actionTextStyle,
-                            actionTextColor = actionContentColor,
-                            dismissActionColor = dismissActionContentColor,
-                        )
-                    } else {
-                        LegacyOneRowSnackbar(
-                            text = content,
-                            action = action,
-                            dismissAction = dismissAction,
-                            actionTextStyle = actionTextStyle,
-                            actionTextColor = actionContentColor,
-                            dismissActionColor = dismissActionContentColor,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LegacyNewLineButtonSnackbar(
-    text: @Composable () -> Unit,
-    action: @Composable () -> Unit,
-    dismissAction: @Composable (() -> Unit)?,
-    actionTextStyle: TextStyle,
-    actionContentColor: Color,
-    dismissActionContentColor: Color,
-) {
-    Column(
-        modifier =
-            Modifier
-                // Fill max width, up to ContainerMaxWidth.
-                .widthIn(max = ContainerMaxWidth)
-                .fillMaxWidth()
-                .padding(start = HorizontalSpacing, bottom = SeparateButtonExtraY),
-    ) {
-        Box(
-            Modifier.paddingFromBaseline(HeightToFirstLine, LongButtonVerticalOffset)
-                .padding(end = HorizontalSpacingButtonSide),
-        ) {
-            text()
-        }
-
-        Box(
-            Modifier.align(Alignment.End)
-                .padding(end = if (dismissAction == null) HorizontalSpacingButtonSide else 0.dp),
-        ) {
-            Row {
-                CompositionLocalProvider(
-                    LocalContentColor provides actionContentColor,
-                    LocalTextStyle provides actionTextStyle,
-                    content = action,
-                )
-                if (dismissAction != null) {
-                    CompositionLocalProvider(
-                        LocalContentColor provides dismissActionContentColor,
-                        content = dismissAction,
+                    OneRowSnackbar(
+                        text = content,
+                        action = action,
+                        dismissAction = dismissAction,
+                        actionTextStyle = actionTextStyle,
+                        actionTextColor = actionContentColor,
+                        dismissActionColor = dismissActionContentColor,
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun LegacyOneRowSnackbar(
-    text: @Composable () -> Unit,
-    action: @Composable (() -> Unit)?,
-    dismissAction: @Composable (() -> Unit)?,
-    actionTextStyle: TextStyle,
-    actionTextColor: Color,
-    dismissActionColor: Color,
-) {
-    val textTag = "text"
-    val actionTag = "action"
-    val dismissActionTag = "dismissAction"
-    Layout(
-        {
-            Box(Modifier.layoutId(textTag).padding(vertical = LegacySnackbarVerticalPadding)) {
-                text()
-            }
-            if (action != null) {
-                Box(Modifier.layoutId(actionTag)) {
-                    CompositionLocalProvider(
-                        LocalContentColor provides actionTextColor,
-                        LocalTextStyle provides actionTextStyle,
-                        content = action,
-                    )
-                }
-            }
-            if (dismissAction != null) {
-                Box(Modifier.layoutId(dismissActionTag)) {
-                    CompositionLocalProvider(
-                        LocalContentColor provides dismissActionColor,
-                        content = dismissAction,
-                    )
-                }
-            }
-        },
-        modifier =
-            Modifier.padding(
-                start = HorizontalSpacing,
-                end = if (dismissAction == null) HorizontalSpacingButtonSide else 0.dp,
-            ),
-    ) { measurables, constraints ->
-        val containerWidth = min(constraints.maxWidth, ContainerMaxWidth.roundToPx())
-        val actionButtonPlaceable =
-            measurables.fastFirstOrNull { it.layoutId == actionTag }?.measure(constraints)
-        val dismissButtonPlaceable =
-            measurables.fastFirstOrNull { it.layoutId == dismissActionTag }?.measure(constraints)
-        val actionButtonWidth = actionButtonPlaceable?.width ?: 0
-        val actionButtonHeight = actionButtonPlaceable?.height ?: 0
-        val dismissButtonWidth = dismissButtonPlaceable?.width ?: 0
-        val dismissButtonHeight = dismissButtonPlaceable?.height ?: 0
-        val extraSpacingWidth = if (dismissButtonWidth == 0) TextEndExtraSpacing.roundToPx() else 0
-        val textMaxWidth =
-            (containerWidth - actionButtonWidth - dismissButtonWidth - extraSpacingWidth)
-                .coerceAtLeast(constraints.minWidth)
-        val textPlaceable =
-            measurables
-                .fastFirst { it.layoutId == textTag }
-                .measure(constraints.copy(minHeight = 0, maxWidth = textMaxWidth))
-
-        val firstTextBaseline = textPlaceable[FirstBaseline]
-        val lastTextBaseline = textPlaceable[LastBaseline]
-        val hasText =
-            firstTextBaseline != AlignmentLine.Unspecified &&
-                lastTextBaseline != AlignmentLine.Unspecified
-        val isOneLine = firstTextBaseline == lastTextBaseline || !hasText
-        val dismissButtonPlaceX = containerWidth - dismissButtonWidth
-        val actionButtonPlaceX = dismissButtonPlaceX - actionButtonWidth
-
-        val textPlaceY: Int
-        val containerHeight: Int
-        val actionButtonPlaceY: Int
-        if (isOneLine) {
-            val minContainerHeight = SingleLineContainerHeight.roundToPx()
-            val contentHeight = max(actionButtonHeight, dismissButtonHeight)
-            containerHeight = max(minContainerHeight, contentHeight)
-            textPlaceY = (containerHeight - textPlaceable.height) / 2
-            actionButtonPlaceY =
-                if (actionButtonPlaceable != null) {
-                    actionButtonPlaceable[FirstBaseline].let {
-                        if (it != AlignmentLine.Unspecified) {
-                            textPlaceY + firstTextBaseline - it
-                        } else {
-                            0
-                        }
-                    }
-                } else {
-                    0
-                }
-        } else {
-            val baselineOffset = HeightToFirstLine.roundToPx()
-            textPlaceY = baselineOffset - firstTextBaseline
-            val minContainerHeight = TwoLinesContainerHeight.roundToPx()
-            val contentHeight = textPlaceY + textPlaceable.height
-            containerHeight = max(minContainerHeight, contentHeight)
-            actionButtonPlaceY =
-                if (actionButtonPlaceable != null) {
-                    (containerHeight - actionButtonPlaceable.height) / 2
-                } else {
-                    0
-                }
-        }
-        val dismissButtonPlaceY =
-            if (dismissButtonPlaceable != null) {
-                (containerHeight - dismissButtonPlaceable.height) / 2
-            } else {
-                0
-            }
-
-        layout(containerWidth, containerHeight) {
-            textPlaceable.placeRelative(0, textPlaceY)
-            actionButtonPlaceable?.placeRelative(actionButtonPlaceX, actionButtonPlaceY)
-            dismissButtonPlaceable?.placeRelative(dismissButtonPlaceX, dismissButtonPlaceY)
         }
     }
 }
@@ -765,16 +554,11 @@ internal fun SnackbarDuration.toDuration(
 }
 
 private val ContainerMaxWidth = 600.dp
-private val HeightToFirstLine = 30.dp
 private val HorizontalSpacing = 16.dp
 private val HorizontalSpacingButtonSide = 8.dp
-private val SeparateButtonExtraY = 2.dp
 private val TextEndExtraSpacing = 8.dp
-private val LongButtonVerticalOffset = 12.dp
 
 // Hosted snackbar content uses Material's internal spacing and container dimensions.
-private val LegacySnackbarVerticalPadding = 6.dp
 private val SnackbarVerticalPadding = 14.dp
 private val ActionButtonBottomPadding = 4.dp
 private val SingleLineContainerHeight = 48.dp
-private val TwoLinesContainerHeight = 68.dp

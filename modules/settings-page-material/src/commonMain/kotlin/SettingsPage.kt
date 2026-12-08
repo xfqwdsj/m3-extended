@@ -56,6 +56,7 @@ import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
+import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -191,25 +192,25 @@ import top.ltfan.m3x.settingspage.sliderMappingOrNull
 private val LocalSettingsRowAvailable = compositionLocalOf { { true } }
 
 /**
- * Localized action labels and error text used by the Material settings presentation.
+ * Supplies localized action labels and error text for the Material settings presentation.
  *
  * Resource adapters can localize each property independently. Use
  * [SettingsPresentationError.localizedMessage] to resolve error labels for caller-owned UI.
  *
- * @property loading status shown while a settings source is loading
- * @property readFailed label for an initial read failure
- * @property writeFailed label for a failed write
- * @property retry label for retrying persistence
- * @property cancel label for discarding an editor draft
- * @property save label for confirming an editor draft
- * @property restoreDefault label for restoring a setting default
- * @property from label for the start of a numeric range
- * @property to label for the end of a numeric range
- * @property selectedCount label for a multi-selector summary, parameterized by selected count
- * @property invalidNumber label for invalid numeric input
- * @property unavailable label for an unavailable setting action
- * @property value label for a standalone numeric input
- * @property customEditorMissing label for a missing custom renderer, parameterized by renderer ID
+ * @property loading This status appears while a settings source is loading.
+ * @property readFailed This label describes an initial read failure.
+ * @property writeFailed This label describes a failed write.
+ * @property retry This label identifies the action that retries persistence.
+ * @property cancel This label identifies the action that discards an editor draft.
+ * @property save This label identifies the action that confirms an editor draft.
+ * @property restoreDefault This label identifies the action that restores a setting's default.
+ * @property from This label identifies the start of a numeric range.
+ * @property to This label identifies the end of a numeric range.
+ * @property selectedCount This function formats a multi-selector summary using its selected count.
+ * @property invalidNumber This label describes invalid numeric input.
+ * @property unavailable This label describes an unavailable setting action.
+ * @property value This label identifies a standalone numeric input.
+ * @property customEditorMissing This function formats the missing editor message using its ID.
  */
 public class SettingsPageLabels(
     public val loading: Resource<String> = composeResource {
@@ -257,16 +258,19 @@ public class SettingsPageLabels(
 )
 
 /**
- * Retained state for one settings page.
+ * Holds the current editor and its presentation state for a settings page.
  *
  * The page discards a draft whenever the active editor closes without confirmation. Keep the same
  * instance across recompositions to preserve presentation state and the current draft.
  *
- * @property transitionState editor presentation target keyed by active item ID
- * @property editSession the current item, draft, validation, and commit result
- * @property activeItem the item whose editor is presented, or `null`
- * @property draft the current uncommitted draft, or `null` without a session
- * @property error the current input or commit failure, or `null` when no failure is recorded
+ * @property transitionState The active item's ID is the target of this presentation transition.
+ * @property editSession This session holds the active item, its draft, and any input or commit
+ *   error.
+ * @property activeItem This property identifies the edited item and is `null` when no editor is
+ *   open.
+ * @property draft This property holds the uncommitted value and is `null` without an active draft.
+ * @property error This property reports the current input or commit failure and is `null`
+ *   otherwise.
  */
 @Stable
 public class SettingsPageState {
@@ -294,28 +298,46 @@ public class SettingsPageState {
             editSession.error?.let { SettingsPresentationError.EditFailed(item, it) }
         }
 
+    /**
+     * Starts a fresh draft from the current value of a visible, enabled item.
+     *
+     * @param item setting to edit
+     */
     public fun open(item: SettingsItem.Item<*>) {
         if (!item.enabled || !item.shouldShow) return
         session = SettingsEditSession().apply { open(item) }
     }
 
+    /**
+     * Replaces the current draft and clears the previous edit error.
+     *
+     * @param value proposed value for the active setting
+     */
     public fun changeDraft(value: Any?) {
         editSession.changeDraft(value)
     }
 
+    /** Records an input error for the current session and keeps the last draft. */
     public fun invalidInput() {
         editSession.invalidInput()
     }
 
+    /** Dismisses the active editor and discards its session. */
     public fun dismiss() {
         // Hosted exit content retains its captured session until the dialog finishes drawing.
         session = SettingsEditSession()
     }
 
+    /** Closes the active editor by calling [dismiss]. */
     public fun close() {
         dismiss()
     }
 
+    /**
+     * Validates the active draft and submits it for a local write. The caller owns dismissal.
+     *
+     * @return whether the write was accepted locally
+     */
     public fun confirm(): Boolean = editSession.confirm()
 }
 
@@ -375,7 +397,7 @@ private fun SettingsPersistenceStatus.isReadable(): Boolean = this == Ready || t
 /** The groups and their visible rows that every readable source of the page renders, in order. */
 private fun List<Pair<SettingsSource, SettingsPersistenceStatus>>.readableGroups():
     List<RenderedSettingsGroup> = buildList {
-    this@readableGroups.fastForEach { (source, status) ->
+    this@readableGroups.fastForEach { [source, status] ->
         if (status.isReadable()) {
             for (root in source.tree.items) root.collectVisibleGroups(this)
         }
@@ -410,7 +432,7 @@ private fun SettingsItem.collectVisibleRows(destination: MutableList<SettingsIte
 /** Whether any readable source of the page still renders the item with [itemId]. */
 private fun List<Pair<SettingsSource, SettingsPersistenceStatus>>.rendersItem(
     itemId: String,
-): Boolean = fastAny { (source, status) ->
+): Boolean = fastAny { [source, status] ->
     status.isReadable() && source.tree.items.any { it.hasVisibleGroupRow(itemId) }
 }
 
@@ -451,7 +473,7 @@ private fun updateVisibilityRegistry(
 ): Boolean {
     var changed = false
     val currentGroupOrder = currentGroups.fastMap { it.first.id }
-    currentGroups.fastForEachIndexed { groupIndex, (root, visibleRows) ->
+    currentGroups.fastForEachIndexed { groupIndex, [root, visibleRows] ->
         var adjacentGroupIsVisible = false
         val group =
             groups.getOrPut(root.id) {
@@ -611,7 +633,8 @@ private class SettingsPageContext(
 )
 
 /**
- * Material 3 settings page with segmented rows, optional category headings, and modal editors.
+ * Renders a Material 3 Expressive settings page with segmented rows, optional category headings,
+ * and modal editors.
  *
  * ### Host requirements
  * - Mount the page in the application's Material theme.
@@ -637,7 +660,7 @@ private class SettingsPageContext(
  * @param lazyListState state for observing and controlling the grouped list
  * @param contentPadding padding around the list content
  * @param groupSpacing space between independently animated setting groups
- * @param editorShape the dialog shape, also used as the shared row endpoint when shared transitions
+ * @param editorShape the dialog shape, also used as the target shape when shared row transitions
  *   are enabled
  * @param labels localized action text and presentation-error labels
  * @param presentation local overrides for this settings content
@@ -725,9 +748,9 @@ private fun SettingsPageContent(
         }
     val currentGroups = sourceStatuses.readableGroups()
     val firstVisibleContent = !visibilityInitialized.value
-    val currentGroupIds = currentGroups.fastMapTo(mutableSetOf()) { (root, _) -> root.id }
+    val currentGroupIds = currentGroups.fastMapTo(mutableSetOf()) { [root, _] -> root.id }
     val currentRowIds = mutableSetOf<String>()
-    currentGroups.fastForEach { (_, rows) -> rows.fastMapTo(currentRowIds) { it.id } }
+    currentGroups.fastForEach { [_, rows] -> rows.fastMapTo(currentRowIds) { it.id } }
     val activeEligibleState =
         remember(activeItem, sourceStatuses) {
             derivedStateOf {
@@ -788,7 +811,7 @@ private fun SettingsPageContent(
                     transition.isRunning || isTransitionActive,
                 )
             }
-                .collect { (current, target, running) ->
+                .collect { [current, target, running] ->
                     if (!running && current == target) {
                         editors.keys.toList().fastForEach { id ->
                             if (id != target) editors.remove(id)
@@ -869,7 +892,7 @@ private fun SettingsPageContent(
             }
         }
 
-        editors.forEach { (id, session) ->
+        editors.forEach { [id, session] ->
             val active = session.activeItem ?: return@forEach
             key(id) {
                 SettingsEditorDialog(
@@ -917,7 +940,7 @@ private fun GroupedLazyListScope.settingsLoadingRows(
     sourceStatuses: List<Pair<SettingsSource, SettingsPersistenceStatus>>,
     labels: SettingsPageLabels,
 ) {
-    sourceStatuses.fastForEach { (source, status) ->
+    sourceStatuses.fastForEach { [source, status] ->
         if (status == SettingsPersistenceStatus.Loading)
             segmentedListGroup {
                 item(key = "${source.id}:status-loading", contentType = "settings-loading") { shapes
@@ -1523,8 +1546,8 @@ private fun SettingsRestoreDefaultMenu(
 }
 
 /**
- * Anchors the menu at [pointer] inside the row bounds. Without a pointer, the row bounds anchor the
- * menu through [fallback].
+ * Anchors the menu at [pointer] inside the row bounds. When the pointer is absent,
+ * [positionProvider] receives the full row bounds.
  *
  * [pointer] is a provider because the row records the pointer in the gesture that opens the menu
  * while the menu is placed afterward, so the position must be read at placement time rather than
@@ -1808,6 +1831,9 @@ private fun SettingsListItem(
  * - Text field keyboard actions can request confirmation through [onSave].
  * - The surrounding presentation owns confirmation and dismissal.
  *
+ * Text and precise numeric inputs use state-based Expressive outlined fields with tonal colors. The
+ * presentation can override the field colors.
+ *
  * ### Custom items
  * Register the item's key with [SettingsPresentation.Builder.custom] and supply the configuration
  * through [presentation] or [ProvideSettingsPresentation]. The editor receives the item's typed
@@ -2079,7 +2105,9 @@ private fun TextEditor(
         },
         modifier = Modifier.fillMaxWidth().focusRequester(focus),
         enabled = enabled,
-        colors = textFieldColors ?: OutlinedTextFieldDefaults.colors(),
+        labelPosition = TextFieldLabelPosition.Inside(),
+        shape = OutlinedTextFieldDefaults.roundedShape,
+        colors = textFieldColors ?: OutlinedTextFieldDefaults.tonalColors(),
     )
 }
 
@@ -2097,7 +2125,8 @@ private fun TextEditor(
  * - Call [SettingsEditSession.confirm] to run model validation and submit the draft. Read
  *   [SettingsEditSession.error] after a rejected confirmation.
  *
- * The precise-entry field uses the colors configured by [LocalSettingsPresentation].
+ * The precise-entry field uses a state-based Expressive outlined field. It takes its colors from
+ * [LocalSettingsPresentation] when supplied and otherwise uses the tonal defaults.
  *
  * @param item the numeric setting to edit
  * @param state the session containing the numeric draft
@@ -2170,7 +2199,9 @@ private fun NumberEditor(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.fillMaxWidth(),
                 enabled = enabled,
-                colors = textFieldColors ?: OutlinedTextFieldDefaults.colors(),
+                labelPosition = TextFieldLabelPosition.Inside(),
+                shape = OutlinedTextFieldDefaults.roundedShape,
+                colors = textFieldColors ?: OutlinedTextFieldDefaults.tonalColors(),
             )
     }
 }
@@ -2190,7 +2221,8 @@ private fun NumberEditor(
  * - Call [SettingsEditSession.confirm] to validate the endpoints and their ordering and submit the
  *   pair. Read [SettingsEditSession.error] after a rejected confirmation.
  *
- * Both precise-entry fields use the colors configured by [LocalSettingsPresentation].
+ * Both precise-entry fields use state-based Expressive outlined fields. Each endpoint takes its
+ * colors from [LocalSettingsPresentation] when supplied and otherwise uses the tonal defaults.
  *
  * @param item the range setting to edit
  * @param state the session containing the range draft
@@ -2220,9 +2252,9 @@ private fun RangeEditor(
     onError: (SettingsPresentationError) -> Unit = {},
     options: SettingsNumberRangeOptions?,
 ) {
-    val pair = state.draft as Pair<*, *>
-    val start = pair.first as Number
-    val end = pair.second as Number
+    (val first, val second) = state.draft as Pair<*, *>
+    val start = first as Number
+    val end = second as Number
     val finite = item.startType as? Finite<*>
     val endFinite = item.endType as? Finite<*>
     val startText = key(state, item.id, "start") { rememberTextFieldState(start.toString()) }
@@ -2231,7 +2263,7 @@ private fun RangeEditor(
     LaunchedEffect(state, item, startText, endText) {
         snapshotFlow { startText.text.toString() to endText.text.toString() }
             .drop(1)
-            .collect { (startInput, endInput) ->
+            .collect { [startInput, endInput] ->
                 updateRangeDraft(startInput, endInput, item, state, currentOnError)
             }
     }
@@ -2278,7 +2310,10 @@ private fun RangeEditor(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f),
                     enabled = enabled,
-                    colors = options?.start?.textFieldColors ?: OutlinedTextFieldDefaults.colors(),
+                    labelPosition = TextFieldLabelPosition.Inside(),
+                    shape = OutlinedTextFieldDefaults.roundedShape,
+                    colors =
+                        options?.start?.textFieldColors ?: OutlinedTextFieldDefaults.tonalColors(),
                 )
             }
             if (endFinite?.allowInput != false) {
@@ -2288,13 +2323,26 @@ private fun RangeEditor(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f),
                     enabled = enabled,
-                    colors = options?.end?.textFieldColors ?: OutlinedTextFieldDefaults.colors(),
+                    labelPosition = TextFieldLabelPosition.Inside(),
+                    shape = OutlinedTextFieldDefaults.roundedShape,
+                    colors =
+                        options?.end?.textFieldColors ?: OutlinedTextFieldDefaults.tonalColors(),
                 )
             }
         }
     }
 }
 
+/**
+ * Shows a numeric value with controls for stepping up and down. A control is disabled when its step
+ * would leave the value unchanged.
+ *
+ * @param value current numeric value
+ * @param finite numeric descriptor for the bounds and step rules
+ * @param onChange callback receiving the next value
+ * @param modifier modifier applied to the stepper
+ * @param enabled whether the step controls accept input
+ */
 @Composable
 public fun NumberStepper(
     value: Number,

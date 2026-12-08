@@ -16,8 +16,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -117,6 +120,7 @@ class MenuFloatingActionButtonInteractionTest {
             }
         }
         waitForIdle()
+        onNodeWithText("FAB").assertIsOff()
         val targetCenter = onNodeWithTag("light-target").fetchSemanticsNode().boundsInRoot.center
         fun targetRed(): Float =
             onNodeWithTag("stage")
@@ -135,6 +139,7 @@ class MenuFloatingActionButtonInteractionTest {
         mainClock.advanceTimeBy(600)
         waitForIdle()
         onNodeWithTag("menu-content").assertExists()
+        onNodeWithText("FAB").assertIsOn()
         mainClock.advanceTimeBy(400)
         waitForIdle()
         val released = targetRed()

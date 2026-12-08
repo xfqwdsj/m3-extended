@@ -17,7 +17,6 @@
 package top.ltfan.m3x.material
 
 import androidx.annotation.FloatRange
-import androidx.compose.foundation.interaction.Interaction
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +30,7 @@ import androidx.compose.material3.ButtonGroup as MaterialButtonGroup
 import androidx.compose.material3.ButtonGroupDefaults as MaterialButtonGroupDefaults
 import androidx.compose.material3.ButtonGroupMenuState
 import androidx.compose.material3.ButtonGroupScope as MaterialButtonGroupScope
+import androidx.compose.material3.CheckableDropdownMenuItem
 import androidx.compose.material3.DropdownMenuItem as MaterialDropdownMenuItem
 import androidx.compose.material3.IconButtonColors
 import androidx.compose.material3.IconButtonDefaults
@@ -56,20 +56,17 @@ import top.ltfan.m3x.material.theme.extended
  * [ButtonGroupScope.clickableItem] for standard items, or [ButtonGroupScope.customItem] to supply
  * custom content.
  *
- * @param overflowIndicator composable that is displayed at the end of the button group if it needs
- *   to overflow. It receives a [ButtonGroupMenuState].
- * @param modifier the [Modifier] to be applied to the button group.
- * @param expandedRatio the percentage, represented by a float, of the width of the interacted child
- *   element that will be used to expand the interacted child element as well as compress the
- *   neighboring children. By Default, standard button group will expand the interacted child
- *   element by [MaterialButtonGroupDefaults.ExpandedRatio] of its width and this will be propagated
- *   to its neighbors. If 0f is passed into this slot, then the interacted child element will not
- *   expand at all and the neighboring elements will not compress. If 1f is passed into this slot,
- *   then the interacted child element will expand to 200% of its default width when pressed.
- * @param horizontalArrangement The horizontal arrangement of the button group's children.
- * @param verticalAlignment The vertical alignment of the button group's children.
- * @param content the content displayed in the button group, expected to use a composable that is
- *   tagged with [ButtonGroupScope.animateWidth].
+ * @param overflowIndicator composable shown at the end of the group when items overflow. It
+ *   receives the [ButtonGroupMenuState] for presenting the menu.
+ * @param modifier modifier applied to the group
+ * @param expandedRatio the fraction of the pressed item's resting width requested as growth by
+ *   compressing its neighbors. The default comes from [MaterialButtonGroupDefaults.ExpandedRatio].
+ *   A value of zero disables width changes. A value of one requests twice the resting width,
+ *   subject to available space and the neighbors' compression limits.
+ * @param horizontalArrangement horizontal arrangement of the items
+ * @param verticalAlignment default vertical alignment of the items
+ * @param content items registered through [ButtonGroupScope]. Custom items use
+ *   [ButtonGroupScope.animateWidth] on their group content to participate in width animation.
  */
 @Composable
 public fun ButtonGroup(
@@ -90,26 +87,68 @@ public fun ButtonGroup(
         content = { ButtonGroupScope(this).content() },
     )
 
-/** Theme-aware content scope for a button group. */
+/** Registers theme-aware group items and configures the layout of custom items. */
 public class ButtonGroupScope internal constructor(private val delegate: MaterialButtonGroupScope) {
+    /**
+     * Allocates remaining width in proportion to the weight of each weighted sibling, after
+     * accounting for items that use their natural width.
+     *
+     * @param weight positive weight used to allocate the remaining width relative to the total
+     *   weight of all weighted siblings.
+     */
     public fun Modifier.weight(weight: Float): Modifier = with(delegate) { weight(weight) }
 
+    /**
+     * Overrides the group's default vertical alignment for this item.
+     *
+     * @param alignment vertical alignment within the group
+     */
     public fun Modifier.align(alignment: Alignment.Vertical): Modifier =
         with(delegate) { align(alignment) }
 
+    /**
+     * Expands a pressed item by taking width from its neighbors. The default compression limit
+     * follows Material's button end padding.
+     *
+     * @param interactionSource source the group observes for press interactions
+     */
     public fun Modifier.animateWidth(interactionSource: InteractionSource): Modifier =
         with(delegate) { animateWidth(interactionSource) }
 
+    /**
+     * Expands a pressed item by taking width from its neighbors and limits how much width this item
+     * can give up when a neighbor is pressed.
+     *
+     * @param interactionSource source the group observes for press interactions
+     * @param compressionLimit maximum width this item can give up
+     */
     public fun Modifier.animateWidth(
         interactionSource: InteractionSource,
         compressionLimit: Dp,
     ): Modifier = with(delegate) { animateWidth(interactionSource, compressionLimit) }
 
+    /**
+     * Registers custom content with separate representations for the group and its overflow menu.
+     * Apply [animateWidth] to the group representation to participate in press animation.
+     *
+     * @param buttonGroupContent item shown when it fits in the group
+     * @param menuContent the item displayed in the overflow menu, given its [ButtonGroupMenuState]
+     */
     public fun customItem(
         buttonGroupContent: @Composable () -> Unit,
         menuContent: @Composable (ButtonGroupMenuState) -> Unit,
     ): Unit = delegate.customItem(buttonGroupContent, menuContent)
 
+    /**
+     * Adds an action using a themed button in the group and an action item in the overflow menu.
+     * Activating it from the menu also dismisses the menu.
+     *
+     * @param onClick action invoked on activation
+     * @param label text shown in the group and menu
+     * @param icon optional leading icon
+     * @param weight positive share of remaining width, or [Float.NaN] for natural width
+     * @param enabled whether the item accepts activation
+     */
     public fun clickableItem(
         onClick: () -> Unit,
         label: String,
@@ -120,6 +159,17 @@ public class ButtonGroupScope internal constructor(private val delegate: Materia
         addItem(null, onClick, label, icon, weight, enabled)
     }
 
+    /**
+     * Adds a themed toggle button that keeps its checked state when shown as a checkable item in
+     * the overflow menu. Activating it from the menu also dismisses the menu.
+     *
+     * @param checked current checked state
+     * @param label text shown in the group and menu
+     * @param onCheckedChange callback receiving the proposed checked state
+     * @param icon optional leading icon
+     * @param weight positive share of remaining width, or [Float.NaN] for natural width
+     * @param enabled whether the item accepts activation
+     */
     public fun toggleableItem(
         checked: Boolean,
         label: String,
@@ -188,24 +238,43 @@ public class ButtonGroupScope internal constructor(private val delegate: Materia
                     )
             },
             menuContent = { state ->
-                MaterialDropdownMenuItem(
-                    shape = MenuDefaults.standaloneItemShape,
-                    text = { Text(label) },
-                    leadingIcon = icon,
-                    enabled = enabled,
-                    onClick = {
-                        onClick()
-                        state.dismiss()
-                    },
-                )
+                val activate = {
+                    onClick()
+                    state.dismiss()
+                }
+                if (checked == null) {
+                    MaterialDropdownMenuItem(
+                        shape = MenuDefaults.standaloneItemShape,
+                        text = { Text(label) },
+                        leadingIcon = icon,
+                        enabled = enabled,
+                        onClick = activate,
+                    )
+                } else {
+                    CheckableDropdownMenuItem(
+                        checked = checked,
+                        onCheckedChange = { activate() },
+                        text = { Text(label) },
+                        shapes = MenuDefaults.itemShapes(),
+                        leadingIcon = icon,
+                        enabled = enabled,
+                    )
+                }
             },
         )
     }
 }
 
-/** Theme-aware shapes and overflow controls for expressive button groups. */
+/** Provides theme-aware shapes and an overflow control for expressive button groups. */
 public object ButtonGroupDefaults {
-    /** Connected leading shapes with the upstream inner corners. */
+    /**
+     * Resolves the shapes for the leading button in a connected group. By default the outer corners
+     * follow the extended theme and the inner corners follow Material.
+     *
+     * @param shape resting shape override
+     * @param pressedShape pressed shape override
+     * @param checkedShape checked shape override, defaulting to the extended full shape
+     */
     @Composable
     public fun connectedLeadingButtonShapes(
         shape: Shape? = null,
@@ -220,7 +289,14 @@ public object ButtonGroupDefaults {
         )
     }
 
-    /** Connected middle shapes with the upstream interaction states. */
+    /**
+     * Resolves the shapes for a middle button in a connected group. By default the resting and
+     * pressed corners follow Material and use the extended theme's shape factory.
+     *
+     * @param shape resting shape override
+     * @param pressedShape pressed shape override
+     * @param checkedShape checked shape override, defaulting to the extended full shape
+     */
     @Composable
     public fun connectedMiddleButtonShapes(
         shape: Shape? = null,
@@ -235,7 +311,14 @@ public object ButtonGroupDefaults {
         )
     }
 
-    /** Connected trailing shapes with the upstream inner corners. */
+    /**
+     * Resolves the shapes for the trailing button in a connected group. By default the outer
+     * corners follow the extended theme and the inner corners follow Material.
+     *
+     * @param shape resting shape override
+     * @param pressedShape pressed shape override
+     * @param checkedShape checked shape override, defaulting to the extended full shape
+     */
     @Composable
     public fun connectedTrailingButtonShapes(
         shape: Shape? = null,
@@ -251,21 +334,19 @@ public object ButtonGroupDefaults {
     }
 
     /**
-     * Default overflow indicator for [ButtonGroup]. It uses a [FilledIconButton]. When clicked it
-     * will open the menu associated with the provided [ButtonGroupMenuState].
+     * Opens the overflow menu of a [ButtonGroup] using a filled icon button. The container uses the
+     * extended full shape by default.
      *
-     * @param menuState the [ButtonGroupMenuState] used to show or dismiss the overflow menu.
-     * @param modifier [Modifier] to be applied to the overflow indicator
-     * @param enabled controls the enabled state of this icon button. When `false`, this component
-     *   will not respond to user input, and it will appear visually disabled and disabled to
-     *   accessibility services.
-     * @param shape defines the shape of this icon button's container
-     * @param colors [IconButtonColors] that will be used to resolve the colors used for this icon
-     *   button in different states. See [IconButtonDefaults.filledIconButtonColors].
+     * @param menuState the [ButtonGroupMenuState] used to present and dismiss the overflow menu
+     * @param modifier the [Modifier] applied to the overflow indicator
+     * @param enabled whether the button accepts input. When disabled, the button appears disabled
+     *   and exposes its disabled state to accessibility services.
+     * @param shape the shape of the button's container
+     * @param colors the colors used for the button in each state. See
+     *   [IconButtonDefaults.filledIconButtonColors].
      * @param interactionSource an optional hoisted [MutableInteractionSource] for observing and
-     *   emitting [Interaction]s for this icon button. You can use this to change the icon button's
-     *   appearance or preview the icon button in different states. Note that if `null` is provided,
-     *   interactions will still happen internally.
+     *   emitting interactions, including when previewing the button's states. With a null source,
+     *   the button handles its interactions internally.
      */
     @Composable
     public fun OverflowIndicator(
@@ -288,14 +369,16 @@ public object ButtonGroupDefaults {
 
 @Composable
 private fun themedConnectedShape(shape: Shape, leading: Boolean?): Shape {
-    val theme = MaterialTheme.extended.shapes
-    val full = theme.full as? CornerBasedShape
+    (val factory, val full) = MaterialTheme.extended.shapes
+    val cornerBasedFull = full as? CornerBasedShape
     return if (shape is CornerBasedShape)
-        theme.factory.logical(
-            if (leading == true) full?.topStart ?: shape.topStart else shape.topStart,
-            if (leading == false) full?.topEnd ?: shape.topEnd else shape.topEnd,
-            if (leading == false) full?.bottomEnd ?: shape.bottomEnd else shape.bottomEnd,
-            if (leading == true) full?.bottomStart ?: shape.bottomStart else shape.bottomStart,
+        factory.logical(
+            if (leading == true) cornerBasedFull?.topStart ?: shape.topStart else shape.topStart,
+            if (leading == false) cornerBasedFull?.topEnd ?: shape.topEnd else shape.topEnd,
+            if (leading == false) cornerBasedFull?.bottomEnd ?: shape.bottomEnd
+            else shape.bottomEnd,
+            if (leading == true) cornerBasedFull?.bottomStart ?: shape.bottomStart
+            else shape.bottomStart,
         )
-    else theme.full
+    else full
 }

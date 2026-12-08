@@ -1,5 +1,7 @@
 package top.ltfan.m3x.demo
 
+import androidx.compose.material3.ComposeMaterial3Flags
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.ComposeRuntimeFlags
 import androidx.compose.runtime.ExperimentalComposeApi
 
@@ -9,7 +11,9 @@ private val demoRuntimeInitializer = DemoRuntimeInitializer { enabled ->
 }
 
 /** Applies persisted runtime options once, before a platform launcher creates any composition. */
+@OptIn(ExperimentalMaterial3Api::class)
 internal fun initializeDemoRuntime(readPreferences: () -> String?) {
+    ComposeMaterial3Flags.isCheckboxStylingFixEnabled = true
     demoRuntimeInitializer.initialize(readPreferences)
 }
 

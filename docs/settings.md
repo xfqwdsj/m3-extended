@@ -141,8 +141,10 @@ colors across single numbers and both range endpoints. Use `sliders` to set only
 timing at that same level. A later call to either method updates the numeric fields it supplies.
 
 Use `textFields` for the color default across built-in text editors and numeric entry fields.
-Numeric rules can override that color. Use `choiceRows` to share the row appearance between
-single-choice and multiple-choice summaries.
+These editors use state-based Expressive outlined fields with tonal colors by default. Numeric
+rules can override the colors. Use `choiceRows` to share the row appearance between single-choice
+and multiple-choice summaries. To use the Material 3 checkbox styling in multi-choice editors,
+set `ComposeMaterial3Flags.isCheckboxStylingFixEnabled = true` before the app's first composition.
 
 For range-specific options, pass `SettingsNumericOptions` to `numberRange` to style both
 endpoints, or pass `SettingsNumberRangeOptions` with `start` and `end` to style them separately.

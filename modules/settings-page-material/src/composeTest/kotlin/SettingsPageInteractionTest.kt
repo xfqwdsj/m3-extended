@@ -374,9 +374,10 @@ class SettingsPageInteractionTest {
         }
         runOnIdle {
             assertEquals(1, errors.size)
-            val error = assertIs<SettingsPresentationError.ReadFailed>(errors.single())
-            assertSame(failure, error.cause)
-            assertSame(store, error.source.persistence)
+            (val source, val cause) =
+                assertIs<SettingsPresentationError.ReadFailed>(errors.single())
+            assertSame(failure, cause)
+            assertSame(store, source.persistence)
             recomposition++
         }
         onNodeWithText("private-storage-path").assertDoesNotExist()
@@ -670,8 +671,10 @@ class SettingsPageInteractionTest {
         val padding = PaddingValues(12.dp)
         setContent {
             MaterialTheme {
-                val commonFields = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.Blue)
-                val numericFields = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.Green)
+                val commonFields =
+                    OutlinedTextFieldDefaults.tonalColors().copy(focusedTextColor = Color.Blue)
+                val numericFields =
+                    OutlinedTextFieldDefaults.tonalColors().copy(focusedTextColor = Color.Green)
                 val sliderColors = SliderDefaults.colors(thumbColor = Color.Black)
                 val endColors = SliderDefaults.colors(thumbColor = Color.Red)
                 val sharedColors = SliderDefaults.colors(thumbColor = Color.Magenta)

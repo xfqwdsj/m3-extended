@@ -5,15 +5,18 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -98,13 +101,14 @@ class OverlayInputLifetimeTest {
                                                 scrimColor = Color.Black.copy(alpha = 0.5f),
                                             ),
                                     ) {
-                                        Column {
+                                        Column(
+                                            Modifier.onFocusChanged { dialogFocused = it.hasFocus }
+                                                .focusGroup(),
+                                        ) {
                                             TextField(
-                                                "draft",
-                                                {},
-                                                Modifier.onFocusChanged {
-                                                    dialogFocused = it.isFocused
-                                                },
+                                                state = rememberTextFieldState("draft"),
+                                                shape = TextFieldDefaults.roundedShape,
+                                                colors = TextFieldDefaults.tonalColors(),
                                             )
                                             Button(onClick = { dialogClicks++ }) {
                                                 Text("Dialog action")

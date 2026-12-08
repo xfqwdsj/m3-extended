@@ -80,8 +80,8 @@ class EditableSettingsPropertyTest {
             )
             """
                 .trimIndent()
-        val result = process(source)
-        assertEquals(KotlinSymbolProcessing.ExitCode.PROCESSING_ERROR, result.exitCode)
+        (val exitCode, val errors, val processedSource = source, val generated) = process(source)
+        assertEquals(KotlinSymbolProcessing.ExitCode.PROCESSING_ERROR, exitCode)
         val paths =
             mapOf(
                 "bodyValue" to "bodyValue",
@@ -95,23 +95,23 @@ class EditableSettingsPropertyTest {
             )
         assertEquals(
             paths.keys,
-            result.errors.map { it.declaration }.toSet(),
-            result.errors.toString(),
+            errors.map { it.declaration }.toSet(),
+            errors.toString(),
         )
-        paths.forEach { (property, path) ->
-            val error = result.errors.single { it.declaration == property }
+        paths.forEach { [property, path] ->
+            val error = errors.single { it.declaration == property }
             assertTrue(error.message.contains(path), error.message)
             assertTrue(error.message.contains("primary constructor"), error.message)
             assertEquals(true, error.location?.filePath?.endsWith("Models.kt"), error.toString())
-            val line = result.source.lines()[error.location!!.lineNumber - 1]
+            val line = processedSource.lines()[error.location!!.lineNumber - 1]
             assertTrue(line.contains(property), "Diagnostic must point to the property: $line")
         }
-        assertTrue(result.generated.isEmpty(), "Invalid models must not produce describers")
+        assertTrue(generated.isEmpty(), "Invalid models must not produce describers")
     }
 
     @Test
     fun inaccessiblePropertiesAndCopyFunctionsAreRejected() {
-        val result =
+        (val exitCode, val errors, val generated) =
             process(
                 """
                 @SettingsStore
@@ -135,26 +135,28 @@ class EditableSettingsPropertyTest {
                 """
                     .trimIndent(),
             )
-        assertEquals(KotlinSymbolProcessing.ExitCode.PROCESSING_ERROR, result.exitCode)
+        assertEquals(KotlinSymbolProcessing.ExitCode.PROCESSING_ERROR, exitCode)
+        // KSP can also report a compiler diagnostic about DefaultCopy without a symbol.
+        val propertyErrors = errors.filter { it.declaration != null }
         assertEquals(
             setOf("hidden", "locked", "defaultLocked", "exposedLocked"),
-            result.errors.map { it.declaration }.toSet(),
-            result.errors.toString(),
+            propertyErrors.map { it.declaration }.toSet(),
+            errors.toString(),
         )
         assertTrue(
-            result.errors.single { it.declaration == "hidden" }.message.contains("accessible"),
+            propertyErrors.single { it.declaration == "hidden" }.message.contains("accessible"),
         )
-        result.errors
+        propertyErrors
             .filter { it.declaration != "hidden" }
             .forEach {
                 assertTrue(it.message.contains("copy"), it.toString())
             }
-        assertTrue(result.generated.isEmpty())
+        assertTrue(generated.isEmpty())
     }
 
     @Test
     fun constructorPropertiesRemainEditableAndUnannotatedBodyPropertiesAreAllowed() {
-        val result =
+        (val exitCode, val errors, val original = generated) =
             process(
                 """
                 data class Category(
@@ -184,9 +186,9 @@ class EditableSettingsPropertyTest {
                     .trimIndent(),
                 compileGenerated = true,
             )
-        assertEquals(KotlinSymbolProcessing.ExitCode.OK, result.exitCode, result.errors.toString())
-        assertTrue(result.errors.isEmpty())
-        val generated = result.generated.single().replace(Regex("\\s+"), " ")
+        assertEquals(KotlinSymbolProcessing.ExitCode.OK, exitCode, errors.toString())
+        assertTrue(errors.isEmpty())
+        val generated = original.single().replace(Regex("\\s+"), " ")
         assertTrue(
             generated.contains("current.copy(category = current.category.copy(count = newValue))"),
             generated,
@@ -200,7 +202,7 @@ class EditableSettingsPropertyTest {
 
     @Test
     fun menuDefaultsGenerateFreshValuesForNestedAndChoiceItems() {
-        val result =
+        (val exitCode, val errors, val generated) =
             process(
                 """
                 @SettingsStore(resetMode = SettingsResetMode.Menu)
@@ -234,9 +236,9 @@ class EditableSettingsPropertyTest {
                     .trimIndent(),
                 compileGenerated = true,
             )
-        assertEquals(KotlinSymbolProcessing.ExitCode.OK, result.exitCode, result.errors.toString())
-        assertTrue(result.errors.isEmpty())
-        val menuSource = result.generated.first { "MenuStoreDescriber" in it }
+        assertEquals(KotlinSymbolProcessing.ExitCode.OK, exitCode, errors.toString())
+        assertTrue(errors.isEmpty())
+        val menuSource = generated.first { "MenuStoreDescriber" in it }
         assertTrue(menuSource.contains("SettingsResetMode.Menu"), menuSource)
         assertTrue(menuSource.contains("MenuStore().category.title"), menuSource)
         assertTrue(menuSource.contains("describeValue(MenuStore().selected)"), menuSource)
@@ -255,13 +257,13 @@ class EditableSettingsPropertyTest {
             ),
             menuSource,
         )
-        val requiredSource = result.generated.first { "RequiredStoreDescriber" in it }
+        val requiredSource = generated.first { "RequiredStoreDescriber" in it }
         assertFalse(requiredSource.contains("RequiredStore()"), requiredSource)
     }
 
     @Test
     fun menuDefaultsRequireAnAccessibleDefaultConstructor() {
-        val result =
+        (val exitCode, val errors, val generated) =
             process(
                 """
                 @SettingsStore(resetMode = SettingsResetMode.Menu)
@@ -272,16 +274,16 @@ class EditableSettingsPropertyTest {
                 """
                     .trimIndent(),
             )
-        assertEquals(KotlinSymbolProcessing.ExitCode.PROCESSING_ERROR, result.exitCode)
+        assertEquals(KotlinSymbolProcessing.ExitCode.PROCESSING_ERROR, exitCode)
         assertTrue(
-            result.errors.single().message.contains("accessible no-argument default constructor"),
+            errors.single().message.contains("accessible no-argument default constructor"),
         )
-        assertTrue(result.generated.isEmpty())
+        assertTrue(generated.isEmpty())
     }
 
     @Test
     fun independentDescriptorsCompileWithoutDataStoreOnTheirConsumerClasspath() {
-        val result =
+        (val exitCode, val errors, val generated) =
             process(
                 """
                 @SettingsStore(bindDataStore = false)
@@ -293,9 +295,9 @@ class EditableSettingsPropertyTest {
                 compileGenerated = true,
                 includeDataStore = false,
             )
-        assertEquals(KotlinSymbolProcessing.ExitCode.OK, result.exitCode)
-        assertTrue(result.errors.isEmpty())
-        val source = result.generated.single()
+        assertEquals(KotlinSymbolProcessing.ExitCode.OK, exitCode)
+        assertTrue(errors.isEmpty())
+        val source = generated.single()
         assertTrue(source.contains("SettingsModel<IndependentSettings>"))
         assertTrue(!source.contains("top.ltfan.m3x.datastore"))
         assertTrue(!source.contains("top.ltfan.m3x.settingspage.datastore"))

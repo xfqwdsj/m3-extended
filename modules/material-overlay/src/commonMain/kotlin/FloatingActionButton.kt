@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.requiredSize
@@ -20,11 +21,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.material3.DropdownMenuPopupPositionProvider
+import androidx.compose.material3.FilledIconToggleButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButtonShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorPosition
 import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -66,14 +71,17 @@ import top.ltfan.m3x.overlay.OverlayHandle
 import top.ltfan.m3x.overlay.OverlayHost
 import top.ltfan.m3x.overlay.overlayContainerBounds
 
-/** Default values used by [MenuFloatingActionButton]. */
+/** Provides the defaults used by [MenuFloatingActionButton]. */
 public object MenuFloatingActionButtonDefaults {
-    /** The recommended gap between the floating action button and its menu. */
+    /** This spacing sets the preferred gap between the floating action button and its menu. */
     public val AnchorSpacing: Dp = 4.dp
 }
 
 /**
- * A backdrop floating action button that opens an anchored menu.
+ * Shows a backdrop floating action button that opens an anchored menu.
+ *
+ * With menu content, the button exposes its expanded state as a checked toggle. The button and its
+ * hosted surface share the interaction source.
  *
  * By default the button stays in the page and the menu uses the ordinary [OverlayMenu] transition.
  * Enable [LocalSharedElementTransitionsEnabled] to animate the panel from the button's bounds.
@@ -91,23 +99,26 @@ public object MenuFloatingActionButtonDefaults {
  * [buttonContent] receives the expansion state. The component crossfades between states and applies
  * rotation and scale using the motion scheme. Reduced motion retains only the crossfade.
  *
- * @param expanded reads whether the menu is expanded, usually `expanded = { state }`. The host
- *   reads the same state, so the panel and the button change in the same frame in both directions
- * @param onExpandedChange called with the state the menu should have when the user expands or
- *   collapses it, such as a press on the button or a press outside the menu
- * @param modifier the [Modifier] to be applied to the button
- * @param shape the shape of the button
- * @param menuShape the shape of the menu panel, shared with other overlay menus
- * @param containerColor the container color of the button and of the menu panel
- * @param contentColor the preferred color for content inside the button and the menu
+ * @param expanded the provider of the current expansion state, usually `expanded = { state }`. The
+ *   host and the button read the same state so they respond in the same frame when the menu opens
+ *   or closes.
+ * @param onExpandedChange the callback receiving the requested expansion state, for example when
+ *   the user presses the button or dismisses the menu with an outside press.
+ * @param modifier modifier applied to the button
+ * @param shape button container shape
+ * @param menuShape menu panel shape
+ * @param containerColor container color for the button and menu
+ * @param contentColor content color for the button and menu
  * @param interactionSource an optional hoisted [MutableInteractionSource] for observing and
- *   emitting interactions for the button
- * @param menuContentDescription an optional description of the menu, read by accessibility services
- * @param popupPositionProvider the official Material 3 menu position provider, usually remembered
- *   from [MenuDefaults.rememberDropdownMenuPopupPositionProvider] with a [MenuAnchorPosition]
+ *   emitting interactions shared by the button and its hosted surface
+ * @param menuContentDescription optional accessibility description for the menu
+ * @param popupPositionProvider the provider that positions the menu relative to the button. The
+ *   default uses [MenuDefaults.rememberDropdownMenuPopupPositionProvider] with
+ *   [MenuAnchorPosition.Above] and adapts to the available space.
  * @param menuAnchorSpacing the preferred gap on the resolved edge, limited by the window bounds
- * @param buttonContent the icon of the button for the given expansion state
- * @param menuContent the menu content, such as [OverlayMenuGroup]s, or `null` for a plain button
+ * @param buttonContent icon for the current expansion state
+ * @param menuContent the menu content, such as one or more [OverlayMenuGroup]s, or `null` for a
+ *   standalone button
  * @param effects optional renderer-specific effects for the button and menu
  */
 @Composable
@@ -153,6 +164,7 @@ public fun MenuFloatingActionButton(
     val currentExpanded = rememberUpdatedState(expanded)
     val currentOnExpandedChange = rememberUpdatedState(onExpandedChange)
     val currentButtonContent = rememberUpdatedState(buttonContent)
+    val hasMenu = rememberUpdatedState(menuContent != null)
     val currentShape = rememberUpdatedState(shape)
     val currentInteractionSource = rememberUpdatedState(interactionSource)
     // The owner retains adaptation while the button moves through hosted exit composition.
@@ -171,25 +183,14 @@ public fun MenuFloatingActionButton(
             val interactions =
                 currentInteractionSource.value ?: remember { MutableInteractionSource() }
             val appearance = currentAppearance.value
-            FloatingActionButton(
-                onClick = { currentOnExpandedChange.value(!currentExpanded.value()) },
-                modifier =
-                    Modifier.materialSurface(
-                        appearance,
-                        currentShape.value,
-                        interactionSource = interactions,
-                    ),
-                containerColor = Color.Transparent,
-                contentColor = appearance.contentColor,
-                elevation =
-                    FloatingActionButtonDefaults.elevation(
-                        0.dp,
-                        0.dp,
-                        0.dp,
-                        0.dp,
-                    ),
-                interactionSource = interactions,
-            ) {
+            val shape = currentShape.value
+            val surface =
+                Modifier.materialSurface(
+                    appearance,
+                    shape,
+                    interactionSource = interactions,
+                )
+            val icon: @Composable () -> Unit = {
                 val iconMotion = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
                 val iconEffectsMotion = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
                 AnimatedContent(
@@ -224,6 +225,36 @@ public fun MenuFloatingActionButton(
                         currentButtonContent.value(expanded)
                     }
                 }
+            }
+            if (hasMenu.value) {
+                // The hosted surface shares its shape and interactions with the button.
+                FilledIconToggleButton(
+                    checked = currentExpanded.value(),
+                    onCheckedChange = { currentOnExpandedChange.value(it) },
+                    modifier = surface.defaultMinSize(minWidth = 56.dp, minHeight = 56.dp),
+                    shapes = IconToggleButtonShapes(shape),
+                    colors =
+                        IconButtonDefaults.filledIconToggleButtonColors(
+                            containerColor = Color.Transparent,
+                            contentColor = appearance.contentColor,
+                            checkedContainerColor = Color.Transparent,
+                            checkedContentColor = appearance.contentColor,
+                        ),
+                    interactionSource = interactions,
+                ) {
+                    ProvideTextStyle(MaterialTheme.typography.labelLarge, content = icon)
+                }
+            } else {
+                FloatingActionButton(
+                    onClick = { currentOnExpandedChange.value(!currentExpanded.value()) },
+                    modifier = surface,
+                    shape = shape,
+                    containerColor = Color.Transparent,
+                    contentColor = appearance.contentColor,
+                    elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
+                    interactionSource = interactions,
+                    content = icon,
+                )
             }
         }
     }

@@ -127,6 +127,7 @@ Connected button groups provide single- and multi-selection. Material owns the c
 layout, semantics, interaction states, typography, and motion. M3X shape defaults adapt the designated
 resting or selected role; explicit shapes and other caller-supplied values keep precedence. Components
 with host-managed optics retain the host, material, and lifecycle contracts above.
+Toggleable items stay checkable when they move into a button group's overflow menu.
 
 Toggle buttons accept Material's `ToggleButtonSize` and optional icon slot. The size selects native
 height, padding, typography, and icon dimensions; the resting shape still follows the extended theme.

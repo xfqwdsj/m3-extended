@@ -111,33 +111,9 @@ import top.ltfan.m3x.overlay.overlayContainerBounds
 import top.ltfan.m3x.overlay.overlayContentBounds
 import top.ltfan.m3x.overlay.panelPlacement
 
-/** Contains the default values used by the backdrop tooltip components. */
-@OptIn(ExperimentalMaterial3Api::class)
-public object OverlayTooltipDefaults {
-    /** The default maximum width of a plain tooltip. */
-    public val plainTooltipMaxWidth: Dp
-        inline get() = TooltipDefaults.plainTooltipMaxWidth
-
-    /** The default container color of a plain tooltip. */
-    public val plainTooltipContainerColor: Color
-        @Composable inline get() = TooltipDefaults.plainTooltipContainerColor
-
-    /** The default content color of a plain tooltip. */
-    public val plainTooltipContentColor: Color
-        @Composable inline get() = TooltipDefaults.plainTooltipContentColor
-
-    /** The default shape of a plain tooltip. */
-    public val plainTooltipContainerShape: Shape
-        @Composable inline get() = TooltipDefaults.plainTooltipContainerShape
-
-    internal val TooltipDuration = 1500.milliseconds
-
-    internal val GlobalMutatorMutex: MutatorMutex = MutatorMutex()
-}
-
 /**
- * A plain tooltip with a renderer-selected surface: a short descriptive message for its anchor,
- * shown on long press, on mouse hover, and on keyboard focus.
+ * Shows a short description of an anchor on a renderer-selected tooltip surface. Use it with
+ * [OverlayTooltipBox] to show the description on long press, hover, or keyboard focus.
  *
  * @param modifier the [Modifier] to be applied to the tooltip
  * @param maxWidth the maximum width of the tooltip
@@ -147,13 +123,14 @@ public object OverlayTooltipDefaults {
  * @param effects optional renderer-specific effects applied to the tooltip surface
  * @param content the content of the tooltip
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 public fun OverlayPlainTooltip(
     modifier: Modifier = Modifier,
-    maxWidth: Dp = OverlayTooltipDefaults.plainTooltipMaxWidth,
-    shape: Shape = OverlayTooltipDefaults.plainTooltipContainerShape,
-    containerColor: Color = OverlayTooltipDefaults.plainTooltipContainerColor,
-    contentColor: Color = OverlayTooltipDefaults.plainTooltipContentColor,
+    maxWidth: Dp = TooltipDefaults.plainTooltipMaxWidth,
+    shape: Shape = TooltipDefaults.plainTooltipContainerShape,
+    containerColor: Color = TooltipDefaults.plainTooltipContainerColor,
+    contentColor: Color = TooltipDefaults.plainTooltipContentColor,
     effects: MaterialSurfaceEffects? = null,
     content: @Composable () -> Unit,
 ) {
@@ -203,27 +180,27 @@ public fun OverlayPlainTooltip(
  * anchor, so the action is reachable. The tooltip then takes the focus, and hands it back to the
  * anchor when it hides.
  *
- * @param tooltip the content of the tooltip
- * @param state the state of the tooltip's visibility
- * @param modifier the [Modifier] to be applied to the anchor
- * @param positionProvider positions the tooltip relative to the anchor. By default,
- *   [TooltipDefaults.rememberTooltipPositionProvider] prefers [TooltipAnchorPosition.Above].
- * @param onDismissRequest called when any touch or mouse button is pressed outside a focusable
- *   tooltip, or on Back or its accessible Dismiss action; by default the tooltip dismisses itself
- * @param focusable whether the tooltip takes the focus and covers the content around it while it is
- *   shown, so its content can be interacted with. A plain tooltip lets pointer input pass through
- *   to the content under it and never takes the focus. The tooltip is announced to accessibility
- *   services either way
- * @param enableUserInput whether the anchor handles long press, mouse hover, and keyboard focus to
- *   show the tooltip
- * @param hasAction whether the tooltip contains an action, which makes the tooltip focusable while
- *   an accessibility service reads the screen, and after Tab is pressed on the anchor
- * @param sharedContentState the state of the shared bounds between the tooltip and the page element
- *   it grows out of, usually created with `rememberSharedContentState`. When it is `null` the
- *   tooltip keeps its own appearance.
- * @param sharedClipShape the shape the shared bounds are clipped to while they are drawn in the
- *   overlay, usually the shape of the tooltip
- * @param content the anchor content
+ * @param tooltip tooltip content
+ * @param state observable visibility and lifetime state
+ * @param modifier modifier applied to the anchor
+ * @param positionProvider the [PopupPositionProvider] that places the tooltip relative to its
+ *   anchor. By default, [TooltipDefaults.rememberTooltipPositionProvider] prefers
+ *   [TooltipAnchorPosition.Above].
+ * @param onDismissRequest a callback for outside presses, Back, and accessible Dismiss actions on a
+ *   focusable tooltip. The default dismisses the tooltip through [state].
+ * @param focusable whether the tooltip takes focus and intercepts pointer input around it while
+ *   shown. A plain, non-focusable tooltip lets pointer input reach the underlying content.
+ *   Accessibility services announce the tooltip in either case.
+ * @param enableUserInput whether long press, mouse hover, and keyboard focus on the anchor can show
+ *   the tooltip through [state]
+ * @param hasAction whether the tooltip contains an action. An actionable tooltip becomes focusable
+ *   during touch exploration or switch access and when the user presses Tab on the anchor.
+ * @param sharedContentState the optional shared bounds state for the tooltip and its source
+ *   element, usually created with `rememberSharedContentState`. A tooltip with a null shared state
+ *   uses its own appearance animation.
+ * @param sharedClipShape the clip shape for shared bounds drawn in the overlay, typically the
+ *   tooltip shape
+ * @param content anchor content
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -628,27 +605,27 @@ private fun Modifier.keyboardBehavior(
     }
 
 /**
- * The state that is associated with a [OverlayTooltipBox]. Each instance of [OverlayTooltipBox]
- * should have its own state. Custom implementations must expose visibility changes through Compose
- * observable state.
+ * Controls the visibility of an [OverlayTooltipBox]. Give each tooltip its own state. Custom
+ * implementations must expose visibility changes through Compose observable state.
  */
 @Stable
 public interface OverlayTooltipState {
-    /** Whether the host should show the tooltip. The host retains the panel during exit. */
+    /**
+     * This value tells the host whether to show the tooltip. The host retains drawing during exit.
+     */
     public val isVisible: Boolean
 
     /**
-     * Whether the tooltip is persistent. A persistent tooltip is dismissed only when the user
-     * interacts elsewhere or when [dismiss] is called; a non-persistent tooltip also dismisses
-     * after a short duration.
+     * This value determines whether the tooltip stays open until dismissed. A transient tooltip
+     * also dismisses after a short duration.
      */
     public val isPersistent: Boolean
 
     /**
-     * Shows the tooltip associated with this state. All other tooltips associated with the same
-     * [MutatorMutex] are dismissed.
+     * Shows the tooltip until it is dismissed, replaced, or timed out. Tooltips using the same
+     * [MutatorMutex] share one active presentation.
      *
-     * @param mutatePriority the priority to be used with the mutator mutex
+     * @param mutatePriority the priority of this visibility request in the shared [MutatorMutex]
      */
     public suspend fun show(mutatePriority: MutatePriority = MutatePriority.Default)
 
@@ -659,12 +636,21 @@ public interface OverlayTooltipState {
     public fun onDispose()
 }
 
-/** Remembers tooltip state and restores visibility for an open persistent tooltip. */
+/**
+ * Remembers tooltip state and restores visibility for an open persistent tooltip.
+ *
+ * @param initialIsVisible initial visibility before any saved state is restored
+ * @param isPersistent whether the tooltip stays open until dismissal. A transient tooltip also
+ *   closes after a short duration. Set this to true when the tooltip contains an action users need
+ *   to reach.
+ * @param mutatorMutex the [MutatorMutex] that allows one active tooltip at a time among the
+ *   tooltips sharing it
+ */
 @Composable
 public fun rememberOverlayTooltipState(
     initialIsVisible: Boolean = false,
     isPersistent: Boolean = false,
-    mutatorMutex: MutatorMutex = OverlayTooltipDefaults.GlobalMutatorMutex,
+    mutatorMutex: MutatorMutex = TooltipMutatorMutex,
 ): OverlayTooltipState =
     rememberSaveable(
         isPersistent,
@@ -687,7 +673,7 @@ private class OverlayTooltipStateImpl(
     override var isVisible: Boolean by mutableStateOf(initialIsVisible)
         private set
 
-    /** The continuation used to clean up the show call. */
+    /** Dismissing the tooltip cancels this continuation and releases the shared mutex. */
     private var job: CancellableContinuation<Unit>? = null
     private var pendingShowOnRestore = false
 
@@ -711,7 +697,7 @@ private class OverlayTooltipStateImpl(
                 if (isPersistent) {
                     cancellableShow()
                 } else {
-                    withTimeout(OverlayTooltipDefaults.TooltipDuration) { cancellableShow() }
+                    withTimeout(TooltipDuration) { cancellableShow() }
                 }
             } finally {
                 // The timeout or cancellation has occurred, so the tooltip is closed.
@@ -758,4 +744,6 @@ private class OverlayTooltipStateImpl(
 // The hosted plain tooltip uses Material's minimum content dimensions.
 private val TooltipMinWidth = 40.dp
 private val TooltipMinHeight = 24.dp
+private val TooltipDuration = 1500.milliseconds
+private val TooltipMutatorMutex = MutatorMutex()
 private val PlainTooltipContentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)

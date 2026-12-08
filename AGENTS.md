@@ -47,6 +47,11 @@ details in build configuration.
 - Components consume the caller's Expressive theme and enclosing hosts. `OverlayHost` owns order,
   modal input isolation, Back dispatch, and shared transitions; `BackdropHost` owns supplied source
   pixels and batched appearance readbacks. Components must not create their own hosts.
+- Use supported, recommended Material APIs and prefer the Expressive form for the same role. Expose
+  M3X components only when they add behavior or integrate an M3X contract.
+- During the M3X alpha phase, remove parallel API and implementation paths once upstream recommends
+  migrating from them. After M3X reaches stable, follow the upstream deprecation cycle for APIs
+  starting from their introduction in M3X.
 - An unhosted interactive overlay is a configuration error outside `LocalInspectionMode`, including
   when hidden. Inspection draws overlays in place.
 - Native Material shape roles and M3X extension shapes have separate owners. Preserve inheritance,
