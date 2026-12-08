@@ -20,7 +20,6 @@ package top.ltfan.m3x.compose.foundation.gestures
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.foundation.MutatorMutex
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -71,7 +70,8 @@ public class DampedDragState(
     private val scaleXAnimation = Animatable(initialScale, 0.001f)
     private val scaleYAnimation = Animatable(initialScale, 0.001f)
 
-    private val mutatorMutex = MutatorMutex()
+    private var isPressed = false
+    private var releaseWaitJob: Job? = null
 
     private val velocityTracker = VelocityTracker()
     private var velocityAnimationJob: Job? = null
@@ -122,60 +122,80 @@ public class DampedDragState(
             }
         }
 
+    /** Holds the press response across value animations until [release]. */
     public fun press() {
-        if (!spatialMotionEnabled()) return
+        isPressed = true
+        releaseWaitJob?.cancel()
         velocityTracker.resetTracking()
-        animationScope.launch {
-            launch { pressProgressAnimation.animateTo(1f, pressProgressAnimationSpec) }
-            launch { scaleXAnimation.animateTo(pressedScale, scaleXAnimationSpec) }
-            launch { scaleYAnimation.animateTo(pressedScale, scaleYAnimationSpec) }
-        }
+        animatePressResponse(true)
     }
 
     public fun release() {
+        isPressed = false
+        releaseWaitJob?.cancel()
         if (!spatialMotionEnabled()) {
-            velocityAnimationJob?.cancel()
-            animationScope.launch {
+            animatePressResponse(false)
+            animateVelocityTo(0f)
+            return
+        }
+        releaseWaitJob = animationScope.launch {
+            withFrameNanos {}
+            val threshold = (valueRange.endInclusive - valueRange.start) * 0.025f
+            snapshotFlow { value == targetValue || abs(value - targetValue) < threshold }
+                .first { it }
+            animatePressResponse(false)
+        }
+    }
+
+    private fun animatePressResponse(pressed: Boolean) {
+        // Animatable owns interruption so retargeting preserves each spring's current velocity.
+        animationScope.launch {
+            if (!spatialMotionEnabled()) {
                 pressProgressAnimation.snapTo(0f)
                 scaleXAnimation.snapTo(initialScale)
                 scaleYAnimation.snapTo(initialScale)
-                velocityAnimation.snapTo(0f)
+                return@launch
             }
-            return
-        }
-        animationScope.launch {
-            withFrameNanos {}
-            if (value != targetValue) {
-                val threshold = (valueRange.endInclusive - valueRange.start) * 0.025f
-                snapshotFlow { valueAnimation.value }
-                    .first { abs(it - valueAnimation.targetValue) < threshold }
+            launch {
+                pressProgressAnimation.animateTo(
+                    if (pressed) 1f else 0f,
+                    pressProgressAnimationSpec,
+                )
             }
-            launch { pressProgressAnimation.animateTo(0f, pressProgressAnimationSpec) }
-            launch { scaleXAnimation.animateTo(initialScale, scaleXAnimationSpec) }
-            launch { scaleYAnimation.animateTo(initialScale, scaleYAnimationSpec) }
+            launch {
+                scaleXAnimation.animateTo(
+                    if (pressed) pressedScale else initialScale,
+                    scaleXAnimationSpec,
+                )
+            }
+            launch {
+                scaleYAnimation.animateTo(
+                    if (pressed) pressedScale else initialScale,
+                    scaleYAnimationSpec,
+                )
+            }
         }
     }
 
     public fun updateValue(value: Float) {
         val targetValue = value.coerceIn(valueRange)
         animationScope.launch {
-            launch {
-                if (!spatialMotionEnabled()) {
-                    valueAnimation.snapTo(targetValue)
-                    animateVelocityTo(0f)
-                    return@launch
-                }
-                valueAnimation.animateTo(
-                    targetValue,
-                    valueAnimationSpec,
-                ) {
-                    updateVelocity()
-                }
+            if (!spatialMotionEnabled()) {
+                valueAnimation.snapTo(targetValue)
                 animateVelocityTo(0f)
+                return@launch
             }
+            valueAnimation.animateTo(
+                targetValue,
+                valueAnimationSpec,
+            ) {
+                updateVelocity()
+            }
+            animateVelocityTo(0f)
         }
     }
 
+    /** Animates selection with an arrival-bound press response when no press is held. */
     public fun animateToValue(value: Float) {
         animationScope.launch {
             if (!spatialMotionEnabled()) {
@@ -183,16 +203,16 @@ public class DampedDragState(
                 animateVelocityTo(0f)
                 return@launch
             }
-            mutatorMutex.mutate {
-                press()
-                val targetValue = value.coerceIn(valueRange)
-                this@launch.launch {
-                    valueAnimation.animateTo(targetValue, valueAnimationSpec)
-                    animateVelocityTo(0f)
-                }
-                animateVelocityTo(0f)
-                release()
+            if (!isPressed) {
+                velocityTracker.resetTracking()
+                animatePressResponse(true)
             }
+            launch {
+                valueAnimation.animateTo(value.coerceIn(valueRange), valueAnimationSpec)
+                animateVelocityTo(0f)
+            }
+            animateVelocityTo(0f)
+            if (!isPressed) release()
         }
     }
 
