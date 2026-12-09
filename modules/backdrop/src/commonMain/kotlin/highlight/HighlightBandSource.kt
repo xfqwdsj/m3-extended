@@ -29,6 +29,7 @@ internal class HighlightBandSource(private val resources: BackdropRenderResource
     )
 
     private val layer = resources.createGraphicsLayer()
+    private val shaderCache = LinkedHashMap<Signature, RuntimeShader>()
     private var signature: Signature? = null
     private var shader: RuntimeShader? = null
     private var bounds = Rect.Zero
@@ -60,16 +61,20 @@ internal class HighlightBandSource(private val resources: BackdropRenderResource
         val next =
             Signature(geometry.shaderKind(groupSize), segmentCapacity, groupSize, capacity, culls)
         if (signature != next) {
-            shader =
-                RuntimeShader(
-                    parallelLightBandSourceShader(
-                        geometry,
-                        segmentCapacity,
-                        groupSize,
-                        sampleCapacity = capacity,
-                        cullEnabled = culls,
-                    ),
-                )
+            val cached =
+                shaderCache.remove(next)
+                    ?: RuntimeShader(
+                        parallelLightBandSourceShader(
+                            geometry,
+                            segmentCapacity,
+                            groupSize,
+                            sampleCapacity = capacity,
+                            cullEnabled = culls,
+                        ),
+                    )
+            shaderCache[next] = cached
+            while (shaderCache.size > 2) shaderCache.remove(shaderCache.keys.first())
+            shader = cached
             signature = next
         }
         val shader = checkNotNull(shader)

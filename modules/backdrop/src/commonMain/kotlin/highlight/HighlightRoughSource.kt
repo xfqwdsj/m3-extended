@@ -38,6 +38,7 @@ internal class HighlightRoughSource(private val resources: BackdropRenderResourc
     private var maskBounds = Rect.Zero
     private var maskDensity: Density? = null
     private var maskDirection: LayoutDirection? = null
+    private val shaderCache = LinkedHashMap<Int, Pair<RuntimeShader, RuntimeShader>>()
     private var capacity = 0
     private var horizontalShader: RuntimeShader? = null
     private var verticalShader: RuntimeShader? = null
@@ -88,8 +89,16 @@ internal class HighlightRoughSource(private val resources: BackdropRenderResourc
         val nextCapacity = ceil(radius).toInt()
         if (capacity != nextCapacity) {
             capacity = nextCapacity
-            horizontalShader = RuntimeShader(roughSourceShader(capacity))
-            verticalShader = RuntimeShader(roughSourceShader(capacity))
+            val shaders =
+                shaderCache.remove(nextCapacity)
+                    ?: Pair(
+                        RuntimeShader(roughSourceShader(nextCapacity)),
+                        RuntimeShader(roughSourceShader(nextCapacity)),
+                    )
+            shaderCache[nextCapacity] = shaders
+            while (shaderCache.size > 2) shaderCache.remove(shaderCache.keys.first())
+            horizontalShader = shaders.first
+            verticalShader = shaders.second
         }
         val layerBounds = Rect(Offset.Zero, bounds.size)
         val horizontalShader = checkNotNull(horizontalShader)
