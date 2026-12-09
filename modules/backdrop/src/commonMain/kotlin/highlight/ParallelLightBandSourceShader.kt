@@ -13,6 +13,7 @@ internal fun parallelLightBandSourceShader(
     segmentGroupSize: Int = 0,
     certifiedNormalsOnly: Boolean = false,
     sampleCapacity: Int,
+    cullEnabled: Boolean,
 ): String {
     require(sampleCapacity in 1..4096)
     val geometryShaderFunctions =
@@ -27,6 +28,7 @@ uniform float2 sourceOrigin;
 uniform float4 sourceBounds;
 uniform float4 outputBounds;
 uniform float bandRadius;
+${if (cullEnabled) "uniform float maximumSampleDistance;" else ""}
 layout(color) uniform float4 srgbMidGray;
 $HighlightColorSpaceShader
 float4 decodeBandTexel(float4 texel, bool untagged) {
@@ -49,6 +51,7 @@ half4 main(float2 coord) {
   float2 p = coord - origin;
   float2 closest;
   float3 nearest = $nearestBoundaryShader;
+  ${if (cullEnabled) "if (nearest.x > maximumSampleDistance) return half4(0.0);" else ""}
   float2 outward = nearest.yz;
   float2 sourceStart = closest + sourceOrigin;
   bool untagged = toLinearSrgb(srgbMidGray.rgb).r > 0.4;

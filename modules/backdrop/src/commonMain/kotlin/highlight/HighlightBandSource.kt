@@ -25,6 +25,7 @@ internal class HighlightBandSource(private val resources: BackdropRenderResource
         val segments: Int,
         val group: Int,
         val samples: Int,
+        val culls: Boolean,
     )
 
     private val layer = resources.createGraphicsLayer()
@@ -38,6 +39,7 @@ internal class HighlightBandSource(private val resources: BackdropRenderResource
         geometry: BoundaryGeometry,
         required: Rect,
         output: Rect,
+        maximumSampleDistance: Float?,
         distance: Float,
         roughSource: HighlightRoughSource,
         roughness: Float,
@@ -54,7 +56,9 @@ internal class HighlightBandSource(private val resources: BackdropRenderResource
         val capacity = shaderUniformCapacity(ceil(distance * 3f + 4f).toInt().coerceIn(1, 4096))
         val segmentCapacity = shaderUniformCapacity(maxOf(1, geometry.segmentCount))
         val groupSize = geometry.segmentGroupSize(segmentCapacity)
-        val next = Signature(geometry.shaderKind(groupSize), segmentCapacity, groupSize, capacity)
+        val culls = maximumSampleDistance != null
+        val next =
+            Signature(geometry.shaderKind(groupSize), segmentCapacity, groupSize, capacity, culls)
         if (signature != next) {
             shader =
                 RuntimeShader(
@@ -63,6 +67,7 @@ internal class HighlightBandSource(private val resources: BackdropRenderResource
                         segmentCapacity,
                         groupSize,
                         sampleCapacity = capacity,
+                        cullEnabled = culls,
                     ),
                 )
             signature = next
@@ -73,22 +78,33 @@ internal class HighlightBandSource(private val resources: BackdropRenderResource
         shader.setFloatUniform("origin", -bounds.left, -bounds.top)
         shader.setFloatUniform("sourceOrigin", -bounds.left, -bounds.top)
         shader.setFloatUniform("bandRadius", distance)
+        maximumSampleDistance?.let { shader.setFloatUniform("maximumSampleDistance", it) }
         val origin = Offset(-bounds.left, -bounds.top)
-        val sourceBounds = input.bounds.translate(origin)
-        val outputBounds = output.translate(origin)
+        (
+            val sourceLeft = left,
+            val sourceTop = top,
+            val sourceRight = right,
+            val sourceBottom = bottom) =
+            input.bounds.translate(origin)
+        (
+            val outputLeft = left,
+            val outputTop = top,
+            val outputRight = right,
+            val outputBottom = bottom) =
+            output.translate(origin)
         shader.setFloatUniform(
             "outputBounds",
-            outputBounds.left,
-            outputBounds.top,
-            outputBounds.right,
-            outputBounds.bottom,
+            outputLeft,
+            outputTop,
+            outputRight,
+            outputBottom,
         )
         shader.setFloatUniform(
             "sourceBounds",
-            sourceBounds.left,
-            sourceBounds.top,
-            sourceBounds.right,
-            sourceBounds.bottom,
+            sourceLeft,
+            sourceTop,
+            sourceRight,
+            sourceBottom,
         )
         val size = IntSize(width, height)
         layer.renderEffect =

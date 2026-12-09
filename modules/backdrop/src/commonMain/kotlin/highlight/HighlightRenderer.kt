@@ -566,14 +566,15 @@ internal class ContourHighlightRenderer(
         try {
             canvas.clipOutline(outline, roundedClipPath)
             for (index in 0 until tileCount) {
-                val output = field?.layout?.tiles?.get(index)?.output ?: tiles[index]
+                (val left, val top, val right, val bottom) =
+                    field?.layout?.tiles?.get(index)?.output ?: tiles[index]
                 // Fractional transforms sample adjacent pixels across the disjoint output tiles.
                 val storage =
                     IntRect(
-                        maxOf(0, output.left - HighlightTileNeighborPadding),
-                        maxOf(0, output.top - HighlightTileNeighborPadding),
-                        minOf(safeSize.width, output.right + HighlightTileNeighborPadding),
-                        minOf(safeSize.height, output.bottom + HighlightTileNeighborPadding),
+                        maxOf(0, left - HighlightTileNeighborPadding),
+                        maxOf(0, top - HighlightTileNeighborPadding),
+                        minOf(safeSize.width, right + HighlightTileNeighborPadding),
+                        minOf(safeSize.height, bottom + HighlightTileNeighborPadding),
                     )
                 val required =
                     if (reflection != null && environmentBounds != null) {
@@ -606,6 +607,10 @@ internal class ContourHighlightRenderer(
                                 )
                             }
                     } else null
+                // Band texels are read only within maximumBandWidth + 0.75 pixels of the contour.
+                val exactFullSurfaceTile = field == null && tileCount == 1
+                val maximumSampleDistance =
+                    if (exactFullSurfaceTile) maximumBandWidth + 1.5f else null
                 val bandSource =
                     if (hasLightBand) {
                         bandSources
@@ -617,6 +622,7 @@ internal class ContourHighlightRenderer(
                                     geometry,
                                     sourceStorage,
                                     storage.floatBounds(),
+                                    maximumSampleDistance,
                                     reflectionDistance,
                                     checkNotNull(roughSource),
                                     highlight.roughness,
@@ -633,7 +639,7 @@ internal class ContourHighlightRenderer(
                 val origin = Offset(-storage.left.toFloat(), -storage.top.toFloat())
                 shader.setFloatUniform("origin", origin.x, origin.y)
                 if (atlas != null) {
-                    val sampleBounds = atlas.reflectionBounds
+                    (val left, val top, val right, val bottom) = atlas.reflectionBounds
                     shader.setFloatUniform(
                         "reflectionOrigin",
                         atlas.reflectionOrigin.x,
@@ -641,10 +647,10 @@ internal class ContourHighlightRenderer(
                     )
                     shader.setFloatUniform(
                         "reflectionBounds",
-                        sampleBounds.left,
-                        sampleBounds.top,
-                        sampleBounds.right,
-                        sampleBounds.bottom,
+                        left,
+                        top,
+                        right,
+                        bottom,
                     )
                 }
                 val layer = outputLayer(index)
@@ -667,8 +673,8 @@ internal class ContourHighlightRenderer(
                         }
                     }
                     if (atlas != null && !atlas.reflectionBounds.isEmpty) {
-                        val bounds = atlas.reflectionBounds
-                        clipRect(bounds.left, bounds.top, bounds.right, bounds.bottom) {
+                        (val left, val top, val right, val bottom) = atlas.reflectionBounds
+                        clipRect(left, top, right, bottom) {
                             translate(atlas.reflectionOrigin.x, atlas.reflectionOrigin.y) {
                                 when {
                                     bandSource != null -> bandSource.draw(this)
@@ -682,10 +688,10 @@ internal class ContourHighlightRenderer(
                 canvas.save()
                 try {
                     canvas.clipRect(
-                        output.left.toFloat(),
-                        output.top.toFloat(),
-                        output.right.toFloat(),
-                        output.bottom.toFloat(),
+                        left.toFloat(),
+                        top.toFloat(),
+                        right.toFloat(),
+                        bottom.toFloat(),
                     )
                     canvas.translate(storage.left.toFloat(), storage.top.toFloat())
                     drawLayer(layer)
@@ -720,13 +726,13 @@ internal class ContourHighlightRenderer(
     ) {
         val directions = FloatArray(capacity * 2)
         val colors = FloatArray(capacity * 4)
-        lights.forEachIndexed { index, light ->
+        lights.forEachIndexed { index, (val sourceAngle, val sourceColor = color) ->
             if (index >= capacity) return@forEachIndexed
-            val radians = light.sourceAngle.normalized().radians.toFloat()
+            val radians = sourceAngle.normalized().radians.toFloat()
             directions[index * 2] = -cos(radians)
             directions[index * 2 + 1] = -sin(radians)
             val offset = index * 4
-            val color = light.color.convert(ColorSpaces.LinearExtendedSrgb)
+            val color = sourceColor.convert(ColorSpaces.LinearExtendedSrgb)
             colors[offset] = color.red
             colors[offset + 1] = color.green
             colors[offset + 2] = color.blue
