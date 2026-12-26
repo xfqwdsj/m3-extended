@@ -52,7 +52,9 @@ public data class HighlightPrecision(
  *
  * The field is prepared according to [LocalHighlightSdfSettings]. Existing field budgets still
  * apply, and rendering uses the direct contour path when a field is unavailable. Field resolution
- * sets the sample spacing. Distance and normal channels use eight-bit storage.
+ * sets the sample spacing. Contour highlights use eight-bit channels. Glass optics use a signed
+ * floating-point field. With the default divisor, automatic glass preparation prefers full
+ * resolution when it fits.
  */
 public val LocalHighlightPrecision: ProvidableCompositionLocal<HighlightPrecision> =
     compositionLocalOf {

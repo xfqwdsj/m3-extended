@@ -16,7 +16,8 @@ and modifier-layer geometry; procedural sources use the receiver's drawing space
 Source transforms must be finite, invertible two-dimensional affine mappings.
 
 The default graphics layer returned by `rememberLayerBackdrop` belongs to Backdrop. Its handle can
-change during a rendering refresh while the `LayerBackdrop` identity stays the same. If you supply
+change during a rendering refresh while the `LayerBackdrop` identity stays the same. Readers keep
+sampling the previous layer until the new recording is complete. If you supply
 a `GraphicsLayer`, you own its lifecycle and refresh.
 
 ## Decide what happens beyond the source
@@ -99,7 +100,8 @@ outsets are retained; caller clipping can cut off extended drawing.
 
 Pass a remembered `LayerBackdrop` as `exportedBackdrop` to sample a result from subsequent receivers.
 The default export is the background result after background alpha, excluding children and foreground.
-`export(image)` selects another graph image explicitly. Decorations are included when present in
+`export(image)` selects another graph image explicitly. A declaration can publish multiple
+intermediate images to distinct layers with `export(target, image)`. Decorations are included when present in
 that selected image. The exported layer is a finite source: its domain is the selected output's
 bounds translated into layer-storage coordinates, then rounded outward to whole pixels. Left and
 top use floor; right and bottom use ceiling. This includes every pixel touched by fractional

@@ -20,7 +20,7 @@ import top.ltfan.m3x.material.theme.extended
 class BackdropThemeTest {
     @Test
     fun rolesInheritAndFollowRuntimePresetChanges() = runComposeUiTest {
-        var preset by mutableStateOf(BackdropPresets.GlassRegular)
+        var preset by mutableStateOf(BackdropPresets.liquidGlass())
         var root: M3xBackdropTheme? = null
         var nested: M3xBackdropTheme? = null
         var override: M3xBackdropTheme? = null
@@ -46,7 +46,7 @@ class BackdropThemeTest {
             }
         }
         waitForIdle()
-        assertEquals(BackdropPresets.GlassRegular, root)
+        assertEquals(BackdropPresets.liquidGlass(), root)
         assertEquals(root, nested)
         assertEquals(Color.Red, override?.control?.tint)
         assertEquals(root?.panel, override?.panel)

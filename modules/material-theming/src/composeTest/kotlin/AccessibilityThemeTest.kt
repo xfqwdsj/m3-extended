@@ -248,7 +248,7 @@ class AccessibilityThemeTest {
                         reduceMotion = true,
                     ),
                 )
-            var preset by mutableStateOf(BackdropPresets.GlassRegular)
+            var preset by mutableStateOf(BackdropPresets.liquidGlass())
             val rootPreferences =
                 AccessibilityPreferences(
                     AccessibilityPreference.Disabled,
@@ -336,12 +336,12 @@ class AccessibilityThemeTest {
                 runtimeSettings,
             )
 
-            runOnIdle { preset = BackdropPresets.GlassClear }
+            runOnIdle { preset = BackdropPresets.liquidGlass(0f) }
             waitForIdle()
-            assertEquals(BackdropPresets.GlassClear, rootBackdrop)
+            assertEquals(BackdropPresets.liquidGlass(0f), rootBackdrop)
             assertEquals(rootPreferences, nested?.accessibilityPreferences)
             assertEquals(
-                BackdropPresets.GlassClear.control.copy(tint = Color.Red),
+                BackdropPresets.liquidGlass(0f).control.copy(tint = Color.Red),
                 nestedBackdrop?.control,
             )
 

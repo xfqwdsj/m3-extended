@@ -19,9 +19,12 @@ import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotSame
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import org.intellij.lang.annotations.Language
 import top.ltfan.m3x.backdrop.highlight.HighlightCompactSingleTilePixelBudget
+import top.ltfan.m3x.backdrop.highlight.HighlightSdfBakeShaderCache
 import top.ltfan.m3x.backdrop.highlight.HighlightTiles
 import top.ltfan.m3x.backdrop.highlight.createSdfBakeShader
 import top.ltfan.m3x.backdrop.internal.BoundaryGeometry
@@ -235,12 +238,53 @@ class AnalyticHighlightGeometryTest : PlatformGraphicsTest() {
         val point = Offset(14f, 14f)
         val firstBake = first.createSdfBakeShader()
         val secondBake = second.createSdfBakeShader()
-        for ((boundary, bake) in listOf(first to firstBake, second to secondBake)) {
+        for ([boundary, bake] in listOf(first to firstBake, second to secondBake)) {
             bake.setFloatUniform("origin", .5f - point.x, .5f - point.y)
             bake.setFloatUniform("sdfStep", 1f)
             bake.setFloatUniform("sdfRange", 32f)
             val distance = boundary.nearestBoundary(point).distance
             assertEquals((128f - distance / 32f * 127f) / 255f, render(bake)[0], .002f)
+        }
+    }
+
+    @Test
+    fun sdfBakeCacheRebindsGeometryAndSeparatesShaderKinds() {
+        fun concave(notch: Float) =
+            BoundaryGeometry(
+                Outline.Generic(
+                    Path().apply {
+                        moveTo(0f, 0f)
+                        lineTo(30f, 0f)
+                        lineTo(30f, notch)
+                        lineTo(12f, notch)
+                        lineTo(12f, 30f)
+                        lineTo(0f, 30f)
+                        close()
+                    },
+                ),
+            )
+        val first = concave(10f)
+        val second = concave(16f)
+        val convex =
+            BoundaryGeometry(
+                CutCornerShape(5f).createOutline(Size(30f, 30f), LayoutDirection.Ltr, Density(1f)),
+            )
+        val point = Offset(22f, 14f)
+        HighlightSdfBakeShaderCache().use { cache ->
+            val original = cache.obtain(first)
+            for (geometry in listOf(first, second, first)) {
+                val shader = cache.obtain(geometry)
+                assertSame(original, shader)
+                shader.setFloatUniform("origin", .5f - point.x, .5f - point.y)
+                shader.setFloatUniform("sdfStep", 1f)
+                shader.setFloatUniform("sdfRange", 32f)
+                val signed = geometry.nearestBoundary(point).signedDistance
+                assertEquals((128f + signed / 32f * 127f) / 255f, render(shader)[0], .003f)
+            }
+            val other = cache.obtain(convex)
+            assertNotSame(original, other)
+            cache.close()
+            assertNotSame(other, cache.obtain(convex))
         }
     }
 
@@ -331,18 +375,18 @@ class AnalyticHighlightGeometryTest : PlatformGraphicsTest() {
         groupSize: Int = 0,
     ) {
         val actual = render(shader)
-        val expected = boundary.nearestBoundary(point)
-        assertEquals(expected.distance / 64f, actual[0], .002f)
-        assertEquals((expected.outwardNormal.x + 1f) * .5f, actual[1], .002f)
-        assertEquals((expected.outwardNormal.y + 1f) * .5f, actual[2], .002f)
+        (val distance, val outwardNormal, val expected = position) = boundary.nearestBoundary(point)
+        assertEquals(distance / 64f, actual[0], .002f)
+        assertEquals((outwardNormal.x + 1f) * .5f, actual[1], .002f)
+        assertEquals((outwardNormal.y + 1f) * .5f, actual[2], .002f)
 
         val positionShader = RuntimeShader(functions + PositionProbeShader)
         if (boundary.isAnalytic) boundary.configureShader(positionShader)
         else boundary.bindBoundary(positionShader, capacity, groupSize)
         positionShader.setFloatUniform("probePoint", point.x, point.y)
         val position = render(positionShader)
-        assertEquals(expected.position.x / 32f, position[0], .003f)
-        assertEquals(expected.position.y / 32f, position[1], .003f)
+        assertEquals(expected.x / 32f, position[0], .003f)
+        assertEquals(expected.y / 32f, position[1], .003f)
     }
 
     private fun render(shader: RuntimeShader): FloatArray =

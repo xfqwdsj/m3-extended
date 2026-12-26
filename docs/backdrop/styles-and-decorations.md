@@ -39,6 +39,12 @@ decorations. An empty style overrides nothing. Construction reads no Composition
 Only inherited fields read theme defaults. Drawing and effect parameters stay observed in their
 consuming phases, so fill-color and blur-radius animations do not rebuild the graph.
 
+`appearanceDark` selects an optional `BackdropDarkOptics` variant for the fused face, blur-fill and
+edge-bleed fields. The light fields remain the fallback when a dark field is `None`. Material
+appearance installs this selector from the effective theme and, when background adaptation is
+enabled, from the batched luminance sample with hysteresis. Standalone styles can provide their own
+selector without introducing a new surface type.
+
 `styledSurface` belongs only to the root `BackdropRenderScope`. It owns one background and one
 foreground with this fixed order:
 
@@ -114,11 +120,17 @@ input before effects and fill. In an explicit graph, pass the image to `highligh
 `sampling` selects how plane reflection integrates the pixel footprint. `contourColorSpread` adds
 plane-reflection color along the contour tangent.
 
-Use `Highlight.Classic()` for the fixed-color inner band with the two-sided directional response.
+Use `Highlight.FixedBand()` for the fixed-color inner band with the two-sided directional response.
 Its default `environmentEnabled = false` uses the fixed color alone. Set `environmentEnabled = true`
 to add Gaussian-filtered source color. `blurRadius` sets the filter radius and zero uses the source
-directly. Classic accepts absolute normal arcs and separate `AngleProfile` values for width and
+directly. FixedBand accepts absolute normal arcs and separate `AngleProfile` values for width and
 fixed-light strength. Styled surfaces supply the original source image to either contour model.
+
+Use `Highlight.KeyFill()` for the sharp key/fill edge response. It reads the destination after
+material tint and applies the Regular vibrant color matrix. `includeDiffuse = true` adds the native
+52° diffuse pair and its long inward tail. `clear = true` selects the Clear matrix. The standard
+glass presets combine both pairs, while `FixedBand` remains available as an independent fixed
+band effect.
 
 Use `highlight(Highlight.Basic())` for a uniform inner stroke with its own width, color, gain, and
 opacity. On platforms without runtime shaders, a contour uses a native inner stroke from its

@@ -118,22 +118,21 @@ class BoundaryShaderGeometryCapacityTest : PlatformGraphicsTest() {
         val shader =
             RuntimeShader(
                 """
-                ${genericBoundaryShaderFunctions(geometry.segmentCount, segmentCapacity)}
-                uniform float2 testPoints[${points.size}];
-                half4 main(float2 coord) {
-                  float x = floor(coord.x);
-                  float2 point = x < 1.0 ? testPoints[0]
-                    : x < 2.0 ? testPoints[1]
-                    : x < 3.0 ? testPoints[2]
-                    : x < 4.0 ? testPoints[3]
-                    : testPoints[4];
-                  float2 closest;
-                  float3 nearest = nearestBoundaryWithPosition($queryArguments);
-                  float contained = containsPoint(point) ? 1.0 : 0.0;
-                  return half4(closest.x, closest.y, nearest.x, contained);
-                }
-                """
-                    .trimIndent(),
+${genericBoundaryShaderFunctions(geometry.segmentCount, segmentCapacity)}
+uniform float2 testPoints[${points.size}];
+half4 main(float2 coord) {
+  float x = floor(coord.x);
+  float2 point = x < 1.0 ? testPoints[0]
+    : x < 2.0 ? testPoints[1]
+    : x < 3.0 ? testPoints[2]
+    : x < 4.0 ? testPoints[3]
+    : testPoints[4];
+  float2 closest;
+  float3 nearest = nearestBoundaryWithPosition($queryArguments);
+  float contained = containsPoint(point) ? 1.0 : 0.0;
+  return half4(closest.x, closest.y, nearest.x, contained);
+}
+""",
             )
         shader.setFloatUniform("origin", 0f, 0f)
         shader.setFloatUniform("geometryScale", geometry.coordinateScale)

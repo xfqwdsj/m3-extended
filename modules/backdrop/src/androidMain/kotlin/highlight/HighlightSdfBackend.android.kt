@@ -14,6 +14,7 @@ import androidx.annotation.RequiresApi
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect as ComposeRect
 import androidx.compose.ui.graphics.RenderEffect
+import java.nio.ByteBuffer
 import java.time.Duration
 import java.util.concurrent.Executor
 import kotlin.coroutines.EmptyCoroutineContext
@@ -29,6 +30,22 @@ import top.ltfan.m3x.backdrop.internal.BoundaryGeometry
 
 internal actual val highlightGpuSdfAvailable: Boolean
     get() = Build.VERSION.SDK_INT >= 34
+
+internal actual val supportsOpticalGpuField: Boolean
+    get() = highlightGpuSdfAvailable
+
+internal actual fun uploadOpticalSdf(
+    layout: HighlightSdfLayout,
+    pixels: ByteArray,
+): HighlightSdfField =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val bitmap =
+            Bitmap.createBitmap(layout.size.width, layout.size.height, Bitmap.Config.RGBA_F16)
+        bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(pixels))
+        bitmapField(layout, bitmap)
+    } else {
+        error("Signed distance fields require runtime shader support")
+    }
 
 internal actual fun uploadHighlightSdf(
     layout: HighlightSdfLayout,
@@ -49,13 +66,16 @@ internal actual fun uploadHighlightSdf(
         error("Signed distance fields require runtime shader support")
     }
 
+internal actual fun RuntimeShader.releaseSdfBakeShader() = Unit
+
 internal actual suspend fun bakeHighlightGpuSdf(
     layout: HighlightSdfLayout,
     geometry: BoundaryGeometry,
+    cache: HighlightSdfBakeShaderCache?,
 ): HighlightSdfField? =
     if (Build.VERSION.SDK_INT >= 34)
         sdfGpuSlots.withPermit {
-            withContext(Dispatchers.IO) { bakeHardwareField(layout, geometry) }
+            withContext(Dispatchers.IO) { bakeHardwareField(layout, geometry, cache) }
         }
     else null
 
@@ -91,13 +111,16 @@ private fun bitmapField(
 private suspend fun bakeHardwareField(
     layout: HighlightSdfLayout,
     geometry: BoundaryGeometry,
+    cache: HighlightSdfBakeShaderCache?,
 ): HighlightSdfField? {
     val width = layout.size.width
     val height = layout.size.height
     val usage = HardwareBuffer.USAGE_GPU_COLOR_OUTPUT or HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE
-    if (!HardwareBuffer.isSupported(width, height, HardwareBuffer.RGBA_8888, 1, usage)) return null
+    val format = if (layout.optics) HardwareBuffer.RGBA_FP16 else HardwareBuffer.RGBA_8888
+    if (!HardwareBuffer.isSupported(width, height, format, 1, usage)) return null
     val space = ColorSpace.get(ColorSpace.Named.EXTENDED_SRGB)
-    val shader = geometry.createSdfBakeShader()
+    val shader =
+        cache?.obtain(geometry, layout.optics) ?: geometry.createSdfBakeShader(layout.optics)
     shader.setFloatUniform("sdfStep", layout.divisor.toFloat())
     shader.setFloatUniform("sdfRange", layout.range)
     val native = shader.asAndroidRuntimeShader()
@@ -136,7 +159,7 @@ private suspend fun bakeHardwareField(
     } finally {
         node.endRecording()
     }
-    return HardwareBuffer.create(width, height, HardwareBuffer.RGBA_8888, 1, usage).use { buffer ->
+    return HardwareBuffer.create(width, height, format, 1, usage).use { buffer ->
         try {
             HardwareBufferRenderer(buffer).use { renderer ->
                 renderer.setContentRoot(node)

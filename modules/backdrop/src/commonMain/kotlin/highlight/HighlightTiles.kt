@@ -61,7 +61,7 @@ internal class HighlightTiles {
     }
 }
 
-/** Pixel-area limit where classic and light-band effects use one full-surface tile. */
+/** Pixel-area limit where fixed-band and light-band effects use one full-surface tile. */
 internal const val HighlightCompactSingleTilePixelBudget = 512 * 512
 
 /** Pixel-area limit where contours without light-band integration use one full-surface tile. */

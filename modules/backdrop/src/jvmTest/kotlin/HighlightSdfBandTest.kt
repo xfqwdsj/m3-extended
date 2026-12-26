@@ -26,6 +26,7 @@ import org.jetbrains.skia.Paint
 import org.jetbrains.skia.Rect as SkiaRect
 import org.jetbrains.skia.Surface
 import top.ltfan.m3x.backdrop.highlight.HighlightContourSingleTilePixelBudget
+import top.ltfan.m3x.backdrop.highlight.HighlightSdfBakeShaderCache
 import top.ltfan.m3x.backdrop.highlight.HighlightSdfField
 import top.ltfan.m3x.backdrop.highlight.HighlightSdfLayout
 import top.ltfan.m3x.backdrop.highlight.HighlightTiles
@@ -112,18 +113,18 @@ internal class HighlightSdfBandTest {
             val layout = HighlightSdfLayout(List(tiles.count) { tiles[it] }, divisor, 8f)
             val culled = bakeHighlightCpuSdf(layout, geometry)
             for (tile in layout.tiles) {
-                val output = tile.output
+                (val left, val top, val right, val bottom) = tile.output
                 val xs =
                     listOf(
-                        output.left - 3.49f,
-                        (output.left + output.right) * .5f,
-                        output.right + 3.49f,
+                        left - 3.49f,
+                        (left + right) * .5f,
+                        right + 3.49f,
                     )
                 val ys =
                     listOf(
-                        output.top - 3.49f,
-                        (output.top + output.bottom) * .5f,
-                        output.bottom + 3.49f,
+                        top - 3.49f,
+                        (top + bottom) * .5f,
+                        bottom + 3.49f,
                     )
                 for (x in xs) for (y in ys) {
                     if (geometry.nearestBoundary(Offset(x, y)).distance > 8.75f) continue
@@ -141,6 +142,26 @@ internal class HighlightSdfBandTest {
             }
         }
         assertTrue(checked > 0)
+    }
+
+    @Test
+    fun recordedFieldsSurviveBuilderReuseAndRelease() = runBlocking {
+        initializeTestGraphics()
+        val layout = HighlightSdfLayout(listOf(IntRect(0, 0, 64, 64)), 1, 16f)
+        val first = BoundaryGeometry(Outline.Rectangle(Rect(0f, 0f, 24f, 24f)))
+        val second = BoundaryGeometry(Outline.Rectangle(Rect(0f, 0f, 48f, 48f)))
+        val probe = Offset(30.5f, 12.5f)
+        HighlightSdfBakeShaderCache().use { cache ->
+            requireNotNull(bakeHighlightGpuSdf(layout, first, cache)).use { a ->
+                requireNotNull(bakeHighlightGpuSdf(layout, second, cache)).use { b ->
+                    cache.close()
+                    val outside = sampleReplayField(a, 0, Offset.Zero, probe) ushr 16 and 255
+                    val inside = sampleReplayField(b, 0, Offset.Zero, probe) ushr 16 and 255
+                    assertTrue(outside > 128, "outside=$outside")
+                    assertTrue(inside < 128, "inside=$inside")
+                }
+            }
+        }
     }
 
     @Test
@@ -165,11 +186,11 @@ internal class HighlightSdfBandTest {
             val reference = HighlightSdfLayout(listOf(IntRect(0, 0, 128, 128)), divisor, 100f)
             requireNotNull(bakeHighlightGpuSdf(packed, geometry)).use { field ->
                 for (index in outputs.indices) {
-                    val output = outputs[index]
+                    (val left, val top, val right, val bottom) = outputs[index]
                     val origin =
                         Offset(
-                            16f - (output.left + output.right) * .5f,
-                            16f - (output.top + output.bottom) * .5f,
+                            16f - (left + right) * .5f,
+                            16f - (top + bottom) * .5f,
                         )
                     // Replay fields retain their first transform, so bind each reference at the
                     // same layer origin as the corresponding packed tile.
@@ -248,7 +269,7 @@ internal class HighlightSdfBandTest {
 
     @Test
     fun conservativeSegmentBoxesSkipOnlySaturatedSamples() = runBlocking {
-        for ((width, height) in listOf(360 to 96, 945 to 252, 560 to 360, 1600 to 1000)) {
+        for ([width, height] in listOf(360 to 96, 945 to 252, 560 to 360, 1600 to 1000)) {
             val size = Size(width.toFloat(), height.toFloat())
             val geometry =
                 BoundaryGeometry(

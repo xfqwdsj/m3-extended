@@ -116,7 +116,7 @@ class PhysicalHighlightShaderTest : PlatformGraphicsTest() {
                     )
                     .replace(
                         "return shadeAt(coord);",
-                        "float4 sample = signedNearestBoundaryForHighlight(p); return half4(sample.x >= 0.0 ? 1.0 : 0.0, 0.0, 0.0, 1.0);",
+                        "float4 boundarySample = signedNearestBoundaryForHighlight(p); return half4(boundarySample.x >= 0.0 ? 1.0 : 0.0, 0.0, 0.0, 1.0);",
                     )
             val shader = RuntimeShader(source)
             boundary.bindBoundary(shader, capacity, group)

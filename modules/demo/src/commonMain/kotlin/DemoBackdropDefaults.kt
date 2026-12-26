@@ -36,10 +36,10 @@ internal object DemoBackdropDefaults {
     const val LIGHT_RADIUS = 160.0f
     const val INTERIOR_ALPHA = 0.15f
 
-    val controlBlurRadius = BackdropPresets.GlassRegular.control.style.blur!!.invoke().radius.value
-    val panelBlurRadius = BackdropPresets.GlassRegular.panel.style.blur!!.invoke().radius.value
+    val controlBlurRadius = BackdropPresets.liquidGlass().control.style.blur!!.invoke().radius.value
+    val panelBlurRadius = BackdropPresets.liquidGlass().panel.style.blur!!.invoke().radius.value
     val scrollEdgeBlurRadius =
-        BackdropPresets.GlassRegular.scrollEdge.style.blur!!.invoke().radius.value
+        BackdropPresets.liquidGlass().scrollEdge.style.blur!!.invoke().radius.value
     const val SCROLL_EDGE_PLATEAU = 24.0f
     const val SCROLL_EDGE_FADE = 24.0f
     const val HDR_HEADROOM = 4.0f

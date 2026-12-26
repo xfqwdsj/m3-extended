@@ -12,11 +12,11 @@ public sealed interface RuntimeShaderCache {
 
 internal class RuntimeShaderCacheImpl : RuntimeShaderCache {
 
-    private class Entry(val source: String, val shader: RuntimeShader)
+    private class Entry(@Language("AGSL") val source: String, val shader: RuntimeShader)
 
     private val runtimeShaders = mutableMapOf<String, Entry>()
 
-    override fun obtainRuntimeShader(key: String, string: String): RuntimeShader =
+    override fun obtainRuntimeShader(key: String, @Language("AGSL") string: String): RuntimeShader =
         obtain(key, string) { RuntimeShader(string) }
 
     fun obtainRuntimeShader(key: String, program: BuiltinRuntimeShader): RuntimeShader =
@@ -24,7 +24,7 @@ internal class RuntimeShaderCacheImpl : RuntimeShaderCache {
 
     private inline fun obtain(
         key: String,
-        source: String,
+        @Language("AGSL") source: String,
         create: () -> RuntimeShader,
     ): RuntimeShader {
         val cached = runtimeShaders[key]
@@ -47,4 +47,22 @@ internal class RuntimeShaderVariantCache<K : Any> {
     fun clear() {
         shaders.clear()
     }
+}
+
+/** Retains source variants across tiles without sharing their mutable uniforms. */
+internal class BuiltinShaderProgramCache<K : Any>(private val limit: Int) {
+    private val programs = LinkedHashMap<K, BuiltinRuntimeShader>()
+
+    init {
+        require(limit > 0)
+    }
+
+    inline fun obtain(key: K, source: () -> String): BuiltinRuntimeShader {
+        val program = programs.remove(key) ?: BuiltinRuntimeShader(source())
+        programs[key] = program
+        if (programs.size > limit) programs.remove(programs.keys.first())
+        return program
+    }
+
+    fun clear() = programs.clear()
 }

@@ -152,7 +152,7 @@ private fun colorControlsColorFilter(
     return ColorMatrixColorFilter(colorMatrix)
 }
 
-private fun tintMode(mode: BlendMode): Int? =
+internal fun tintMode(mode: BlendMode): Int? =
     when (mode) {
         BlendMode.Clear -> 0
         BlendMode.Src -> 1

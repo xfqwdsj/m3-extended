@@ -27,6 +27,9 @@ import androidx.compose.ui.util.unpackInt2
 import kotlin.math.ceil
 import kotlin.math.floor
 import top.ltfan.m3x.backdrop.RenderImageNode.Process as ProcessNode
+import top.ltfan.m3x.backdrop.effects.BackdropMipPyramidPool
+import top.ltfan.m3x.backdrop.effects.SamplingSource
+import top.ltfan.m3x.backdrop.effects.SharedMipSourcePrimitive
 import top.ltfan.m3x.backdrop.highlight.HighlightPrecision
 import top.ltfan.m3x.backdrop.internal.BackdropPrimitiveRuntime
 import top.ltfan.m3x.backdrop.internal.FailureCollector
@@ -38,6 +41,7 @@ import top.ltfan.m3x.backdrop.internal.hasFiniteEdges
 import top.ltfan.m3x.backdrop.internal.hasFiniteSize
 import top.ltfan.m3x.backdrop.internal.inverseSourceTransform
 import top.ltfan.m3x.backdrop.internal.isOrdered
+import top.ltfan.m3x.backdrop.internal.mipReplay
 import top.ltfan.m3x.backdrop.internal.pixelAligned
 
 /**
@@ -86,6 +90,36 @@ internal constructor(
     private val primitiveContexts = mutableMapOf<Int, PrimitiveContext>()
     private lateinit var primitiveGeometry: PrimitiveGeometry
     internal var interactionFrame = ProcessedBackdropFrame()
+    private val mipPyramids = BackdropMipPyramidPool(context)
+
+    private var sampledSource = -1
+    private var bypassSourceRecording = false
+
+    internal fun bindSamplingSource(resolve: () -> SamplingSource?): Boolean {
+        val input = sampledSource
+        val next = if (input < 0) null else resolve()
+        if (!mipPyramids.bind(input, next)) return false
+        dirtyNodes.fill(true)
+        return true
+    }
+
+    internal val hasRasterMipConsumers: Boolean
+        get() = mipPyramids.hasReservations && mipPyramids.replay == null
+
+    internal fun selectMipTarget(target: DrawScope, deferred: Boolean): Boolean {
+        if (!mipPyramids.hasReservations) return false
+        val next = target.drawContext.canvas.mipReplay(deferred)
+        if (mipPyramids.replay === next) return false
+        mipPyramids.replay = next
+        dirtyNodes.fill(true)
+        return true
+    }
+
+    internal val mipPyramidBuildCount: Int
+        get() = mipPyramids.buildCount
+
+    internal val mipPyramidEntryCount: Int
+        get() = mipPyramids.entryCount
 
     private class EffectScope : BackdropEffectScopeImpl() {
         var resolvedShape: Shape = RectangleShape
@@ -144,6 +178,10 @@ internal constructor(
 
     /** Sampling and decoration padding resolved around the declaration's measured surface. */
     public var extension: BackdropExtension = None
+        private set
+
+    /** Only presented pixels reach the layer enclosing child content. */
+    internal var presentationExtension: BackdropExtension = None
         private set
 
     private var surfaceRegion: Rect = Zero
@@ -220,6 +258,7 @@ internal constructor(
         visit(scope.current.index)
         scope.foregroundImage?.let { visit(it.index) }
         scope.exportedImage?.let { visit(it.index) }
+        scope.outputs.values.forEach { visit(it.index) }
         val effectIterator = effects.iterator()
         while (effectIterator.hasNext()) {
             val entry = effectIterator.next()
@@ -235,7 +274,7 @@ internal constructor(
             effect.reset()
         }
         var coverage = requested
-        for ((index, node) in graph.withIndex()) {
+        for ([index, node] in graph.withIndex()) {
             if (reachable[index] && node is RenderImageNode.Process) {
                 val effectScope = effects.getOrPut(index) { EffectScope() }
                 effectScope.resolvedShape = scope.shape
@@ -295,7 +334,7 @@ internal constructor(
         graph = resolvedGraph ?: graph
         // Primitive output bounds describe visible pixels independently of their input footprints.
         domains.clear()
-        for ((index, node) in graph.withIndex()) {
+        for ([index, node] in graph.withIndex()) {
             if (!reachable[index] || node !is Transform) inverseTransforms[index] = null
             domains +=
                 if (!reachable[index]) coverage
@@ -328,11 +367,14 @@ internal constructor(
         }
         visible = domains[scope.current.index]
         validate(visible)
+        val presented = scope.foregroundImage?.let { union(visible, domains[it.index]) } ?: visible
+        presentationExtension = extensionFor(presented)
         if (requests.size == graph.size) requests.fill(null)
         else requests = arrayOfNulls(graph.size)
         request(scope.current.index, visible)
         scope.foregroundImage?.let { request(it.index, domains[it.index]) }
         scope.exportedImage?.let { request(it.index, domains[it.index]) }
+        scope.outputs.values.forEach { request(it.index, domains[it.index]) }
         val primitiveSampling = mutableMapOf<Int, List<Rect>>()
         var bounds = visible
         for (index in graph.indices.reversed()) {
@@ -396,32 +438,31 @@ internal constructor(
                 else -> Unit
             }
         }
-        extension =
-            BackdropExtension(
-                ceil(maxOf(0f, -bounds.left)),
-                ceil(maxOf(0f, -bounds.top)),
-                ceil(maxOf(0f, bounds.right - scope.size.width)),
-                ceil(maxOf(0f, bounds.bottom - scope.size.height)),
-            )
-        for ((index, effect) in effects) {
+        extension = extensionFor(bounds)
+        for ([index, effect] in effects) {
             if (requests[index] != null) effect.buildEffects(extension) else effect.passes.clear()
         }
         for (index in graph.indices) {
             val requestedOutput = requests[index] ?: continue
             val node = graph[index]
-            val output =
+            (
+                val outputLeft = left,
+                val outputTop = top,
+                val outputRight = right,
+                val outputBottom = bottom) =
                 if (node is SurfaceClip) intersection(requestedOutput, clipBounds)
                 else requestedOutput
             val filtered = node is RenderImageNode.Process
             // Native effects retain the shared filter coordinate space. Other nodes only store
             // their requested pixels, with integer origins preserving surface-local sampling.
-            val left = if (filtered) -extension.left else floor(output.left)
-            val top = if (filtered) -extension.top else floor(output.top)
-            val right = if (filtered) scope.size.width + extension.right else ceil(output.right)
-            val bottom = if (filtered) scope.size.height + extension.bottom else ceil(output.bottom)
+            val left = if (filtered) -extension.left else floor(outputLeft)
+            val top = if (filtered) -extension.top else floor(outputTop)
+            val right = if (filtered) scope.size.width + extension.right else ceil(outputRight)
+            val bottom = if (filtered) scope.size.height + extension.bottom else ceil(outputBottom)
             storageOrigins[index] = packInts(left.toInt(), top.toInt())
             storageSizes[index] = packInts(ceil(right - left).toInt(), ceil(bottom - top).toInt())
         }
+        val expressions = mutableMapOf<Pair<RenderImageNode, Rect>, Int>()
         // Identity stages and SrcOver draws with alpha 1 over transparent bases share input
         // storage.
         for (index in graph.indices) {
@@ -441,11 +482,63 @@ internal constructor(
                         else index
                     else -> index
                 }
-            aliases[index] = aliases[input]
+            // Canonicalize pure operations after measuring their footprints. Drawing callbacks,
+            // explicit isolations and mutable paths keep independent observation and storage.
+            val canonical =
+                when (val operation = graph[index]) {
+                    is SurfaceClip -> operation.copy(input = aliases[operation.input])
+                    is ShapeClip -> operation.copy(input = aliases[operation.input])
+                    is Mask ->
+                        operation.copy(
+                            input = aliases[operation.input],
+                            mask = aliases[operation.mask],
+                        )
+                    is Composite ->
+                        operation.copy(
+                            destination = aliases[operation.destination],
+                            source = aliases[operation.source],
+                        )
+                    else -> null
+                }
+            aliases[index] =
+                if (canonical != null && input == index) {
+                    expressions.getOrPut(canonical to checkNotNull(requests[index])) { index }
+                } else aliases[input]
         }
         resolveFilterRecordings()
         resolveDrawing()
         markIncompatibleOutputs()
+        val sharedMipInputBounds = mutableMapOf<Int, Rect>()
+        for ([index, required] in primitiveSampling) {
+            (val primitive, val inputs) = graph[index] as RenderImageNode.Primitive<*>
+            if (primitive !is SharedMipSourcePrimitive) continue
+            inputs.forEachIndexed { input, value ->
+                val key = aliases[value.image.index]
+                val bounds = required[input]
+                sharedMipInputBounds[key] =
+                    sharedMipInputBounds[key]?.let { union(it, bounds) } ?: bounds
+            }
+        }
+        // A source can bypass its padded recording only if every reader knows how to
+        // sample the retained layer. Presentation, export and ordinary effects count too.
+        val direct = sharedMipInputBounds.keys.singleOrNull { graph[it] === Source }
+        var compatible = 0
+        val candidate =
+            direct?.takeIf { id ->
+                for (index in graph.indices) {
+                    if (requests[index] == null || aliases[index] != index) continue
+                    (val primitive, val inputs) = graph[index] as? Primitive<*> ?: continue
+                    val mip = primitive as? SharedMipSourcePrimitive ?: continue
+                    if (aliases[inputs.single().image.index] != id) continue
+                    if (!mip.acceptsLayer) return@takeIf false
+                    compatible++
+                }
+                compatible > 0
+            } ?: -1
+        val bypass = candidate >= 0 && compatible == consumers[candidate]
+        if (sampledSource != candidate || bypassSourceRecording != bypass) dirtyNodes.fill(true)
+        sampledSource = candidate
+        bypassSourceRecording = bypass
         val layerIterator = layers.iterator()
         while (layerIterator.hasNext()) {
             val entry = layerIterator.next()
@@ -464,7 +557,7 @@ internal constructor(
         }
         val effectLayerIterator = effectLayers.iterator()
         while (effectLayerIterator.hasNext()) {
-            val (index, owned) = effectLayerIterator.next()
+            val [index, owned] = effectLayerIterator.next()
             val count =
                 if (index in graph.indices && requests[index] != null && !fused[index])
                     (filterPlans[index]?.passes?.size ?: 1) - 1
@@ -489,36 +582,56 @@ internal constructor(
             primitiveIterator.remove()
             primitive.close()
         }
-        for (index in graph.indices) {
-            if (requests[index] == null) continue
-            val node = graph[index] as? Primitive<*> ?: continue
-            val requestedOutput = intersection(requests[index]!!, domains[index])
-            if (requestedOutput.isEmpty) continue
-            val inputBounds = primitiveSampling.getValue(index)
-            val primitiveContext =
-                PrimitiveContext(
-                    primitiveGeometry,
-                    extension,
-                    domains[index],
-                    requestedOutput,
-                    inputBounds,
-                    images = { input, generation ->
-                        val id = node.inputs[input].image.index
-                        PrimitiveImage(
-                            inputBounds[input],
-                            primitiveContexts.getValue(index),
-                            generation,
-                        ) {
-                            layers.getValue(aliases[id])
-                        }
-                    },
-                    interactionFrame,
-                )
-            primitiveContexts[index] = primitiveContext
-            preparePrimitive(index, node, primitiveContext)
+        mipPyramids.beginResolve()
+        try {
+            for (index in graph.indices) {
+                if (requests[index] == null) continue
+                val node = graph[index] as? Primitive<*> ?: continue
+                val requestedOutput = intersection(requests[index]!!, domains[index])
+                if (requestedOutput.isEmpty) continue
+                val inputBounds =
+                    if (node.primitive is SharedMipSourcePrimitive)
+                        node.inputs.map { sharedMipInputBounds.getValue(aliases[it.image.index]) }
+                    else primitiveSampling.getValue(index)
+                val inputIdentities = node.inputs.map { aliases[it.image.index] }
+                val primitiveContext =
+                    PrimitiveContext(
+                        primitiveGeometry,
+                        extension,
+                        domains[index],
+                        requestedOutput,
+                        inputBounds,
+                        inputIdentities,
+                        images = { input, generation ->
+                            val id = node.inputs[input].image.index
+                            PrimitiveImage(
+                                inputBounds[input],
+                                primitiveContexts.getValue(index),
+                                generation,
+                                inputIdentities[input],
+                                outputVersions[aliases[id]],
+                            ) {
+                                layers.getValue(aliases[id])
+                            }
+                        },
+                        interactionFrame,
+                    )
+                primitiveContexts[index] = primitiveContext
+                preparePrimitive(index, node, primitiveContext)
+            }
+        } finally {
+            mipPyramids.endResolve()
         }
         resolved = true
     }
+
+    private fun extensionFor(bounds: Rect) =
+        BackdropExtension(
+            ceil(maxOf(0f, -bounds.left)),
+            ceil(maxOf(0f, -bounds.top)),
+            ceil(maxOf(0f, bounds.right - scope.size.width)),
+            ceil(maxOf(0f, bounds.bottom - scope.size.height)),
+        )
 
     private fun resolveFilterRecordings() {
         consumers.fill(0)
@@ -541,6 +654,7 @@ internal constructor(
         use(scope.current.index)
         scope.foregroundImage?.let { use(it.index) }
         scope.exportedImage?.let { use(it.index) }
+        scope.outputs.values.forEach { use(it.index) }
         for (index in graph.indices) {
             if (requests[index] == null || aliases[index] != index) continue
             when (val node = graph[index]) {
@@ -599,15 +713,13 @@ internal constructor(
         retain(scope.current.index)
         scope.foregroundImage?.let { retain(it.index) }
         scope.exportedImage?.let { retain(it.index) }
+        scope.outputs.values.forEach { retain(it.index) }
         for (index in graph.indices) {
             if (requests[index] == null) continue
             when (val node = graph[index]) {
                 is Primitive<*> -> node.inputs.forEach { retain(it.image.index) }
                 is DrawWithContent -> retain(node.input)
-                is Mask -> {
-                    retain(node.input)
-                    retain(node.mask)
-                }
+                is Mask -> retain(node.mask)
                 else -> Unit
             }
         }
@@ -644,6 +756,56 @@ internal constructor(
             sourceInputs[index] = usesSource
             positionInputs[index] = usesPosition
             directDrawing[index] = drawsDirectly
+        }
+        fuseIsolatedDestinations()
+    }
+
+    // Walk backwards from a fresh transparent recording. Only its first destination sees the
+    // same initial pixels as an independent layer. Following source draws keep their own blends.
+    private fun fuseIsolatedDestinations() {
+        for (index in graph.indices.reversed()) {
+            if (requests[index] == null || aliases[index] != index || inlineDrawing[index]) continue
+            val root = graph[index]
+            val isolated =
+                when (root) {
+                    is Isolation,
+                    is Mask -> true
+                    is RenderImageNode.Paint -> root.compositingStrategy == Offscreen
+                    is Composite -> root.blendMode != SrcOver
+                    else -> false
+                }
+            if (!isolated) continue
+            var node = root
+            while (true) {
+                val edge =
+                    when (node) {
+                        is Isolation -> node.input
+                        is Mask -> node.input
+                        is RenderImageNode.Paint -> node.input ?: break
+                        is Composite -> node.destination
+                        else -> break
+                    }
+                val input = aliases[edge]
+                if (
+                    consumers[input] != 1 ||
+                        imageInputs[input] ||
+                        requests[input] != requests[index]
+                )
+                    break
+                node = graph[input]
+                when (node) {
+                    is RenderImageNode.Paint ->
+                        if (
+                            node.compositingStrategy != Auto &&
+                                node.compositingStrategy != Offscreen
+                        )
+                            break
+                    is Composite,
+                    is Mask -> Unit
+                    else -> break
+                }
+                inlineDrawing[input] = true
+            }
         }
     }
 
@@ -745,9 +907,14 @@ internal constructor(
         }
         val selected =
             instance
-                ?: node.createInstance(this.context, primitiveRuntime, highlightPrecision).also {
-                    primitives[index] = it
-                }
+                ?: node
+                    .createInstance(
+                        graphics = this.context,
+                        primitiveRuntime = primitiveRuntime,
+                        highlightPrecision = highlightPrecision,
+                        mipPyramids = mipPyramids,
+                    )
+                    .also { primitives[index] = it }
         try {
             selected.prepare(node, context)
             primitiveNeedsPrepare.remove(index)
@@ -796,6 +963,7 @@ internal constructor(
         requireOutput(index)
         check(frameReady) { "Begin a frame after resolving or refreshing the declaration" }
         requireTarget(target)
+        selectMipTarget(target, deferred = false)
         if (domains[index].isEmpty || checkNotNull(requests[index]).isEmpty) return
         prepare(target, index, source)
     }
@@ -815,6 +983,7 @@ internal constructor(
         requireOutput(index)
         check(frameReady) { "Begin a frame after resolving or refreshing the declaration" }
         requireTarget(target)
+        selectMipTarget(target, deferred = false)
         if (domains[index].isEmpty || checkNotNull(requests[index]).isEmpty) return
         draw(target, index, source)
     }
@@ -823,7 +992,8 @@ internal constructor(
         require(
             index == scope.current.index ||
                 index == scope.foregroundImage?.index ||
-                index == scope.exportedImage?.index,
+                index == scope.exportedImage?.index ||
+                scope.outputs.values.any { it.index == index },
         ) {
             "Select the image as the background, foreground or export before resolving"
         }
@@ -845,6 +1015,14 @@ internal constructor(
         dirtyNodes.fill(true)
         recordingCounts.fill(0L)
         frameReady = true
+    }
+
+    internal fun invalidateGlassLighting() {
+        graph.forEachIndexed { index, node ->
+            val effect = (node as? RenderImageNode.Primitive<*>)?.primitive
+            if ((effect as? SharedMipSourcePrimitive)?.usesInteractionLights == true)
+                dirtyNodes[index] = true
+        }
     }
 
     internal fun beginFrame(indices: Set<Int>) {
@@ -871,8 +1049,8 @@ internal constructor(
         if (domains[index].isEmpty) return
         val layer = render(index, target, source)
         with(target) {
-            val domain = domains[index]
-            clipRect(domain.left, domain.top, domain.right, domain.bottom) {
+            (val left, val top, val right, val bottom) = domains[index]
+            clipRect(left, top, right, bottom) {
                 drawLayer(layer)
             }
         }
@@ -887,11 +1065,11 @@ internal constructor(
             context().releaseGraphicsLayer(layer)
             outputVersions[selected] = 0L
         }
-        val request = checkNotNull(requests[selected])
+        (val left, val top, val right, val bottom) = checkNotNull(requests[selected])
         observeNode.observe(selected) {
             with(target) {
                 clipRect(domain.left, domain.top, domain.right, domain.bottom) {
-                    clipRect(request.left, request.top, request.right, request.bottom) {
+                    clipRect(left, top, right, bottom) {
                         withSurfaceDrawScope { surface ->
                             drawNode(selected, surface) { error("Direct drawing has no source") }
                         }
@@ -1025,6 +1203,7 @@ internal constructor(
         val node = graph[index]
         fun prepareNode(id: Int) {
             val selected = aliases[id]
+            if (bypassSourceRecording && mipPyramids.readsLayer(selected)) return
             if (inlineDrawing[selected]) prepareInputs(selected, target, source)
             else render(selected, target, source)
         }
@@ -1072,9 +1251,9 @@ internal constructor(
                 paint.blendMode = mode
                 canvas.saveLayer(checkNotNull(requests[id]), paint)
             }
-            val domain = checkNotNull(requests[id])
+            (val left, val top, val right, val bottom) = checkNotNull(requests[id])
             try {
-                clipRect(domain.left, domain.top, domain.right, domain.bottom) {
+                clipRect(left, top, right, bottom) {
                     if (inlineDrawing[selected]) drawNode(selected, ds, source)
                     else drawLayer(layers.getValue(selected))
                 }
@@ -1095,15 +1274,15 @@ internal constructor(
                     BackdropRoom(scope.size, extension),
                 )
             is RenderImageNode.SurfaceClip -> {
-                val coverage = surfaceRegion
+                (val left, val top, val right, val bottom) = surfaceRegion
                 clipToExtendedShape(
                     scope.shape,
                     scope.size,
                     BackdropExtension(
-                        -coverage.left,
-                        -coverage.top,
-                        coverage.right - scope.size.width,
-                        coverage.bottom - scope.size.height,
+                        -left,
+                        -top,
+                        right - scope.size.width,
+                        bottom - scope.size.height,
                     ),
                     outlinePath,
                 ) {
@@ -1127,15 +1306,15 @@ internal constructor(
             is RenderImageNode.Paint -> {
                 node.input?.let { drawImage(it) }
                 if (node.surfaceClip) {
-                    val coverage = surfaceRegion
+                    (val left, val top, val right, val bottom) = surfaceRegion
                     clipToExtendedShape(
                         scope.shape,
                         scope.size,
                         BackdropExtension(
-                            -coverage.left,
-                            -coverage.top,
-                            coverage.right - scope.size.width,
-                            coverage.bottom - scope.size.height,
+                            -left,
+                            -top,
+                            right - scope.size.width,
+                            bottom - scope.size.height,
                         ),
                         outlinePath,
                     ) {
@@ -1168,12 +1347,13 @@ internal constructor(
                         preparePrimitive(index, node, primitiveContext)
                     primitiveContext.beginDraw()
                     try {
-                        val output = primitiveContext.requestedBounds
+                        (val left, val top, val right, val bottom) =
+                            primitiveContext.requestedBounds
                         clipRect(
-                            output.left,
-                            output.top,
-                            output.right,
-                            output.bottom,
+                            left,
+                            top,
+                            right,
+                            bottom,
                         ) {
                             primitives.getValue(index).draw(ds, node, primitiveContext)
                         }
@@ -1214,10 +1394,11 @@ internal constructor(
         outputKeys.fill(null)
         outputVersions.fill(0L)
         inputVersions.fill(null)
-        primitives.forEach { (index, instance) ->
+        primitives.forEach { [index, instance] ->
             instance.refresh()
             primitiveNeedsPrepare += index
         }
+        mipPyramids.refresh()
     }
 
     /** Releases renderer-owned resources. Resolve a declaration before using the renderer again. */
@@ -1241,6 +1422,7 @@ internal constructor(
         }
         effectLayers.clear()
         failures.run { closePrimitives() }
+        failures.run { mipPyramids.close() }
         primitiveContexts.clear()
         primitiveNeedsPrepare.clear()
         effects.values.forEach { effect -> failures.run { effect.reset() } }

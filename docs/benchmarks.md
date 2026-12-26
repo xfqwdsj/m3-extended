@@ -60,6 +60,7 @@ tests, outside timed benchmark methods.
 ./gradlew :benchmark -PbenchmarkSmoke=true
 ./gradlew :benchmark
 ./gradlew :benchmark -PbenchmarkInclude=MotionBenchmark
+./gradlew :benchmark -PbenchmarkInclude=PixelOpticsBenchmark
 ```
 
 `GraphBenchmark` isolates declaration and resolution with one or eight receivers.
@@ -78,6 +79,15 @@ Frame cost varies across each journey. A short measurement window can cover only
 transition, especially when raster frames are slow. For focused animation comparisons, also
 measure complete open/close cycles after whole-cycle warm-up and repeat both revisions in
 reversed order. Keep these cycle measurements separate from the standard JMH report.
+
+`PixelOpticsBenchmark` renders a procedural source through the legacy Gaussian/lens composition,
+the fused mip-backed Regular composition and the same Regular composition with the seven-band
+spectral path at 512 × 384. `mip-static` keeps the source version fixed to isolate final shader and
+retained-atlas cost. `mip-l0` keeps the moving source while disabling pyramid-bearing fields to
+isolate L0 face and capture cost. It measures the complete offscreen raster frame, including source
+materialization, pyramid construction and final shader evaluation. Compare the same strategy
+parameters in one report and treat the result as desktop Skia throughput rather than an Android GPU
+or displayed-frame measurement.
 
 The full JMH allocation task uses five one-second warm-ups, eight one-second measurements and two
 forks with a fixed 2 GiB heap. Use `-PbenchmarkHeap=<size>`, such as `2g`, to select another fixed

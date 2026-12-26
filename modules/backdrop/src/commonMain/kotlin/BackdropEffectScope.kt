@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.util.fastFold
 import androidx.compose.ui.util.fastForEachIndexed
 import kotlin.math.ceil
+import org.intellij.lang.annotations.Language
 import top.ltfan.m3x.backdrop.effects.gaussianSupport
 import top.ltfan.m3x.backdrop.internal.BoundaryGeometryCache
 import top.ltfan.m3x.backdrop.internal.hasFiniteEdges
@@ -150,12 +151,17 @@ internal abstract class BackdropEffectScopeImpl : BackdropEffectScope, RuntimeSh
         override val inputBounds: Rect
             get() = samplingBounds
 
-        override fun obtainRuntimeShader(key: String, string: String): RuntimeShader =
-            obtainStageRuntimeShader(contextStageIndex, key, string)
+        override fun obtainRuntimeShader(
+            key: String,
+            @Language("AGSL") string: String,
+        ): RuntimeShader = obtainStageRuntimeShader(contextStageIndex, key, string)
     }
 
-    internal fun obtainStageRuntimeShader(index: Int, key: String, string: String): RuntimeShader =
-        obtainRuntimeShader("Deferred#$index:$key", string)
+    internal fun obtainStageRuntimeShader(
+        index: Int,
+        key: String,
+        @Language("AGSL") string: String,
+    ): RuntimeShader = obtainRuntimeShader("Deferred#$index:$key", string)
 
     internal open fun obtainStageRuntimeShader(
         key: String,
@@ -163,7 +169,7 @@ internal abstract class BackdropEffectScopeImpl : BackdropEffectScope, RuntimeSh
     ): RuntimeShader =
         runtimeShaderCache.obtainRuntimeShader("Deferred#$contextStageIndex:$key", program)
 
-    override fun obtainRuntimeShader(key: String, string: String): RuntimeShader =
+    override fun obtainRuntimeShader(key: String, @Language("AGSL") string: String): RuntimeShader =
         runtimeShaderCache.obtainRuntimeShader(key, string)
 
     override fun cover(insets: BackdropInsets) {

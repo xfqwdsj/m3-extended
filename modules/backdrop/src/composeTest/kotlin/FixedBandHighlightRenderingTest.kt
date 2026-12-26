@@ -19,11 +19,11 @@ import top.ltfan.m3x.backdrop.highlight.Highlight
 import top.ltfan.m3x.backdrop.highlight.highlight
 import top.ltfan.math.AngleArc
 
-class ClassicHighlightRenderingTest {
+class FixedBandHighlightRenderingTest {
     @Test
-    fun classicUsesTheGaussianSourceOnlyWhenEnabled() = runRenderTest {
-        val classic = Highlight.Classic(width = 6.dp, colorGain = .1f)
-        val config = mutableStateOf<Highlight>(classic)
+    fun fixedBandUsesTheGaussianSourceOnlyWhenEnabled() = runRenderTest {
+        val fixedBand = Highlight.FixedBand(width = 6.dp, colorGain = .1f)
+        val config = mutableStateOf<Highlight>(fixedBand)
         var sourceDraws = 0
         setContent {
             val backdrop = rememberCanvasBackdrop {
@@ -31,21 +31,24 @@ class ClassicHighlightRenderingTest {
                 drawRect(Color.Red, samplingBounds.topLeft, samplingBounds.size)
             }
             Box(
-                Modifier.size(64.dp).testTag("classic").drawBackdrop(backdrop, { RectangleShape }) {
+                Modifier.size(64.dp).testTag("fixedBand").drawBackdrop(
+                    backdrop,
+                    { RectangleShape },
+                ) {
                     val sourceImage = current
                     replace(image { fill(Color.Black) })
                     highlight(config.value, sourceImage)
                 },
             )
         }
-        fun pixels() = onNodeWithTag("classic").captureToImage().toPixelMap()
+        fun pixels() = onNodeWithTag("fixedBand").captureToImage().toPixelMap()
 
         val fixed = pixels()[32, 1]
         assertTrue(fixed.red > .025f)
         assertEquals(fixed.red, fixed.blue)
         assertEquals(0, runOnIdle { sourceDraws })
 
-        runOnIdle { config.value = classic.copy(environmentEnabled = true) }
+        runOnIdle { config.value = fixedBand.copy(environmentEnabled = true) }
         val filtered = pixels()
         assertTrue(filtered[32, 1].red > fixed.red + .1f)
         assertEquals(Color.Black, filtered[32, 32])
@@ -54,15 +57,15 @@ class ClassicHighlightRenderingTest {
 
         runOnIdle { config.value = Highlight.Default }
         assertTrue(pixels()[32, 0].red > 0f)
-        runOnIdle { config.value = classic }
+        runOnIdle { config.value = fixedBand }
         assertEquals(fixed, pixels()[32, 1])
         assertEquals(enabledDraws, runOnIdle { sourceDraws })
     }
 
     @Test
-    fun classicUsesAbsoluteWidthAndStrengthProfilesAndExclusions() = runRenderTest {
+    fun fixedBandUsesAbsoluteWidthAndStrengthProfilesAndExclusions() = runRenderTest {
         val config =
-            Highlight.Classic(
+            Highlight.FixedBand(
                 width = 6.dp,
                 colorGain = .5f,
                 widthProfile =

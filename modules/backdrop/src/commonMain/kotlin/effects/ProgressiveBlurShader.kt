@@ -6,7 +6,7 @@ import top.ltfan.m3x.backdrop.backdropCurveShader
 
 // The default x axis has a derivative of at least 0.75 throughout the interval.
 @Language("AGSL")
-private val DefaultXParameterShader =
+private const val DefaultXParameterShader =
     """
     float t = x;
     for (int i = 0; i < 4; ++i) {

@@ -41,8 +41,13 @@ import kotlin.time.Duration
 import top.ltfan.m3x.backdrop.BackdropAppearance
 import top.ltfan.m3x.backdrop.BackdropAppearanceState
 import top.ltfan.m3x.backdrop.BackdropBlur
+import top.ltfan.m3x.backdrop.BackdropBlurFill
+import top.ltfan.m3x.backdrop.BackdropColorControls
+import top.ltfan.m3x.backdrop.BackdropDarkOptics
 import top.ltfan.m3x.backdrop.BackdropEdge
+import top.ltfan.m3x.backdrop.BackdropEdgeBleed
 import top.ltfan.m3x.backdrop.BackdropEffectScope
+import top.ltfan.m3x.backdrop.BackdropFace
 import top.ltfan.m3x.backdrop.BackdropFill
 import top.ltfan.m3x.backdrop.BackdropFillRampCache
 import top.ltfan.m3x.backdrop.BackdropImage
@@ -62,9 +67,11 @@ import top.ltfan.m3x.backdrop.blur
 import top.ltfan.m3x.backdrop.clipToGrownShape
 import top.ltfan.m3x.backdrop.drawBackdrop
 import top.ltfan.m3x.backdrop.drawBackdropFill
+import top.ltfan.m3x.backdrop.effects.BackdropGlassFinish
 import top.ltfan.m3x.backdrop.effects.colorControls
 import top.ltfan.m3x.backdrop.effects.coverRamp
 import top.ltfan.m3x.backdrop.effects.lens
+import top.ltfan.m3x.backdrop.effects.mipOptics
 import top.ltfan.m3x.backdrop.effects.vibrancy
 import top.ltfan.m3x.backdrop.highlight.Highlight
 import top.ltfan.m3x.backdrop.highlight.highlight
@@ -242,6 +249,7 @@ internal constructor(
     internal val progressiveBlur: Boolean,
     internal val blurEnabled: Boolean,
     internal val drawsBackground: Boolean,
+    internal val fusedOpticsEligible: Boolean,
     internal val shape: Shape,
     internal val edge: BackdropEdge,
     internal val colorEffects: BackdropEffectScope.() -> Unit,
@@ -347,6 +355,21 @@ internal fun rememberMaterialAppearance(
             MaterialTheme.colorScheme.background,
             contentColor.luminance() < 0.5f,
         )
+    val environmentDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    var materialDark by remember { mutableStateOf(environmentDark) }
+    LaunchedEffect(adaptive, sampler.appearance, environmentDark) {
+        val measured = sampler.appearance?.perceptualBrightness
+        if (!adaptive || measured == null) {
+            materialDark = environmentDark
+        } else {
+            val low = if (environmentDark) .6f else .2f
+            val high = if (environmentDark) .9f else .5f
+            when {
+                measured < low -> materialDark = true
+                measured > high -> materialDark = false
+            }
+        }
+    }
     val brightness =
         animateFloatAsState(
             sampler.appearance?.perceptualBrightness ?: 0.5f,
@@ -410,6 +433,7 @@ internal fun rememberMaterialAppearance(
             }
         else
             receivingStyle {
+                appearanceDark = { materialDark }
                 highlight = { receivingStyle.highlight!!.invoke().excludeEdges(excludedEdges) }
                 interactionLighting = {
                     if (theme.lighting.enabled && resolved.interactiveLighting)
@@ -439,6 +463,7 @@ internal fun rememberMaterialAppearance(
         progressiveBlur && effects == null,
         allowedBlur,
         drawsBackground,
+        effects == null && !progressiveBlur,
         shape,
         edge,
         {
@@ -490,17 +515,17 @@ public fun Modifier.materialBackdropSurface(
     val opticalPresence = appearance.opticalPresence()
     // A supplied fill or style fill ramp enables progressive filling independently of role blur.
     // An explicit brush preserves the caller's background colors within that ramp.
-    val fillGeometry by
+    val [selectedRamp, selectedEdge] =
         remember(fill, appearance.style.fill) {
-            derivedStateOf {
-                val configured = fill ?: appearance.style.fill!!.invoke()
-                configured.ramp to configured.edge
+                derivedStateOf {
+                    (val selectedRamp = ramp, val selectedEdge = edge) =
+                        fill ?: appearance.style.fill!!.invoke()
+                    selectedRamp to selectedEdge
+                }
             }
-        }
+            .value
     val ramped =
-        (fill != null || fillGeometry.first != null) &&
-            progressiveFill &&
-            BackgroundTransparencyEnabled
+        (fill != null || selectedRamp != null) && progressiveFill && BackgroundTransparencyEnabled
     val fillTint = if (source == null) appearance.fallback else appearance.tint
     val explicitBrush = fill?.brush
     val explicitAlpha = fill?.alpha
@@ -509,14 +534,16 @@ public fun Modifier.materialBackdropSurface(
     fun fillBrush(): Brush =
         explicitBrush ?: appearance.style.fill!!.invoke().brush ?: fallbackBrush
     fun fillAlpha(): Float {
-        val styled = appearance.style.fill!!.invoke()
-        return (explicitAlpha ?: styled.alpha ?: if (styled.brush != null) 1f else fallbackAlpha)
-            .fastCoerceIn(0f, 1f)
+        (val brush, val alpha) = appearance.style.fill!!.invoke()
+        return (explicitAlpha ?: alpha ?: if (brush != null) 1f else fallbackAlpha).fastCoerceIn(
+            0f,
+            1f,
+        )
     }
     // Resolve layout-relative fill geometry in the receiving surface's layout direction.
     val layoutDirection = LocalLayoutDirection.current
-    val fillRamp = fillGeometry.first ?: appearance.material.ramp
-    val fillEdge = if (fill == null && fillGeometry.first != null) fillGeometry.second else edge
+    val fillRamp = selectedRamp ?: appearance.material.ramp
+    val fillEdge = if (fill == null && selectedRamp != null) selectedEdge else edge
     val rampCache = remember { BackdropFillRampCache() }
     if (source == null) {
         // Without a source the surface paints the resolved fallback tint, through the same ramp
@@ -582,7 +609,7 @@ public fun Modifier.materialBackdropSurface(
                 } else InteractionLight.None
             }
         else Modifier
-    val paintMaterial: DrawScope.(BackdropRoom) -> Unit = { room ->
+    val paintMaterial: DrawScope.(BackdropRoom) -> Unit = { (val size, val extension) ->
         val shown = opticalPresence().fastCoerceIn(0f, 1f)
         if (appearance.material.dimmingAlpha > 0f)
             drawRect(
@@ -590,7 +617,6 @@ public fun Modifier.materialBackdropSurface(
                     alpha = (appearance.material.dimmingAlpha * shown).fastCoerceIn(0f, 1f),
                 ),
             )
-        val extension = room.extension
         if (ramped) {
             translate(extension.originInNode.x, extension.originInNode.y) {
                 drawBackdropFill(
@@ -599,12 +625,12 @@ public fun Modifier.materialBackdropSurface(
                     ramp = fillRamp,
                     domain =
                         Size(
-                            room.size.width + extension.left + extension.right,
-                            room.size.height + extension.top + extension.bottom,
+                            size.width + extension.left + extension.right,
+                            size.height + extension.top + extension.bottom,
                         ),
                     cache = rampCache,
                     edge = fillEdge,
-                    surfaceSize = room.size,
+                    surfaceSize = size,
                     leadingInset =
                         if (fillEdge.side(layoutDirection).isVertical) extension.top
                         else extension.left,
@@ -618,10 +644,10 @@ public fun Modifier.materialBackdropSurface(
                 ramped = false,
                 brush = fillBrush(),
                 ramp = fillRamp,
-                domain = room.size,
+                domain = size,
                 cache = rampCache,
                 edge = fillEdge,
-                surfaceSize = room.size,
+                surfaceSize = size,
                 leadingInset = 0f,
                 alpha = fillAlpha() * shown,
             )
@@ -640,6 +666,28 @@ public fun Modifier.materialBackdropSurface(
                     }
                 }
             } else input
+        val lighting = appearance.style.interactionLighting!!.invoke()
+        val highlight = appearance.style.highlight!!.invoke()
+        val outer = appearance.style.shadow!!.invoke()
+        val solid =
+            if (ramped || !appearance.fusedOpticsEligible || appearance.samplingEnabled) null
+            else fillBrush() as? SolidColor
+        val finish =
+            if (
+                solid != null &&
+                    solid.value.isSpecified &&
+                    (highlight is Highlight.KeyFill || highlight === Highlight.None)
+            ) {
+                val shown = opticalPresence().fastCoerceIn(0f, 1f)
+                BackdropGlassFinish(
+                    tint = solid.value.copy(alpha = solid.value.alpha * fillAlpha() * shown),
+                    dimmingAlpha = (appearance.material.dimmingAlpha * shown).fastCoerceIn(0f, 1f),
+                    highlight = highlight as? Highlight.KeyFill,
+                    lighting = lighting,
+                    shadow = outer,
+                )
+            } else null
+        var completed = false
         val optics = image {
             replace(raw)
             effects {
@@ -647,19 +695,21 @@ public fun Modifier.materialBackdropSurface(
                 // runs. Without that room, the layer would end at the surface and clip the fill.
                 if (ramped) coverRamp(fillRamp, fillEdge)
             }
-            materialEffects(appearance)
+            completed = materialEffects(appearance, raw, finish)
         }
-        val material = image {
-            replace(optics)
-            clipSurface()
-        }
-        val lighting = appearance.style.interactionLighting!!.invoke()
-        group {
-            shadow(appearance.style.shadow!!.invoke())
-            draw(material)
-            paintSurface(compositingStrategy = CompositingStrategy.Auto, draw = paintMaterial)
-            if (lighting is InteractionLighting.Config) interactionLight(lighting)
-            materialHighlight(appearance.style.highlight!!.invoke(), raw)
+        if (completed) replace(optics)
+        else {
+            val material = image {
+                replace(optics)
+                clipSurface()
+            }
+            group {
+                shadow(outer)
+                draw(material)
+                paintSurface(compositingStrategy = CompositingStrategy.Auto, draw = paintMaterial)
+                if (lighting is InteractionLighting.Config) interactionLight(lighting)
+                materialHighlight(highlight, raw)
+            }
         }
         foreground {
             innerShadow(appearance.style.innerShadow!!.invoke())
@@ -679,10 +729,56 @@ public fun Modifier.materialBackdropSurface(
 }
 
 /** Preserves native blur algorithms while adapting uniform role blur to a scroll edge. */
-internal fun BackdropImageScope.materialEffects(appearance: BackdropSurfaceAppearance) {
+internal fun BackdropImageScope.materialEffects(
+    appearance: BackdropSurfaceAppearance,
+    original: BackdropImage? = null,
+    finish: BackdropGlassFinish? = null,
+): Boolean {
+    val configured = appearance.opticalBlur()
+    val dark = appearance.style.appearanceDark!!.invoke()
+    (
+        val darkOpticsFace = face,
+        val darkOpticsBlurFill = blurFill,
+        val darkOpticsEdgeBleed = edgeBleed) =
+        if (dark) appearance.style.darkOptics!!.invoke() else BackdropDarkOptics.None
+    val blurFill =
+        darkOpticsBlurFill.takeUnless { it == BackdropBlurFill.None }
+            ?: appearance.style.blurFill!!.invoke()
+    val edgeBleed =
+        darkOpticsEdgeBleed.takeUnless { it == BackdropEdgeBleed.None }
+            ?: appearance.style.edgeBleed!!.invoke()
+    val face =
+        darkOpticsFace.takeUnless { it == BackdropFace.None } ?: appearance.style.face!!.invoke()
+    if (
+        isRuntimeShaderSupported() &&
+            appearance.fusedOpticsEligible &&
+            original != null &&
+            configured is BackdropBlur.Uniform &&
+            (face != BackdropFace.None ||
+                blurFill != BackdropBlurFill.None ||
+                edgeBleed != BackdropEdgeBleed.None)
+    ) {
+        val completion = finish?.takeIf {
+            !appearance.samplingEnabled &&
+                appearance.style.insets!!.invoke().isZero &&
+                appearance.style.colorControls!!.invoke() == BackdropColorControls.None
+        }
+        if (completion == null) effects { appearance.colorEffects(this) }
+        mipOptics(
+            input = original,
+            blurRadius = configured.radius.value * density.density,
+            edgeTreatment = configured.edgeTreatment,
+            downsample = configured.downsample,
+            lens = appearance.style.lens!!.invoke(),
+            blurFill = blurFill,
+            edgeBleed = edgeBleed,
+            face = face,
+            finish = completion,
+        )
+        return completion != null
+    }
     effects { appearance.colorEffects(this) }
     if (appearance.progressiveBlur && appearance.progressiveBlurMode == ProgressiveBlurMode.Alpha) {
-        val configured = appearance.opticalBlur()
         if (configured is BackdropBlur.Uniform) {
             progressiveBlur(
                 with(density) { configured.radius.toPx() },
@@ -693,7 +789,6 @@ internal fun BackdropImageScope.materialEffects(appearance: BackdropSurfaceAppea
         } else blur(appearance.opticalBlur)
     } else
         blur {
-            val configured = appearance.opticalBlur()
             if (!appearance.progressiveBlur || configured !is BackdropBlur.Uniform) configured
             else
                 when (val mode = appearance.progressiveBlurMode) {
@@ -727,6 +822,7 @@ internal fun BackdropImageScope.materialEffects(appearance: BackdropSurfaceAppea
                 }
         }
     effects { appearance.effects(this) }
+    return false
 }
 
 internal fun BackdropImageScope.materialHighlight(
@@ -739,9 +835,10 @@ internal fun BackdropImageScope.materialHighlight(
             Highlight.None -> config
             is Highlight.Basic -> config.copy(opacity = config.opacity * opacityScale)
             is Highlight.Contour -> config.copy(opacity = config.opacity * opacityScale)
-            is Highlight.Classic -> config.copy(opacity = config.opacity * opacityScale)
+            is Highlight.FixedBand -> config.copy(opacity = config.opacity * opacityScale)
+            is Highlight.KeyFill -> config.copy(opacity = config.opacity * opacityScale)
         }
-    if (environment != null && (scaled is Highlight.Contour || scaled is Highlight.Classic)) {
+    if (environment != null && (scaled is Highlight.Contour || scaled is Highlight.FixedBand)) {
         highlight(scaled, environment)
     } else highlight(scaled)
 }
@@ -760,7 +857,8 @@ internal fun Highlight.excludeEdges(edges: Set<MaterialSurfaceEdge>): Highlight 
     val bottom = AngleArc.positiveBetween(ScreenAngle.Bottom, ScreenAngle.Bottom)
     return when (this) {
         is Highlight.Contour -> copy(disabledNormalAngles = disabledNormalAngles + bottom)
-        is Highlight.Classic -> copy(disabledNormalAngles = disabledNormalAngles + bottom)
+        is Highlight.FixedBand -> copy(disabledNormalAngles = disabledNormalAngles + bottom)
+        is Highlight.KeyFill -> copy(disabledNormalAngles = disabledNormalAngles + bottom)
         else -> this
     }
 }

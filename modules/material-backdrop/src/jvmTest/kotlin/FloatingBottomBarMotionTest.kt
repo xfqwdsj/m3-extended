@@ -18,6 +18,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ComposeUiTestConfig
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -27,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
 import top.ltfan.m3x.backdrop.BackdropHost
 import top.ltfan.m3x.backdrop.captureBackdrop
 import top.ltfan.m3x.backdrop.rememberBackdropLayer
@@ -43,44 +46,48 @@ class FloatingBottomBarMotionTest {
 
     @Test fun reversingDragReturnsToRestingShape() = probe(false, reverseDrag = true)
 
-    private fun probe(reduceMotion: Boolean, reverseDrag: Boolean = false) = runComposeUiTest {
-        val motion =
-            object : MotionScheme by MotionScheme.expressive() {
-                override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> = tween(100)
+    // Software rendering reads forty full frames while the animation clock advances manually.
+    @OptIn(ExperimentalTestApi::class)
+    private fun probe(reduceMotion: Boolean, reverseDrag: Boolean = false) =
+        runComposeUiTest(ComposeUiTestConfig(testTimeout = 3.minutes)) {
+            val motion =
+                object : MotionScheme by MotionScheme.expressive() {
+                    override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> = tween(100)
 
-                override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> = tween(100)
+                    override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> = tween(100)
 
-                override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> = tween(10)
+                    override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> = tween(10)
 
-                override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> =
-                    spring(dampingRatio = 0.3f, stiffness = 100f)
-            }
-        setContent {
-            ProvideM3xMaterialRendering {
-                CompositionLocalProvider(
-                    LocalAccessibilitySettings provides
-                        AccessibilitySettings(reduceMotion = reduceMotion),
-                ) {
-                    MaterialTheme(
-                        colorScheme =
-                            lightColorScheme(surface = Color.White, onSurface = Color.Black),
-                        motionScheme = motion,
+                    override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> =
+                        spring(dampingRatio = 0.3f, stiffness = 100f)
+                }
+            setContent {
+                ProvideM3xMaterialRendering {
+                    CompositionLocalProvider(
+                        LocalAccessibilitySettings provides
+                            AccessibilitySettings(reduceMotion = reduceMotion),
                     ) {
-                        val source = rememberBackdropLayer()
-                        Box(Modifier.size(500.dp, 200.dp).testTag("scene")) {
-                            Box(
-                                Modifier.fillMaxSize()
-                                    .captureBackdrop(source)
-                                    .background(Color.White),
-                            )
-                            BackdropHost(source) {
-                                FloatingBottomBar(
-                                    selectedTabIndex = 0,
-                                    onTabSelected = {},
-                                    modifier = Modifier.align(Alignment.Center),
-                                ) {
-                                    items(listOf("A", "B", "C")) {
-                                        Text(it, color = Color.Transparent)
+                        MaterialTheme(
+                            colorScheme =
+                                lightColorScheme(surface = Color.White, onSurface = Color.Black),
+                            motionScheme = motion,
+                        ) {
+                            val source = rememberBackdropLayer()
+                            Box(Modifier.size(500.dp, 200.dp).testTag("scene")) {
+                                Box(
+                                    Modifier.fillMaxSize()
+                                        .captureBackdrop(source)
+                                        .background(Color.White),
+                                )
+                                BackdropHost(source) {
+                                    FloatingBottomBar(
+                                        selectedTabIndex = 0,
+                                        onTabSelected = {},
+                                        modifier = Modifier.align(Alignment.Center),
+                                    ) {
+                                        items(listOf("A", "B", "C")) {
+                                            Text(it, color = Color.Transparent)
+                                        }
                                     }
                                 }
                             }
@@ -88,54 +95,55 @@ class FloatingBottomBarMotionTest {
                     }
                 }
             }
-        }
-        mainClock.autoAdvance = false
-        mainClock.advanceTimeBy(4000)
-        val x = onNodeWithText("A").fetchSemanticsNode().boundsInRoot.center.x.toInt()
-        fun height(): Int {
-            val pixels = onNodeWithTag("scene").captureToImage().toPixelMap()
-            val ys =
-                (0 until pixels.height).filter {
-                    val c = pixels[x, it]
-                    c.red < 0.96f && c.green < 0.96f && c.blue < 0.96f
-                }
-            return if (ys.isEmpty()) 0 else ys.last() - ys.first() + 1
-        }
-        val resting = height()
-        onNodeWithText("A").performTouchInput { down(center) }
-        if (reverseDrag) {
-            mainClock.advanceTimeBy(48)
-            onNodeWithText("A").performTouchInput { moveBy(Offset(30f, 0f)) }
-            onNodeWithText("A").performTouchInput { moveBy(Offset(-15f, 0f)) }
-            mainClock.advanceTimeBy(16)
-        } else mainClock.advanceTimeBy(4000)
-        onNodeWithText("A").performTouchInput { up() }
-        if (reverseDrag) {
+            mainClock.autoAdvance = false
             mainClock.advanceTimeBy(4000)
-            val settled = height()
-            assertTrue(
-                abs(settled - resting) <= 1,
-                "Residual shape: rest=$resting settled=$settled",
-            )
-            return@runComposeUiTest
+            val x = onNodeWithText("A").fetchSemanticsNode().boundsInRoot.center.x.toInt()
+            fun height(): Int {
+                val pixels = onNodeWithTag("scene").captureToImage().toPixelMap()
+                val ys =
+                    (0 until pixels.height).filter {
+                        val c = pixels[x, it]
+                        // Exclude the panel shadow. Its Gaussian tail darkens the white page by
+                        // about five percent at the boundary, beyond the moving indicator.
+                        c.red < 0.92f && c.green < 0.92f && c.blue < 0.92f
+                    }
+                return if (ys.isEmpty()) 0 else ys.last() - ys.first() + 1
+            }
+            val resting = height()
+            onNodeWithText("A").performTouchInput { down(center) }
+            if (reverseDrag) {
+                mainClock.advanceTimeBy(48)
+                onNodeWithText("A").performTouchInput { moveBy(Offset(30f, 0f)) }
+                onNodeWithText("A").performTouchInput { moveBy(Offset(-15f, 0f)) }
+                mainClock.advanceTimeBy(16)
+            } else mainClock.advanceTimeBy(4000)
+            onNodeWithText("A").performTouchInput { up() }
+            if (reverseDrag) {
+                mainClock.advanceTimeBy(4000)
+                val settled = height()
+                assertTrue(
+                    abs(settled - resting) <= 1,
+                    "Residual shape: rest=$resting settled=$settled",
+                )
+                return@runComposeUiTest
+            }
+            val frames = mutableListOf<Int>()
+            repeat(50) {
+                mainClock.advanceTimeBy(16)
+                if (it >= 10) frames += height()
+            }
+            assertTrue(resting > 30)
+            if (reduceMotion)
+                assertTrue(
+                    frames.all { abs(it - resting) <= 1 },
+                    "Reduced motion must keep geometry still: $frames",
+                )
+            else
+                assertTrue(
+                    frames.min() < resting - 3 && frames.max() > resting + 1,
+                    "Scale rebound must outlive optical fade: rest=$resting frames=$frames",
+                )
+            mainClock.advanceTimeBy(4000)
+            assertTrue(abs(height() - resting) <= 1)
         }
-        val frames = mutableListOf<Int>()
-        repeat(50) {
-            mainClock.advanceTimeBy(16)
-            if (it >= 10) frames += height()
-        }
-        assertTrue(resting > 30)
-        if (reduceMotion)
-            assertTrue(
-                frames.all { abs(it - resting) <= 1 },
-                "Reduced motion must keep geometry still: $frames",
-            )
-        else
-            assertTrue(
-                frames.min() < resting - 3 && frames.max() > resting + 1,
-                "Scale rebound must outlive optical fade: rest=$resting frames=$frames",
-            )
-        mainClock.advanceTimeBy(4000)
-        assertTrue(abs(height() - resting) <= 1)
-    }
 }

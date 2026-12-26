@@ -24,6 +24,8 @@ public enum class MaterialSurfaceEdge {
 public enum class MaterialSurfaceRole {
     Control,
     Panel,
+    Menu,
+    LargePanel,
     InversePanel,
     Surface,
     ScrollEdge,
@@ -48,6 +50,9 @@ public interface MaterialSurfaceAppearance {
 
 /** Selects the rendering mechanism while components retain layout and interaction ownership. */
 public interface MaterialSurfaceRenderer {
+    /** Returns the default scrim for a renderer-owned dialog panel. */
+    @Composable public fun dialogScrimColor(fallback: Color): Color = fallback
+
     /** Captures renderer values at an overlay caller while retaining host rendering ownership. */
     @Composable
     public fun captureEnvironment(): @Composable (@Composable () -> Unit) -> Unit = { it() }

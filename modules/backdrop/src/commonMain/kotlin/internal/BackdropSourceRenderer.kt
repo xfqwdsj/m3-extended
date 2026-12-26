@@ -1,9 +1,11 @@
 package top.ltfan.m3x.backdrop.internal
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -20,6 +22,7 @@ import kotlin.math.floor
 import top.ltfan.m3x.backdrop.BackdropDrawScope
 import top.ltfan.m3x.backdrop.RuntimeShader
 import top.ltfan.m3x.backdrop.isRuntimeShaderSupported
+import top.ltfan.m3x.backdrop.runSynchronousSuspend
 
 /** Boundary resources owned by one drawing consumer. */
 internal class BackdropSourceRenderer(private val context: () -> GraphicsContext) {
@@ -49,22 +52,24 @@ internal class BackdropSourceRenderer(private val context: () -> GraphicsContext
         scope: DrawScope,
         size: Size,
         samplingBounds: Rect,
+        hasMipConsumers: Boolean = false,
         block: BackdropDrawScope.() -> Unit,
     ) {
-        Scope(scope, size, samplingBounds).block()
+        Scope(scope, size, samplingBounds, hasMipConsumers).block()
     }
 
     private inner class Scope(
         private val target: DrawScope,
         override val size: Size,
         override val samplingBounds: Rect,
+        private val hasMipConsumers: Boolean,
     ) : BackdropDrawScope, DrawScope by target {
         override fun withTransform(transform: Matrix, draw: BackdropDrawScope.() -> Unit) {
             val bounds =
                 inverseSourceTransform(transform, inverseSourceTransformScratch).map(samplingBounds)
             val surfaceSize = size
             target.withTransform({ transform(transform) }) {
-                Scope(this, surfaceSize, bounds).draw()
+                Scope(this, surfaceSize, bounds, this@Scope.hasMipConsumers).draw()
             }
         }
 
@@ -140,6 +145,37 @@ internal class BackdropSourceRenderer(private val context: () -> GraphicsContext
             val height = recorded.height.toInt()
             if (width <= 0 || height <= 0) return
             val slot = obtainSlot()
+            // A bitmap-backed mip consumer already needs raster pixels. Sample its full
+            // source with native clamp instead of filtering an expanded offscreen layer.
+            if (
+                hasMipConsumers &&
+                    !nestedRenderEffectsMaterialize &&
+                    tileMode == TileMode.Clamp &&
+                    input == bounds &&
+                    output.contains(bounds)
+            ) {
+                val layer = slot.layer
+                layer.renderEffect = null
+                layer.topLeft = IntOffset.Zero
+                layer.record(
+                    target,
+                    target.layoutDirection,
+                    IntSize(input.width.toInt(), input.height.toInt()),
+                ) {
+                    translate(-input.left, -input.top) { sourceContent(bounds.size, draw) }
+                }
+                val bitmap = runSynchronousSuspend { layer.toImageBitmap() }
+                target.withTransform({ transform(transform) }) {
+                    translate(input.left, input.top) {
+                        drawRect(
+                            ShaderBrush(bitmap.clampedSourceShader()),
+                            Offset(output.left - input.left, output.top - input.top),
+                            output.size,
+                        )
+                    }
+                }
+                return
+            }
             val shader = slot.shader
             shader.setFloatUniform(
                 "sourceBounds",

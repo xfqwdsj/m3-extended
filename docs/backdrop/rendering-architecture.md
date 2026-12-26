@@ -17,9 +17,14 @@ The sampling coordinate contract is in [Effects and sampling](effects-and-sampli
 A unified declaration describes ordered image operations and optional fixed surface phases.
 Styled surfaces resolve `BackdropStyle` fields at their use position and apply fixed optical and
 presentation phases. A `surface { }` declaration retains caller-selected optical order within its
-surface phases. Lowering shares associative SrcOver drawing with a single consumer; sampled dependencies,
-destination-dependent operations and explicit isolation retain image boundaries. Sampling geometry is resolved before
-placement configures surface isolation. Actual measurement resolves size-dependent bounds before
+surface phases. The renderer plans reuse after resolving input footprints. Equivalent surface or
+shape clips, masks and composites with the same inputs and request can share one recording across
+output roles. Callback nodes retain independent observation. Lowering shares single-consumer SrcOver drawing and fuses the
+[first destination chain](render-graphs.md#share-a-destination-or-a-shader) of an isolated recording.
+Sampled dependencies and explicit layers retain image boundaries. Sampling geometry is resolved before
+placement configures surface isolation. The enclosing layer covers the visible background and
+foreground, including their shadow outsets. Sampling halos and additional exports keep their own
+storage. Actual measurement resolves size-dependent bounds before
 enclosing isolation layers are placed. Global position changes update source mapping without resolving
 optics. Measured size changes retain image and fixed-surface declarations that did not read
 `size` while declaring their structure. Nested scopes share the current measured size; effect and
@@ -40,12 +45,39 @@ shader for uniform updates. Variant keys contain only the inputs that change the
 Omitting a process slot or detaching releases its cache. Display refresh preserves shader caches
 and invalidates recorded layers.
 
-Skiko compiles each fixed built-in program on first use. Each owner key, source slot, and analytic
-SDF bake receives its own builder. Android creates those mutable shaders directly from source.
+Skiko compiles each fixed built-in program on first use. Rough reflection filters and parallel
+light bands reuse programs across tiles of the same renderer. Each tile and filter axis owns its
+own uniforms.
+The renderer retains up to eight exact roughness capacities and two band signatures. Android
+creates mutable shaders directly from source.
+
+Each contour renderer keeps one idle GPU SDF bake shader keyed by boundary algorithm, segment
+capacity and group size. A bake takes exclusive ownership until recording finishes and rebinds
+geometry even when the program matches. Overlapping generations never share mutable uniforms.
+A superseded bake releases its shader on return; detaching releases the idle shader.
 
 Layered progressive blur retains its branch layers and records each branch in surface coordinates
 over the band where it contributes, including its sampling room. It retains gradient weights
 across radius updates and reuses layers for levels that remain active when the ramp changes.
+The fused path pools pyramids by input, sampling scale, storage geometry and optional contour tile.
+Resolution unions compatible consumers’ read rectangles and level spans before packing the atlas.
+A retained layer source also owns [shared recordings](../../modules/backdrop/src/commonMain/kotlin/effects/SharedSampling.kt)
+across receivers. Integer translations preserve texel centers. A later receiver can use a covered
+window when the source, graphics context, epoch, density, level phase, filter support, matte and
+edge behavior agree. Reduced-resolution grids share only identical windows to preserve texel phase.
+The final reader releases the recording. Android can clamp source coordinates
+in the first gather and original-level lookup, keeping the expanded area virtual.
+On Android a stacked glass panel with a single masked pyramid can retain a source-aligned window across
+resizes when all lower layers have matching bounds and translations, clamp their edges, and
+the deepest level has an integral source stride. The material sampler applies any fractional
+translation. Android draws the current matte beside or below the retained levels, keeping the
+previous arrangement across near ties. Other stack configurations, including Skiko picture replay, use the
+ordinary source renderer so independent descendant redraws remain visible.
+GPU display lists keep
+referenced predecessor layers alive. Raster construction drops unpacked predecessors once consumed.
+Full-resolution L0-only optics bypass the pool unless completion needs the original input. Each consumer binds
+its own optical and lighting uniforms. Changes to lighting membership invalidate the receiving
+primitive while keeping the source pyramid available for reuse.
 Composite paints are retained; SrcOver layer draws with alpha 1 bypass the extra save-layer
 operation. Shadow renderers retain native paint configuration and immutable inner-blur effects
 across geometry-only recordings. Color and radius changes update the affected resources;
@@ -55,8 +87,11 @@ Contour shader variants are retained by structural signature. Geometry and visua
 with each recording and each selection of a retained variant.
 Contour primitives retain snapshot-observed outlines by shape, size, layout direction and density.
 The `ContourShape` contract supplies ordered lines, arcs and cubic Béziers. The Capsule module
-provides structured contours from its existing outline geometry.
-Optical parameter changes retain the flattened contour; shape snapshot reads still invalidate it.
+provides structured contours from its existing outline geometry. For default G2 geometry,
+`Contour.continuousBoundary` carries the original unit curves and resolved physical corners.
+The glass field evaluates a single corner near the edge and compares all four support values
+where asymmetric corners can compete inside. Segment consumers flatten these contours on demand.
+Optical parameter changes retain the contour; shape snapshot reads still invalidate it.
 Curve subdivision accumulates coordinates in primitive float storage, preserving segment order
 and the pixel flatness tolerance while avoiding per-coordinate boxing during resizing.
 Highlighter searches with at least 32 segment slots use contiguous groups and their enclosing
@@ -231,9 +266,12 @@ its destination and reflection input in separate regions of one shader input lay
 compatible layers and release unused ones as the layout contracts.
 
 Basic highlights use a clipped uniform stroke whose color, gain, width, and opacity are drawing
-parameters. The classic contour shades an inner band and blends it over the destination. When its
+parameters. The fixed-band contour shades an inner band and blends it over the destination. When its
 environment is enabled, a graph stage weights exterior source pixels more strongly and applies the
-requested Gaussian blur before shading.
+requested Gaussian blur before shading. Key/fill highlights evaluate the post-material destination
+inside the contour mask; their optional diffuse pair extends the sharp key and fill inward without
+retaining another source image. The fused glass finish adds an exterior stroke and an offset
+inner ring to diffuse key/fill. Clear omits the ring.
 
 Generic shaders retain power-of-two segment storage and pass the active segment count as a
 uniform. Segment, group and containment traversal stop at that count, including partially filled
@@ -299,14 +337,12 @@ that accept shader code with `@Language("AGSL")`. The receiving parameter can su
 annotation for an inline literal. Prefer `const val` for fixed text when the initializer supports
 it. Use a function when Kotlin inputs determine the source.
 
-Format the AGSL as it appears in Kotlin. Keep fixed raw-string fragments at the left margin and use
-two spaces per shader block level. A simple embedded shader statement block can stay flush with the
-surrounding template. Indent complex blocks to show their nesting in the source. Use raw string
-templates for constants and for large programs with several fragments or inline substitutions.
-Use `trimIndent()` where it keeps an indented raw literal readable. The compiler can fold it for a
-fixed literal. Current Kotlin still rejects the call in a `const val` initializer. In a multiline
-concatenation, a leading `"" +` lets the Kotlin formatter align the pieces. Keep assembled shader
-behavior and control flow intact when changing source layout.
+Format the AGSL as it appears in Kotlin. Use two spaces per shader block level. A simple embedded
+shader statement block can stay flush with the surrounding template. Indent complex blocks to show
+their nesting in the source. Use raw string templates for constants and for large programs with
+several fragments or inline substitutions. In a multiline concatenation, a leading `"" +` lets the
+Kotlin formatter align the pieces. Keep assembled shader behavior and control flow intact when
+changing source layout.
 
 ## Platform adapters
 

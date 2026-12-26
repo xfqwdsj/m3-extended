@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import top.ltfan.dslutilities.DslBuilder
 import top.ltfan.dslutilities.DslList
 import top.ltfan.dslutilities.DslValue
+import top.ltfan.m3x.backdrop.backdrops.LayerBackdrop
 import top.ltfan.m3x.backdrop.effects.runtimeShaderEffect
 import top.ltfan.m3x.backdrop.internal.BoundaryGeometryCache
 
@@ -158,6 +159,20 @@ internal constructor(
     public fun export(image: BackdropImage = current) {
         checkImage(image)
         exportedImage = image
+    }
+
+    internal val outputs = mutableMapOf<LayerBackdrop, BackdropImage>()
+
+    /**
+     * Publishes another graph result to [target] in surface coordinates. Use a distinct target for
+     * each output and keep the dependency graph acyclic. Consumers can sample the same result with
+     * different transforms and effects. An independent [BackdropRenderer] exposes the selected
+     * image through its draw and prepare methods for caller-owned presentation.
+     */
+    public fun export(target: LayerBackdrop, image: BackdropImage = current) {
+        checkImage(image)
+        require(target !in outputs) { "An output layer has one producer per declaration" }
+        outputs[target] = image
     }
 }
 
@@ -372,10 +387,10 @@ internal constructor(
     /** Replaces current with the ordered list, starting from transparent pixels. */
     public fun layers(block: BackdropGroupDsl.() -> Unit) {
         group {
-            for ((image, alpha, mode) in buildBackdropGroup(block).layers) draw(
+            for ((image, alpha, blendMode) in buildBackdropGroup(block).layers) draw(
                 image,
                 alpha,
-                mode ?: BlendMode.SrcOver,
+                blendMode ?: BlendMode.SrcOver,
             )
         }
     }

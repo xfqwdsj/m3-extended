@@ -204,6 +204,7 @@ private class RenderBackdropNode(var parameters: RenderBackdropElement) :
 
     private var epoch = -1
     private val contentPath = Path()
+    private var outputs: Map<LayerBackdrop, BackdropImage> = emptyMap()
     private val presentationLayers = mutableMapOf<Int, PresentationLayer>()
 
     fun update(parameters: RenderBackdropElement) {
@@ -288,14 +289,14 @@ private class RenderBackdropNode(var parameters: RenderBackdropElement) :
         if (
             geometry == next &&
                 scope != null &&
-                parameters.exported == null &&
+                outputs.isEmpty() &&
                 !renderer.usesPosition(scope.current.index) &&
                 scope.foregroundImage?.let { renderer.usesPosition(it.index) } != true
         )
             return
         markAllNodesDirty()
         updateGeometry(next)
-        parameters.exported?.layerCoordinates = coordinates
+        outputs.keys.forEach { it.layerCoordinates = coordinates }
         invalidateDraw()
     }
 
@@ -338,6 +339,22 @@ private class RenderBackdropNode(var parameters: RenderBackdropElement) :
                 )
             val producer = parameters.render ?: currentValueOf(LocalBackdropRenderStyle).render
             scope.producer()
+            val next = scope.outputs.toMutableMap()
+            parameters.exported?.let {
+                require(it !in next) { "The modifier export already has a graph producer" }
+                next[it] = scope.exportedImage ?: scope.current
+            }
+            require(next.keys.none { it === parameters.backdrop }) {
+                "A graph cannot export to its source"
+            }
+            outputs.keys.forEach {
+                if (it !in next) {
+                    it.layerCoordinates = null
+                    it.sourceBounds = null
+                }
+            }
+            outputs = next
+            next.keys.forEach { it.layerCoordinates = coordinates }
             scope.finishDeclaration()
             renderScope = scope
         }
@@ -348,24 +365,24 @@ private class RenderBackdropNode(var parameters: RenderBackdropElement) :
         resolutionDirty = false
         graphDirty = true
         resolutionReads.observe {
-            val insets =
+            (val left, val top, val right, val bottom) =
                 (parameters.insets
                     ?: scope.styleInsets
                     ?: currentValueOf(LocalBackdropRenderStyle).insets)()
             val request =
                 with(scope.density) {
                     Rect(
-                        -insets.left.toPx(),
-                        -insets.top.toPx(),
-                        scope.size.width + insets.right.toPx(),
-                        scope.size.height + insets.bottom.toPx(),
+                        -left.toPx(),
+                        -top.toPx(),
+                        scope.size.width + right.toPx(),
+                        scope.size.height + bottom.toPx(),
                     )
                 }
             renderer.resolve(scope, request)
             dirtyAllNodes = false
             dirtyNodeIndices.clear()
             graphDirty = true
-            val selected = setOf(scope.current.index, scope.exportedImage?.index)
+            val selected = outputs.values.mapTo(mutableSetOf(scope.current.index)) { it.index }
             presentationLayers.keys
                 .toList()
                 .filter { it !in selected }
@@ -373,7 +390,7 @@ private class RenderBackdropNode(var parameters: RenderBackdropElement) :
                     requireGraphicsContext()
                         .releaseGraphicsLayer(presentationLayers.remove(it)!!.layer)
                 }
-            parameters.bounds.effects = renderer.extension
+            parameters.bounds.effects = renderer.presentationExtension
         }
     }
 
@@ -416,12 +433,10 @@ private class RenderBackdropNode(var parameters: RenderBackdropElement) :
         val scope = renderScope!!
         val background = scope.current.index
         val foreground = scope.foregroundImage?.index
-        val exported = parameters.exported
-        val exportImage = scope.exportedImage?.index ?: background
         val usesSource =
             renderer.usesSource(background) ||
                 foreground?.let(renderer::usesSource) == true ||
-                (exported != null && renderer.usesSource(exportImage))
+                outputs.values.any { renderer.usesSource(it.index) }
         if (alpha == 1f) releasePresentationLayers()
         val window = currentValueOf(LocalWindowInfo)
         val entries =
@@ -434,9 +449,25 @@ private class RenderBackdropNode(var parameters: RenderBackdropElement) :
             interaction.receiverWindow !== window ||
                 interaction.receiverCoordinates !== coordinates ||
                 interaction.interactionLights != entries
-        )
+        ) {
             graphDirty = true
+            renderer.invalidateGlassLighting()
+        }
         interaction.publishInteraction(entries, window, coordinates)
+        if (renderer.selectMipTarget(this, deferred = true)) {
+            graphDirty = true
+            dirtyAllNodes = true
+        }
+        if (
+            renderer.bindSamplingSource {
+                when (val backdrop = parameters.backdrop) {
+                    is LayerBackdrop -> backdrop.samplingSource(coordinates, epoch)
+                    is BelowBackdrop -> backdrop.samplingSource(coordinates, epoch)
+                    else -> null
+                }
+            }
+        )
+            markAllNodesDirty()
         val recordGraph = graphDirty
         if (recordGraph) {
             graphDirty = false
@@ -446,7 +477,7 @@ private class RenderBackdropNode(var parameters: RenderBackdropElement) :
         }
         try {
             val drawSource: DrawScope.(Rect) -> Unit = { request ->
-                sourceRenderer.draw(this, scope.size, request) {
+                sourceRenderer.draw(this, scope.size, request, renderer.hasRasterMipConsumers) {
                     with(parameters.backdrop) {
                         drawBackdrop(scope.density, coordinates, parameters.layerBlock)
                     }
@@ -455,26 +486,26 @@ private class RenderBackdropNode(var parameters: RenderBackdropElement) :
             fun DrawScope.prepareBackground(index: Int = background) {
                 if (alpha == 0f) return
                 if (alpha == 1f) return
-                val extension = renderer.extension
+                (val left, val top, val right, val bottom) = renderer.outputBounds(index)
+                val origin = IntOffset(floor(left).toInt(), floor(top).toInt())
                 val presentation =
                     presentationLayers.getOrPut(index) {
                         PresentationLayer(requireGraphicsContext().createGraphicsLayer())
                     }
                 val layer = presentation.layer
-                layer.topLeft = IntOffset(-extension.left.toInt(), -extension.top.toInt())
+                layer.topLeft = origin
                 layer.alpha = alpha
                 if (presentation.recordedFrame != graphFrame) {
-                    val extendedSize = extension.expand(scope.size)
                     layer.record(
                         Density(density, fontScale),
                         layoutDirection,
                         IntSize(
-                            ceil(extendedSize.width).toInt(),
-                            ceil(extendedSize.height).toInt(),
+                            (ceil(right).toInt() - origin.x).coerceAtLeast(1),
+                            (ceil(bottom).toInt() - origin.y).coerceAtLeast(1),
                         ),
                     ) {
                         drawContext.canvas.save()
-                        drawContext.canvas.translate(extension.left, extension.top)
+                        drawContext.canvas.translate(-origin.x.toFloat(), -origin.y.toFloat())
                         renderer.draw(this, index, drawSource)
                         drawContext.canvas.restore()
                     }
@@ -489,7 +520,7 @@ private class RenderBackdropNode(var parameters: RenderBackdropElement) :
             }
 
             if (alpha > 0f) {
-                if (alpha == 1f && exported == null && renderer.canDrawDirectly(background)) {
+                if (alpha == 1f && outputs.isEmpty() && renderer.canDrawDirectly(background)) {
                     renderer.drawDirectly(this, background)
                 } else {
                     // Prepare retained images before entering presentation or export recording.
@@ -505,45 +536,36 @@ private class RenderBackdropNode(var parameters: RenderBackdropElement) :
             drawContent()
             canvas.restore()
             if (foreground != null) {
-                if (exported == null && renderer.canDrawDirectly(foreground)) {
+                if (outputs.isEmpty() && renderer.canDrawDirectly(foreground)) {
                     renderer.drawDirectly(this, foreground)
                 } else {
                     if (recordGraph) renderer.prepare(this, foreground, drawSource)
                     renderer.draw(this, foreground, drawSource)
                 }
             }
-            if (exported != null) {
+            for ([exported, image] in outputs) {
+                val exportImage = image.index
                 if (recordGraph && alpha > 0f) renderer.prepare(this, exportImage, drawSource)
                 prepareBackground(exportImage)
-                val extension = renderer.extension
                 val visible = renderer.outputBounds(exportImage)
-                val offset = Offset(extension.left, extension.top)
+                // Consumers read only the selected output. The input halo belongs to the
+                // producer and can be much larger than the presentation.
+                val offset = Offset(-floor(visible.left), -floor(visible.top))
                 exported.layerOffset = offset
-                // Exported content becomes a finite pixel source for the next consumer. Round
-                // outward so fractional coverage retains every touched edge pixel.
-                val bounds = visible.translate(offset)
+                val width = ceil(visible.right + offset.x)
+                val height = ceil(visible.bottom + offset.y)
                 exported.sourceBounds =
-                    if (bounds.isEmpty) Rect.Zero
-                    else
-                        Rect(
-                            floor(bounds.left),
-                            floor(bounds.top),
-                            ceil(bounds.right),
-                            ceil(bounds.bottom),
-                        )
-                val extendedSize = extension.expand(size)
+                    if (visible.isEmpty) Rect.Zero else Rect(0f, 0f, width, height)
                 recordLayer(
-                    exported.graphicsLayer,
-                    IntSize(
-                        ceil(extendedSize.width).toInt(),
-                        ceil(extendedSize.height).toInt(),
-                    ),
+                    exported.recordingLayer,
+                    IntSize(width.toInt().coerceAtLeast(1), height.toInt().coerceAtLeast(1)),
                 ) {
                     drawContext.canvas.save()
-                    drawContext.canvas.translate(extension.left, extension.top)
+                    drawContext.canvas.translate(offset.x, offset.y)
                     drawBackground(exportImage)
                     drawContext.canvas.restore()
                 }
+                exported.finishRecording()
             }
         } catch (failure: Throwable) {
             markAllNodesDirty()
@@ -568,8 +590,11 @@ private class RenderBackdropNode(var parameters: RenderBackdropElement) :
         releasePresentationLayers()
         renderer.close()
         sourceRenderer.release()
-        parameters.exported?.layerCoordinates = null
-        parameters.exported?.sourceBounds = null
+        outputs.keys.forEach {
+            it.layerCoordinates = null
+            it.sourceBounds = null
+        }
+        outputs = emptyMap()
         coordinates = null
         renderScope = null
         geometry = null

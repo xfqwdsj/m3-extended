@@ -67,7 +67,8 @@ private class LayerBackdropNode(var backdrop: LayerBackdrop) :
 
     override fun ContentDrawScope.draw() {
         drawContent()
-        recordLayer(backdrop.graphicsLayer) { backdrop.onDraw(this@draw) }
+        recordLayer(backdrop.recordingLayer) { backdrop.onDraw(this@draw) }
+        backdrop.finishRecording()
         // Publishing once per state change prevents the recording from scheduling itself.
         if (!publishContent) return
         publishContent = false

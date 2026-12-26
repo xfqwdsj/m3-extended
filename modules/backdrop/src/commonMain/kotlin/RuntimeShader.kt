@@ -8,7 +8,9 @@ public expect fun RuntimeShader(@Language("AGSL") shaderString: String): Runtime
 
 /** Fixed library shader source. Each call to [create] returns an independent mutable shader. */
 internal expect class BuiltinRuntimeShader(@Language("AGSL") source: String) {
-    val source: String
+    @get:Language("AGSL") val source: String
+
+    fun prepare()
 
     fun create(): RuntimeShader
 }

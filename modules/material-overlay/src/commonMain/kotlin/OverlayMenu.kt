@@ -112,6 +112,7 @@ import kotlin.math.sqrt
 import top.ltfan.m3x.compose.foundation.keepSizeWhenLookingAhead
 import top.ltfan.m3x.compose.ui.accessibility.SpatialMotionEnabled
 import top.ltfan.m3x.material.MaterialSurfaceEffects
+import top.ltfan.m3x.material.MaterialSurfaceRole
 import top.ltfan.m3x.material.rememberMaterialSurfaceLayer
 import top.ltfan.m3x.overlay.LocalOverlayAnimatedVisibilityScope
 import top.ltfan.m3x.overlay.OverlayBackHandler
@@ -172,31 +173,32 @@ internal class AnchoredDropdownMenuPositionProvider(
                 layoutDirection = layoutDirection,
                 popupContentSize = popupContentSize,
             )
-        val menuBounds = IntRect(offset = position, size = popupContentSize)
+        (val left, val top, val right, val bottom) =
+            IntRect(offset = position, size = popupContentSize)
         val horizontalAdjustment =
             when {
-                menuBounds.right <= anchorBounds.left -> -anchorSpacing
-                menuBounds.left >= anchorBounds.right -> anchorSpacing
+                right <= anchorBounds.left -> -anchorSpacing
+                left >= anchorBounds.right -> anchorSpacing
                 else -> 0
             }
         val verticalAdjustment =
             when {
-                menuBounds.bottom <= anchorBounds.top -> -anchorSpacing
-                menuBounds.top >= anchorBounds.bottom -> anchorSpacing
+                bottom <= anchorBounds.top -> -anchorSpacing
+                top >= anchorBounds.bottom -> anchorSpacing
                 else -> 0
             }
         return IntOffset(
             x =
                 position.x +
                     horizontalAdjustment.coerceIn(
-                        minOf(0, -menuBounds.left),
-                        maxOf(0, windowSize.width - menuBounds.right),
+                        minOf(0, -left),
+                        maxOf(0, windowSize.width - right),
                     ),
             y =
                 position.y +
                     verticalAdjustment.coerceIn(
-                        minOf(0, -menuBounds.top),
-                        maxOf(0, windowSize.height - menuBounds.bottom),
+                        minOf(0, -top),
+                        maxOf(0, windowSize.height - bottom),
                     ),
         )
     }
@@ -563,6 +565,7 @@ private fun OverlayMenuSurface(
         // Drawing follows the animated panel bounds. Centered content keeps its own layout,
         // so the animation reveals the panel while preserving item measurements.
         MaterialPanelSurface(
+            role = MaterialSurfaceRole.Menu,
             shape = shape,
             containerColor = containerColor,
             exportedBackdrop = panelBackdrop,

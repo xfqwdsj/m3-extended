@@ -44,28 +44,30 @@ internal fun UnitCurve.writeShaderControls(values: FloatArray, offset: Int = 0) 
 @Language("AGSL")
 internal const val StationaryXBezierParameterShader: String =
     """
-if (controls.x == 1.0 && controls.z == 0.0) {
-  float lowerX = min(x, 1.0 - x);
-  float displacement = -pow((0.5 - lowerX) * 0.25, 0.333333333333);
-  float t = lowerX / (4.0 * (displacement * (displacement - 0.5) + 0.25));
-  return x <= 0.5 ? t : 1.0 - t;
-}
-"""
+    if (controls.x == 1.0 && controls.z == 0.0) {
+      float lowerX = min(x, 1.0 - x);
+      float displacement = -pow((0.5 - lowerX) * 0.25, 0.333333333333);
+      float t = lowerX / (4.0 * (displacement * (displacement - 0.5) + 0.25));
+      return x <= 0.5 ? t : 1.0 - t;
+    }
+    """
+        .trimIndent()
 
 @Language("AGSL")
 private const val GeneralBezierInverseShader: String =
-    """
-$StationaryXBezierParameterShader
-float low = 0.0;
-float high = 1.0;
-float t = x;
-for (int i = 0; i < $BackdropBezierBisectionSteps; i++) {
-  t = (low + high) * 0.5;
-  if (backdropCurveAxis(t, controls.x, controls.z) < x) low = t;
-  else high = t;
-}
-return t;
-"""
+    StationaryXBezierParameterShader +
+        """
+        float low = 0.0;
+        float high = 1.0;
+        float t = x;
+        for (int i = 0; i < $BackdropBezierBisectionSteps; i++) {
+          t = (low + high) * 0.5;
+          if (backdropCurveAxis(t, controls.x, controls.z) < x) low = t;
+          else high = t;
+        }
+        return t;
+        """
+            .trimIndent()
 
 /** Shared evaluation with a parameter solver selected for the controls supplied by the caller. */
 @Language("AGSL")

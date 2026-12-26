@@ -140,7 +140,7 @@ class MenuTransitionShapeTest {
                 MenuAnchorPosition.Left to IntRect(240, 150, 296, 206),
                 MenuAnchorPosition.Right to IntRect(120, 150, 176, 206),
             )
-        for ((anchorPosition, anchorBounds) in cases) {
+        for ([anchorPosition, anchorBounds] in cases) {
             val upstream = providers.getValue(anchorPosition)
             val spaced = AnchoredDropdownMenuPositionProvider(upstream, anchorSpacing = 4)
             upstream.calculatePosition(anchorBounds, window, LayoutDirection.Ltr, menuSize)
@@ -151,16 +151,12 @@ class MenuTransitionShapeTest {
                     layoutDirection = LayoutDirection.Ltr,
                     popupContentSize = menuSize,
                 )
-            val menuBounds = IntRect(offset = position, size = menuSize)
+            (val left, val top, val right, val bottom) = IntRect(offset = position, size = menuSize)
             when (anchorPosition) {
-                MenuAnchorPosition.Below -> assertEquals(4, menuBounds.top - anchorBounds.bottom)
-
-                MenuAnchorPosition.Above -> assertEquals(4, anchorBounds.top - menuBounds.bottom)
-
-                MenuAnchorPosition.Left -> assertEquals(4, anchorBounds.left - menuBounds.right)
-
-                MenuAnchorPosition.Right -> assertEquals(4, menuBounds.left - anchorBounds.right)
-
+                MenuAnchorPosition.Below -> assertEquals(4, top - anchorBounds.bottom)
+                MenuAnchorPosition.Above -> assertEquals(4, anchorBounds.top - bottom)
+                MenuAnchorPosition.Left -> assertEquals(4, anchorBounds.left - right)
+                MenuAnchorPosition.Right -> assertEquals(4, left - anchorBounds.right)
                 else -> error("Unexpected anchor position: $anchorPosition")
             }
             assertEquals(upstream.transformOrigin, spaced.transformOrigin)
@@ -295,7 +291,7 @@ class MenuTransitionShapeTest {
                     shape: Shape,
                     excludedEdges: Set<MaterialSurfaceEdge>,
                 ): MaterialSurfaceAppearance {
-                    if (role == MaterialSurfaceRole.Panel) panelShape = shape
+                    if (role == MaterialSurfaceRole.Menu) panelShape = shape
                     return PlainMaterialSurfaceRenderer.appearance(
                         role,
                         style,

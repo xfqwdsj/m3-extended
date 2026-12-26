@@ -12,6 +12,11 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.startCoroutine
+import org.intellij.lang.annotations.Language
+import top.ltfan.m3x.backdrop.effects.BackdropMipPyramidPool
 import top.ltfan.m3x.backdrop.highlight.HighlightPrecision
 import top.ltfan.m3x.backdrop.internal.BackdropPrimitiveRuntime
 import top.ltfan.m3x.backdrop.internal.FailureCollector
@@ -32,6 +37,7 @@ internal class PrimitiveContext(
     override val outputBounds: Rect,
     override val requestedBounds: Rect,
     override val inputBounds: List<Rect>,
+    private val inputIdentities: List<Any>,
     private val images: (Int, Int) -> BackdropImageInput,
     val interactionFrame: ProcessedBackdropFrame,
 ) : BackdropPrimitiveDrawContext, BackdropGeometry by geometry {
@@ -48,14 +54,21 @@ internal class PrimitiveContext(
         check(drawing) { "Primitive inputs are available only during drawing" }
         return images(index, generation)
     }
+
+    fun inputIdentity(index: Int): Any = inputIdentities[index]
 }
 
 internal class PrimitiveImage(
     override val bounds: Rect,
     private val context: PrimitiveContext,
     private val generation: Int,
+    override val identity: Any,
+    override val contentVersion: Long,
     private val layer: () -> GraphicsLayer,
-) : BackdropImageInput {
+) : BackdropImageInput, VersionedBackdropImageInput {
+    override val sourceLayer: GraphicsLayer
+        get() = layer()
+
     override fun draw(scope: DrawScope) {
         check(context.drawing && generation == context.generation) {
             "Primitive input views expire after drawing"
@@ -92,10 +105,37 @@ internal class PrimitiveImage(
     }
 }
 
+internal interface VersionedBackdropImageInput {
+    val identity: Any
+
+    val contentVersion: Long
+
+    /** The retained layer this input draws; consumers keep referencing it across source updates. */
+    val sourceLayer: GraphicsLayer
+}
+
+internal fun <T> runSynchronousSuspend(block: suspend () -> T): T {
+    var completed: Result<T>? = null
+    block.startCoroutine(
+        object : Continuation<T> {
+            override val context = EmptyCoroutineContext
+
+            override fun resumeWith(result: Result<T>) {
+                completed = result
+            }
+        },
+    )
+    return checkNotNull(completed) {
+            "The platform layer materialization suspended during drawing"
+        }
+        .getOrThrow()
+}
+
 internal class PrimitiveResources(
     private val context: () -> GraphicsContext,
     val primitiveRuntime: BackdropPrimitiveRuntime?,
     val highlightPrecision: HighlightPrecision = HighlightPrecision.Default,
+    val mipPyramids: BackdropMipPyramidPool? = null,
 ) : BackdropRenderResources {
     constructor(context: () -> GraphicsContext) : this(context, null)
 
@@ -117,7 +157,7 @@ internal class PrimitiveResources(
         context().releaseGraphicsLayer(layer)
     }
 
-    override fun obtainRuntimeShader(key: String, string: String): RuntimeShader {
+    override fun obtainRuntimeShader(key: String, @Language("AGSL") string: String): RuntimeShader {
         check(!closed && !cleaning) { "Primitive resources are unavailable during release" }
         return shaders.obtainRuntimeShader(key, string)
     }
@@ -183,10 +223,11 @@ internal fun <P : BackdropPrimitive<P>> RenderImageNode.Primitive<P>.createInsta
     graphics: () -> GraphicsContext,
     primitiveRuntime: BackdropPrimitiveRuntime?,
     highlightPrecision: HighlightPrecision,
+    mipPyramids: BackdropMipPyramidPool?,
 ): PrimitiveInstance {
     val type = primitive::class
     val key = primitive.rendererKey
-    val resources = PrimitiveResources(graphics, primitiveRuntime, highlightPrecision)
+    val resources = PrimitiveResources(graphics, primitiveRuntime, highlightPrecision, mipPyramids)
     val renderer =
         try {
             primitive.createRenderer(resources)

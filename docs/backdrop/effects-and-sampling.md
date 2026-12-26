@@ -275,3 +275,56 @@ when changing that topology. Uniform/shader parameter changes resolve the existi
 layered parameter changes reuse compatible primitive renderers and branch pools. No algorithm
 selection implies automatic fallback or alpha fading. Image-scope `fill(config)` and `fill { config }`
 share the style fill implementation, including brush opacity, independent ramp geometry and caching.
+
+`BackdropFace`, `BackdropBlurFill` and `BackdropEdgeBleed` describe the material face,
+larger-radius source fill, and luminance-weighted edge transfer independently. `mipOptics()` fuses
+these fields with `BackdropLens` and one uniform blur radius so that main blur, both refraction rays,
+blur fill and edge bleed read one source-coordinate pyramid. `blurFill(input, config)` and
+`edgeBleed(input, config)` expose either field alone; callers that combine several fields should use
+`mipOptics()` so they do not construct duplicate pyramids. When `BackdropLens.chromaticAberration`
+is enabled, the same node adds the reference seven-band spectral response with configurable
+displacement and height. The default Regular and Clear recipes keep that path disabled.
+`BackdropLens.normalMix` blends the boundary direction toward an aspect-corrected radial direction
+while preserving normal magnitude. `depthEffect` adds a unit center direction after that blend.
+A new `BackdropLens` defaults to `normalMix = 0f` and `depthEffect = false`. The
+[liquid glass preset](../design-system/materials.md#m7-presets-select-optics-independently-of-theme-content)
+sets `normalMix` to `0.5f` for panels and `0f` for controls. It leaves `depthEffect` disabled.
+Regular uses one frost weight across the inner refraction band.
+
+`BackdropBlur.Uniform.downsample` and `mipOptics(downsample = …)` select the source pyramid
+resolution. `BackdropDownsample.Full` is the low-level default. `Fixed(scale)` accepts a linear
+factor from 0.125 through 1. Regular and Clear use `Adaptive`, which divides 50 dp by the limiting
+side and clamps the factor to 0.25–0.5. The mip blur radii follow the sampled resolution. Rays,
+contours, shadow masks, output bounds and foreground content stay in surface coordinates.
+Platform blur, progressive blur and custom effect chains retain their own sampling policies.
+
+On runtime-shader backends, passing a `BackdropGlassFinish` to `mipOptics` replaces the current
+image with a completed glass surface. The shader combines the optical result and original input,
+applies contour coverage, outer shadow, dimming, solid tint, interaction lights and KeyFill in
+drawing order. Rectangles and circular rounded corners use analytic geometry and a Gaussian shadow
+approximation. Freeform shapes pack native path coverage and shadow into a separate atlas tile.
+Rasterizing the contour before a presentation transform can change antialiasing at the edge.
+For the standard KeyFill presets, `prepareGlassShaders()` can run on a worker before opening an
+overlay. Skiko shares immutable source-boundary, downsample, analytic and path programs across
+renderers. Uniforms and shader children remain local. Default G2 contours supply their unit
+cubics and arcs for direct lens and ring queries, retaining the original path for coverage and shadow.
+Other freeform paths store endpoints and rounding
+residuals in F16 textures. Up to three 128-segment groups use independent fields. Longer paths
+share a texture across up to 64 pages per batch (8192 segments). Queries skip pages only when
+their bounds exclude both ray crossings and nearby edges. Fields combine crossing parity for
+containment and nearest distance for shading. Larger paths require additional batches and may
+exceed backend shader or sampler limits. The lens and displaced ring can share a [cached signed
+field](../backdrops.md#configure-contour-highlight-preparation) while the source changes.
+Android prepares source strings. GPU pipeline creation depends on the destination and backend.
+
+The renderer combines requested levels and read rectangles for consumers with matching input,
+storage and contour tile requirements. Each 13-tap level retains its original texel grid. Clamp
+reads pack only the required region plus interpolation neighbours. Repeat, Mirror and Decal keep
+the full sampled levels. Levels below the first read only feed later gathers. Finishing requires
+L0 for the original input, while full-resolution L0-only optics without a finish bypass the atlas.
+
+Android propagates the packed rectangles back through the gather footprints and records cropped
+runtime-effect inputs. The final effect needs backing space for both the atlas and visible result,
+and rejects pixels outside the output before evaluating the optical fields. Skiko can replay
+pictures on the destination canvas or materialize the levels as bitmaps for raster rendering.
+Offscreen timings include backend-specific recording and synchronization costs.

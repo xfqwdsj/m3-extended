@@ -9,6 +9,8 @@ import kotlin.math.min
 import top.ltfan.m3x.capsule.AdvancedContinuity
 import top.ltfan.m3x.capsule.Continuity
 import top.ltfan.m3x.capsule.ContourContinuity
+import top.ltfan.m3x.compose.shape.ContinuousBoundary
+import top.ltfan.m3x.compose.shape.ContinuousBoundary.Corner
 import top.ltfan.m3x.compose.shape.Contour
 import top.ltfan.m3x.compose.shape.PathSegment
 import top.ltfan.m3x.compose.shape.PathSegments
@@ -25,8 +27,63 @@ public data class G2Continuity(
     val capsuleProfile: G2ContinuityProfile = G2ContinuityProfile.Capsule,
 ) : AdvancedContinuity(), ContourContinuity {
 
-    override fun createCapsuleContour(size: Size): Contour =
-        Contour(createCapsulePathSegments(size.width.toDouble(), size.height.toDouble()))
+    private val defaultProfile: Boolean
+        get() =
+            profile == G2ContinuityProfile.RoundedRectangle &&
+                capsuleProfile == G2ContinuityProfile.Capsule
+
+    override fun createCapsuleContour(size: Size): Contour {
+        val w = size.width.toDouble()
+        val h = size.height.toDouble()
+        if (!defaultProfile || w == h) return Contour(createCapsulePathSegments(w, h))
+        val geometry = resolveCapsuleGeometry(maxOf(w, h) * .5, min(w, h) * .5)
+        val path = if (w > h) horizontalCapsule(w, h, geometry) else verticalCapsule(w, h, geometry)
+        return Contour(
+            path,
+            continuousBoundary = ContinuousBoundary.Capsule(size, geometry.unitCurve),
+        )
+    }
+
+    override fun createRoundedRectangleContour(
+        size: Size,
+        topLeft: Float,
+        topRight: Float,
+        bottomRight: Float,
+        bottomLeft: Float,
+    ): Contour? {
+        if (
+            !defaultProfile ||
+                minOf(topLeft, topRight, bottomRight, bottomLeft) < 0f ||
+                maxOf(topLeft, topRight, bottomRight, bottomLeft) > size.minDimension * .5f
+        )
+            return super.createRoundedRectangleContour(
+                size,
+                topLeft,
+                topRight,
+                bottomRight,
+                bottomLeft,
+            )
+        if (
+            topLeft == size.minDimension * .5f &&
+                topLeft == topRight &&
+                topLeft == bottomRight &&
+                topLeft == bottomLeft
+        )
+            return createCapsuleContour(size)
+        var boundary: ContinuousBoundary.Rectangle? = null
+        val segments =
+            rectangleSegments(
+                size.width.toDouble(),
+                size.height.toDouble(),
+                topLeft.toDouble(),
+                topRight.toDouble(),
+                bottomRight.toDouble(),
+                bottomLeft.toDouble(),
+            ) { tl, tr, br, bl ->
+                boundary = ContinuousBoundary.Rectangle(size, tl, tr, br, bl)
+            }
+        return Contour(segments, continuousBoundary = boundary)
+    }
 
     private fun resolveBezier(profile: G2ContinuityProfile) =
         when (profile) {
@@ -62,11 +119,12 @@ public data class G2Continuity(
                     bezierCurvatureScale = resolveBezierCurvatureScale(ratio),
                     arcCurvatureScale = 1.0,
                 ),
-            ) * radius
+            )
         val arcRad = PI * 0.5 * arcFrac
         val bezRad = (PI * 0.5 - arcRad) * 0.5
         return CapsuleGeometry(
-            bezier = bezier,
+            bezier = bezier * radius,
+            unitCurve = bezier,
             offset = -radius * extFrac,
             bezRad = bezRad,
             sweepRad = (bezRad + arcRad) * 2.0,
@@ -80,6 +138,17 @@ public data class G2Continuity(
         topRight: Double,
         bottomRight: Double,
         bottomLeft: Double,
+    ): PathSegments =
+        rectangleSegments(width, height, topLeft, topRight, bottomRight, bottomLeft, null)
+
+    private fun rectangleSegments(
+        width: Double,
+        height: Double,
+        topLeft: Double,
+        topRight: Double,
+        bottomRight: Double,
+        bottomLeft: Double,
+        onCorners: ((Corner, Corner, Corner, Corner) -> Unit)?,
     ): PathSegments {
         val centerX = width * 0.5
         val centerY = height * 0.5
@@ -175,6 +244,12 @@ public data class G2Continuity(
         val bezierBLV =
             resolveBezier(G2ContinuityProfile(extFracBLV, arcFracBL, bezKScaleBLV, arcKScaleBL))
 
+        onCorners?.invoke(
+            Corner(topLeft.toFloat(), bezierTLH, bezierTLV, 1.0 / arcKScaleTL),
+            Corner(topRight.toFloat(), bezierTRH, bezierTRV, 1.0 / arcKScaleTR),
+            Corner(bottomRight.toFloat(), bezierBRH, bezierBRV, 1.0 / arcKScaleBR),
+            Corner(bottomLeft.toFloat(), bezierBLH, bezierBLV, 1.0 / arcKScaleBL),
+        )
         return buildPathSegments {
             var x = 0.0
             var y = topLeft
@@ -352,10 +427,16 @@ public data class G2Continuity(
         }
     }
 
-    override fun createHorizontalCapsulePathSegments(width: Double, height: Double): PathSegments {
-        val radius = height * 0.5
+    override fun createHorizontalCapsulePathSegments(width: Double, height: Double): PathSegments =
+        horizontalCapsule(width, height, resolveCapsuleGeometry(width * .5, height * .5))
 
-        val (bezierH, offsetH, bezRad, sweepRad) = resolveCapsuleGeometry(width * 0.5, radius)
+    private fun horizontalCapsule(
+        width: Double,
+        height: Double,
+        geometry: CapsuleGeometry,
+    ): PathSegments {
+        val radius = height * .5
+        val (bezier, offset, bezRad, sweepRad) = geometry
 
         return buildPathSegments {
             var x = 0.0
@@ -373,13 +454,13 @@ public data class G2Continuity(
             // TLH
             x = radius
             y = 0.0
-            with(bezierH) {
+            with(bezier) {
                 cubicTo(
                     x - control2.x,
                     y + control2.y,
                     x - control1.x,
                     y + control1.y,
-                    x - start.x.fastCoerceAtLeast(offsetH),
+                    x - start.x.fastCoerceAtLeast(offset),
                     y + start.y,
                 )
             }
@@ -387,10 +468,10 @@ public data class G2Continuity(
             // TI
             x = width - radius
             y = 0.0
-            lineTo(x + offsetH, y)
+            lineTo(x + offset, y)
 
             // TRH
-            with(bezierH) {
+            with(bezier) {
                 cubicTo(
                     x + control1.x,
                     y + control1.y,
@@ -412,13 +493,13 @@ public data class G2Continuity(
             // BRH
             x = width - radius
             y = height
-            with(bezierH) {
+            with(bezier) {
                 cubicTo(
                     x + control2.x,
                     y - control2.y,
                     x + control1.x,
                     y - control1.y,
-                    x + start.x.fastCoerceAtLeast(offsetH),
+                    x + start.x.fastCoerceAtLeast(offset),
                     y - start.y,
                 )
             }
@@ -426,10 +507,10 @@ public data class G2Continuity(
             // BI
             x = radius
             y = height
-            lineTo(x - offsetH, y)
+            lineTo(x - offset, y)
 
             // BLH
-            with(bezierH) {
+            with(bezier) {
                 cubicTo(
                     x - control1.x,
                     y - control1.y,
@@ -442,18 +523,24 @@ public data class G2Continuity(
         }
     }
 
-    override fun createVerticalCapsulePathSegments(width: Double, height: Double): PathSegments {
-        val radius = width * 0.5
+    override fun createVerticalCapsulePathSegments(width: Double, height: Double): PathSegments =
+        verticalCapsule(width, height, resolveCapsuleGeometry(height * .5, width * .5))
 
-        val (bezierV, offsetV, bezRad, sweepRad) = resolveCapsuleGeometry(height * 0.5, radius)
+    private fun verticalCapsule(
+        width: Double,
+        height: Double,
+        geometry: CapsuleGeometry,
+    ): PathSegments {
+        val radius = width * .5
+        val (bezier, offset, bezRad, sweepRad) = geometry
 
         return buildPathSegments {
             var x = 0.0
             var y = radius
-            moveTo(x, y - offsetV)
+            moveTo(x, y - offset)
 
             // TLV
-            with(bezierV) {
+            with(bezier) {
                 cubicTo(
                     x + control1.y,
                     y - control1.x,
@@ -475,24 +562,24 @@ public data class G2Continuity(
             // TRV
             x = width
             y = radius
-            with(bezierV) {
+            with(bezier) {
                 cubicTo(
                     x - control2.y,
                     y - control2.x,
                     x - control1.y,
                     y - control1.x,
                     x - start.y,
-                    y - start.x.fastCoerceAtLeast(offsetV),
+                    y - start.x.fastCoerceAtLeast(offset),
                 )
             }
 
             // RI
             x = width
             y = height - radius
-            lineTo(x, y + offsetV)
+            lineTo(x, y + offset)
 
             // BRV
-            with(bezierV) {
+            with(bezier) {
                 cubicTo(
                     x - control1.y,
                     y + control1.x,
@@ -514,14 +601,14 @@ public data class G2Continuity(
             // BLV
             x = 0.0
             y = height - radius
-            with(bezierV) {
+            with(bezier) {
                 cubicTo(
                     x + control2.y,
                     y + control2.x,
                     x + control1.y,
                     y + control1.x,
                     x + start.y,
-                    y + start.x.fastCoerceAtLeast(offsetV),
+                    y + start.x.fastCoerceAtLeast(offset),
                 )
             }
 
@@ -548,6 +635,7 @@ private data class CapsuleGeometry(
     val offset: Double,
     val bezRad: Double,
     val sweepRad: Double,
+    val unitCurve: PathSegment.Cubic,
 )
 
 private fun PathSegmentsBuilder.arcToWithScaledRadius(

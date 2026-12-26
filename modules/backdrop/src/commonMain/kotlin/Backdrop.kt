@@ -20,7 +20,9 @@ import androidx.compose.ui.unit.Density
 import top.ltfan.m3x.backdrop.backdrops.LayerBackdrop
 import top.ltfan.m3x.backdrop.backdrops.layerBackdrop
 import top.ltfan.m3x.backdrop.backdrops.rememberLayerBackdrop
+import top.ltfan.m3x.backdrop.effects.SamplingSource
 import top.ltfan.m3x.backdrop.interaction.ProvideInteractionLighting
+import top.ltfan.m3x.backdrop.internal.nestedRenderEffectsMaterialize
 
 /**
  * A captured backdrop layer that backdrop surfaces sample.
@@ -48,6 +50,10 @@ internal constructor(
     /** What a layer above samples from this layer: the pixels of this layer. */
     internal val exported: Backdrop
         get() = sampleSource
+
+    internal fun markSampled() {
+        state?.markSampled()
+    }
 
     /**
      * Whether a backdrop surface sampled this layer, for a layer of a backdrop stack. A layer
@@ -117,7 +123,29 @@ public fun rememberStackedBackdropLayer(
  * The layers under this one are sampled directly: a layer above that sampled the composition of a
  * lower layer would draw the layers under it once per level.
  */
-private class BelowBackdrop(private val below: () -> List<BackdropLayerHandle>) : Backdrop {
+internal class BelowBackdrop(private val below: () -> List<BackdropLayerHandle>) : Backdrop {
+    fun samplingSource(coordinates: LayoutCoordinates?, epoch: Int): SamplingSource? {
+        // Picture snapshots can miss independent descendant redraws between recordings.
+        // A retained layer graph observes them directly when the platform replays the stack.
+        if (!nestedRenderEffectsMaterialize) return null
+        val handles = below()
+        val sources = handles.map { handle ->
+            handle.layer.samplingSource(coordinates, epoch, stacked = true) ?: return null
+        }
+        val page = sources.firstOrNull() ?: return null
+        if (
+            sources.any { (val bounds, val offset, val mode, val fraction) ->
+                mode != TileMode.Clamp ||
+                    bounds != page.bounds ||
+                    offset != page.offset ||
+                    fraction != page.fraction
+            }
+        )
+            return null
+        handles.forEach { it.markSampled() }
+        return page.copy(stack = sources.drop(1).map { it.layer })
+    }
+
     /**
      * Always true, including while nothing is under the layer: a layer that gains its first source
      * later has to keep the coordinates that source is mapped through.

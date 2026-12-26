@@ -64,7 +64,10 @@ class LayerBackdropReplacementRenderingTest {
         repeat(4) { frame ->
             mainClock.advanceTimeByFrame()
             val pixel = center()
-            println("LIB_EPOCH frame$frame=$pixel")
+            assertTrue(
+                pixel.green > 0.9f && pixel.red < 0.1f,
+                "Refresh frame $frame lost the recorded source: $pixel",
+            )
         }
         val settled = center()
         assertTrue(settled.green > 0.9f, "The layer is sampled after the epoch change: $settled")

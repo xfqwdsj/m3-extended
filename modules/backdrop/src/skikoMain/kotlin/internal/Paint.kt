@@ -17,8 +17,11 @@ internal actual fun Paint.blur(radius: Float) {
         else null
 }
 
+internal actual fun maskBlurSigma(radius: Float): Float =
+    if (radius.isFinite() && radius > 0f) radius else 0f
+
 internal actual fun maskBlurSupport(radius: Float): Float {
-    val sigma = if (radius.isFinite() && radius > 0f) radius else 0f
+    val sigma = maskBlurSigma(radius)
     return ceil(3f * sigma + 0.5f)
 }
 

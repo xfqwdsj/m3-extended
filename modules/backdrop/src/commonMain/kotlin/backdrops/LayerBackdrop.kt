@@ -6,6 +6,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -20,9 +21,15 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.unit.Density
+import kotlin.math.floor
 import top.ltfan.m3x.backdrop.Backdrop
 import top.ltfan.m3x.backdrop.BackdropDrawScope
 import top.ltfan.m3x.backdrop.LocalBackdropRenderEpoch
+import top.ltfan.m3x.backdrop.effects.BackdropMipPyramid
+import top.ltfan.m3x.backdrop.effects.SamplingGrid
+import top.ltfan.m3x.backdrop.effects.SamplingSource
+import top.ltfan.m3x.backdrop.effects.SharedRecordings
+import top.ltfan.m3x.backdrop.effects.pixelTranslation
 
 private val DefaultOnDraw: ContentDrawScope.() -> Unit = { drawContent() }
 
@@ -41,19 +48,38 @@ private val DefaultOnDraw: ContentDrawScope.() -> Unit = { drawContent() }
  */
 @Composable
 public fun rememberLayerBackdrop(
-    graphicsLayer: GraphicsLayer = rememberBackdropGraphicsLayer(),
+    graphicsLayer: GraphicsLayer? = null,
     tileMode: TileMode = TileMode.Clamp,
     onDraw: ContentDrawScope.() -> Unit = DefaultOnDraw,
 ): LayerBackdrop {
-    val backdrop = remember(onDraw, tileMode) { LayerBackdrop(graphicsLayer, onDraw, tileMode) }
-    SideEffect { backdrop.graphicsLayer = graphicsLayer }
+    // A consumer can record before its producer during a display refresh. Retain the last
+    // populated layer until the replacement has finished its first recording.
+    val epoch = LocalBackdropRenderEpoch.current
+    var published by remember(graphicsLayer) { mutableIntStateOf(epoch) }
+    var target = graphicsLayer
+    if (graphicsLayer == null) {
+        val epochs = if (published == epoch) listOf(epoch) else listOf(published, epoch)
+        for (id in epochs) key(id) {
+            val layer = rememberGraphicsLayer()
+            if (id == epoch) target = layer
+        }
+    }
+    val next = checkNotNull(target)
+    val backdrop = remember(onDraw, tileMode) { LayerBackdrop(next, onDraw, tileMode) }
+    SideEffect {
+        if (graphicsLayer != null || published == epoch || backdrop.graphicsLayer.isReleased) {
+            backdrop.graphicsLayer = next
+            backdrop.pendingLayer = null
+        } else {
+            if (backdrop.pendingLayer?.layer !== next)
+                backdrop.pendingLayer = PendingLayer(next) { published = epoch }
+        }
+    }
     DisposableEffect(backdrop) { onDispose(backdrop::disposeSourceRevision) }
     return backdrop
 }
 
-@Composable
-private fun rememberBackdropGraphicsLayer(): GraphicsLayer =
-    key(LocalBackdropRenderEpoch.current) { rememberGraphicsLayer() }
+internal class PendingLayer(val layer: GraphicsLayer, val publish: () -> Unit)
 
 @Stable
 public class LayerBackdrop
@@ -72,6 +98,18 @@ internal constructor(
             graphicsLayerState = value
             publishInvalidation()
         }
+
+    internal var pendingLayer: PendingLayer? by mutableStateOf(null)
+
+    internal val recordingLayer: GraphicsLayer
+        get() = pendingLayer?.layer ?: graphicsLayer
+
+    internal fun finishRecording() {
+        val pending = pendingLayer ?: return
+        graphicsLayer = pending.layer
+        pendingLayer = null
+        pending.publish()
+    }
 
     private val sourceRevisionState = BackdropRevisionState()
 
@@ -107,6 +145,47 @@ internal constructor(
         density: Density,
         coordinates: LayoutCoordinates?,
         layerBlock: (GraphicsLayerScope.() -> Unit)?,
+    ) {
+        mapped(coordinates) { bounds, transform, recordedLayer ->
+            drawSource(bounds, tileMode, transform) { drawLayer(recordedLayer) }
+        }
+    }
+
+    internal val recordings = SharedRecordings<SamplingGrid, BackdropMipPyramid> { it.release() }
+
+    internal fun samplingSource(
+        coordinates: LayoutCoordinates?,
+        epoch: Int,
+        stacked: Boolean = false,
+    ): SamplingSource? {
+        if (tileMode != TileMode.Clamp && tileMode != TileMode.Decal) return null
+        mapped(coordinates) { bounds, transform, layer ->
+            // Stacked optics apply the subpixel remainder in the final material sampler.
+            val fraction =
+                if (stacked) {
+                    val x = transform[3, 0]
+                    val y = transform[3, 1]
+                    transform[3, 0] = floor(x)
+                    transform[3, 1] = floor(y)
+                    Offset(x - floor(x), y - floor(y))
+                } else Offset.Zero
+            return SamplingSource(
+                recordings,
+                layer,
+                bounds,
+                transform.pixelTranslation() ?: return null,
+                tileMode,
+                epoch,
+                sourceRevision,
+                fraction,
+            )
+        }
+        return null
+    }
+
+    private inline fun mapped(
+        coordinates: LayoutCoordinates?,
+        block: (Rect, Matrix, GraphicsLayer) -> Unit,
     ) {
         // Observe the revision before checking whether the layer has content. The revision
         // invalidates receivers when a detached or empty source records content again.
@@ -165,13 +244,7 @@ internal constructor(
         val bounds =
             recorded ?: Rect(0f, 0f, sourceSize.width.toFloat(), sourceSize.height.toFloat())
         if (bounds.isEmpty) return
-        drawSource(
-            bounds,
-            tileMode,
-            transform,
-        ) {
-            drawLayer(recordedLayer)
-        }
+        block(bounds, transform, recordedLayer)
     }
 
     private fun transformFromWindow(

@@ -33,10 +33,17 @@ import org.jetbrains.skia.RuntimeEffect
 import org.jetbrains.skia.RuntimeShaderBuilder
 import org.jetbrains.skia.Shader
 import org.jetbrains.skia.Surface
+import top.ltfan.m3x.backdrop.effects.GlassFaceShader
+import top.ltfan.m3x.backdrop.effects.GlassStrokeSourceShader
 import top.ltfan.m3x.backdrop.effects.colorFilter
 import top.ltfan.m3x.backdrop.effects.vibrancy
+import top.ltfan.m3x.backdrop.highlight.GlassColorSpaceShader
+import top.ltfan.m3x.backdrop.highlight.Highlight
 import top.ltfan.m3x.backdrop.highlight.bindBevelSpecular
+import top.ltfan.m3x.backdrop.highlight.bindHighlightColorSpace
 import top.ltfan.m3x.backdrop.highlight.bindHighlightLuminance
+import top.ltfan.m3x.backdrop.highlight.bindKeyFill
+import top.ltfan.m3x.backdrop.highlight.keyFillShaderFunctions
 import top.ltfan.m3x.backdrop.highlight.physicalHighlightTileShader
 import top.ltfan.m3x.backdrop.internal.BoundaryGeometry
 import top.ltfan.m3x.backdrop.internal.LightingShader
@@ -46,6 +53,90 @@ import top.ltfan.m3x.backdrop.internal.colorUniformComponents
 import top.ltfan.m3x.backdrop.internal.setHdrColor
 
 class HdrRenderingTest : PlatformGraphicsTest() {
+    @Test
+    fun keyFillKeepsExtendedWhiteAtBothPoles() {
+        val shader =
+            RuntimeShader(
+                GlassColorSpaceShader +
+                    keyFillShaderFunctions(0, true) +
+                    """
+            uniform float level;
+            half4 main(float2 p) {
+                float d = min(p.y, 16.0 - p.y);
+                return half4(applyKeyFill(float4(float3(level), 1.0), float3(-d,0.0,p.y<8.0?-1.0:1.0)));
+            }
+        """,
+            )
+        shader.bindHighlightColorSpace()
+        for (clear in listOf(false, true)) {
+            shader.bindKeyFill(Highlight.KeyFill(includeDiffuse = true, clear = clear), 2.625f, 1f)
+            for (level in listOf(.21586f, 1f, 2f, 4f, 8f)) {
+                shader.setFloatUniform("level", level)
+                val pixels =
+                    renderShader(
+                        shader.asSkikoRuntimeShader().makeShader(),
+                        true,
+                        ColorSpace.sRGBLinear,
+                    )
+                for (row in 0 until 16) {
+                    val channel = pixels[row * 16 * 4]
+                    assertTrue(
+                        channel.isFinite() && channel >= level - .01f,
+                        "clear=$clear row=$row level=$level red=$channel",
+                    )
+                }
+                assertTrue(pixels[0] > level && pixels[15 * 16 * 4] > level)
+            }
+        }
+    }
+
+    @Test
+    fun glassMatchesFaceTransferAndAttenuatesTheActualLinearBackdrop() {
+        val shader =
+            RuntimeShader(
+                GlassColorSpaceShader +
+                    GlassFaceShader +
+                    GlassStrokeSourceShader +
+                    """
+                layout(color) uniform half4 gray;
+                uniform float stroke;
+                half4 main(float2 p) {
+                  float4 face = float4(1.2, .4, 1.03, 0.0);
+                  half4 fill = half4(1.0, 1.0, 1.0, .2);
+                  if (stroke > 0.0) {
+                    float4 layer = glassStrokeSource(float4(gray), float4(0.0), stroke, face, fill);
+                    float4 background = p.y < 1.0 ? float4(4.0, 4.0, 4.0, 1.0) : float4(gray);
+                    return half4(layer + background * (1.0 - layer.a));
+                  }
+                  return half4(faceColorOf(float4(gray), face, fill));
+                }
+            """,
+            )
+        shader.bindHighlightColorSpace()
+        shader.setColorUniform("gray", Color(0xff808080))
+        for (stroke in listOf(0f, .3f)) {
+            shader.setFloatUniform("stroke", stroke)
+            val program = shader.asSkikoRuntimeShader().makeShader()
+            val srgb = renderShader(program)
+            val linear = renderShader(program, space = ColorSpace.sRGBLinear)
+            val expected = if (stroke == 0f) .773f else .412f
+            assertEquals(expected, srgb[0], .002f)
+            val converted =
+                Color(expected, expected, expected, colorSpace = ColorSpaces.ExtendedSrgb)
+                    .convert(ColorSpaces.LinearExtendedSrgb)
+            val light =
+                if (stroke == 0f) converted.red
+                else .21586f * (1f - .3f * stroke * (3f - 2f * .502f))
+            assertEquals(light, linear[0], .002f)
+            assertEquals(1f, linear[3], .001f)
+        }
+        shader.setColorUniform("gray", Color.White)
+        shader.setFloatUniform("stroke", .3f)
+        val extended =
+            renderShader(shader.asSkikoRuntimeShader().makeShader(), true, ColorSpace.sRGBLinear)
+        assertEquals(4f * (1f - .3f * .3f), extended.first(), .004f)
+    }
+
     @Test
     fun floatSurfacePreservesHdrBaseline() {
         assertPixel(floatArrayOf(2f, 2f, 2f, 1f), render(floatArrayOf(2f, 2f, 2f, 1f)) {})
@@ -278,8 +369,8 @@ class HdrRenderingTest : PlatformGraphicsTest() {
         scope.size = Size(16f, 16f)
         scope.resolveEffects(effects)
         var shader = constantShader(input)
-        for ((index, entry) in shaders.withIndex()) {
-            val (key, source) = entry
+        for ([index, entry] in shaders.withIndex()) {
+            val [key, source] = entry
             val builder =
                 scope.obtainStageRuntimeShader(index, "$key#$index", source).asSkikoRuntimeShader()
             builder.child("content", shader)
@@ -328,9 +419,10 @@ class HdrRenderingTest : PlatformGraphicsTest() {
     private fun renderShader(
         shader: Shader,
         wholeSurface: Boolean = false,
+        space: ColorSpace = ColorSpace.sRGB,
         configure: SkiaPaint.() -> Unit = {},
     ): FloatArray {
-        val info = ImageInfo(16, 16, ColorType.RGBA_F16, ColorAlphaType.PREMUL, ColorSpace.sRGB)
+        val info = ImageInfo(16, 16, ColorType.RGBA_F16, ColorAlphaType.PREMUL, space)
         Surface.makeRaster(info).use { surface ->
             SkiaPaint().use { paint ->
                 paint.configure()
@@ -360,7 +452,7 @@ class HdrRenderingTest : PlatformGraphicsTest() {
                             readHeight,
                             ColorType.RGBA_F16,
                             ColorAlphaType.PREMUL,
-                            ColorSpace.sRGB,
+                            space,
                         ),
                     ),
                 )
@@ -373,7 +465,7 @@ class HdrRenderingTest : PlatformGraphicsTest() {
                                 readHeight,
                                 ColorType.RGBA_F16,
                                 ColorAlphaType.PREMUL,
-                                ColorSpace.sRGB,
+                                space,
                             ),
                             readWidth * 8,
                         ),

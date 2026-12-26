@@ -161,9 +161,9 @@
     <string name="demo_theme_color">Theme color</string>
     <string name="demo_colorful">Colorful</string>
     <string name="demo_material_style">Material style</string>
-    <string name="demo_glass_regular">Glass Regular</string>
+    <string name="demo_liquid_glass">Liquid Glass</string>
     <string name="demo_material_blur">Material Blur</string>
-    <string name="demo_glass_clear">Glass Clear</string>
+    <string name="demo_glass_diffusion">Glass diffusion (Clear to Tinted)</string>
     <string name="demo_shape_family">Shape family</string>
     <string name="demo_capsule">Capsule</string>
     <string name="demo_material_shapes">Material shapes</string>

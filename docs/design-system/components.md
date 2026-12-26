@@ -34,6 +34,9 @@ and [measured demo layout](../../modules/demo/src/jvmTest/kotlin/DemoLayoutTest.
 to the caller; selection requests use `onTabSelected`. Each tab is at least `tabMinWidth` wide
 (76 dp by default). Setting it to zero permits pure content sizing. Label length does not set
 unrelated tabs' proportions. The bar uses current Material motion and the library blur preference.
+The Backdrop renderer reuses the panel material beneath the selected labels. The lifted lens
+samples a finite track with [both rounded ends](../../modules/material-backdrop/src/jvmTest/kotlin/FloatingBottomBarLensRenderingTest.kt)
+and the surrounding page. Horizontal sway stretches the leading end while keeping the trailing end anchored.
 
 Source: [floating bar](../../modules/material/src/commonMain/kotlin/FloatingBottomBar.kt).
 Regressions: [sizing](../../modules/material-backdrop/src/composeTest/kotlin/FloatingBottomBarSizingTest.kt) and

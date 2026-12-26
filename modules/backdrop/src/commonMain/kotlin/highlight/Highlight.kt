@@ -71,7 +71,9 @@ private fun defaultWhiteLight(angle: Angle, intensity: Float): HighlightLight =
 
 /**
  * Parameters for a surface highlight. [Contour] models a three-dimensional material bevel shaded by
- * directional lights and optional environment reflection. [Basic] draws a uniform inner stroke.
+ * directional lights and optional environment reflection. [KeyFill] applies sharp key and fill
+ * highlights with an optional diffuse pair. [FixedBand] draws a fixed-color band, and [Basic] draws
+ * a uniform inner stroke.
  */
 @Stable
 public sealed interface Highlight {
@@ -88,6 +90,79 @@ public sealed interface Highlight {
     ) : Highlight {
         init {
             validateHighlightStroke(width, colorGain, opacity, color)
+        }
+    }
+
+    /**
+     * Draws the key/fill edge response over the resolved material color.
+     *
+     * The sharp key and fill are the default. [includeDiffuse] adds the wider, lower-amplitude pair
+     * that forms the native long tail.
+     *
+     * @property width the one-point native highlight height
+     * @property color tint applied to the vibrant color-matrix result
+     * @property opacity scales the complete highlight
+     * @property includeDiffuse includes the diffuse key/fill pair
+     * @property clear selects the Clear material color matrix
+     * @property angle rotates the key/fill axis from the physical top
+     * @property disabledNormalAngles lists absolute outward-normal arcs that suppress shading
+     */
+    @Stable
+    public class KeyFill(
+        public val width: Dp = 1.dp,
+        public val color: Color = Color.White,
+        @param:FloatRange(from = 0.0, to = 1.0) public val opacity: Float = 1f,
+        public val includeDiffuse: Boolean = false,
+        public val clear: Boolean = false,
+        public val angle: Angle = ScreenAngle.Top,
+        disabledNormalAngles: Set<AngleArc> = emptySet(),
+    ) : Highlight {
+        public val disabledNormalAngles: Set<AngleArc> = FrozenSet(disabledNormalAngles)
+
+        internal val exclusionUniforms: FloatArray = disabledNormalAngles.shaderValues()
+
+        init {
+            validateHighlightStroke(width, 1f, opacity, color)
+        }
+
+        public fun copy(
+            width: Dp = this.width,
+            color: Color = this.color,
+            opacity: Float = this.opacity,
+            includeDiffuse: Boolean = this.includeDiffuse,
+            clear: Boolean = this.clear,
+            angle: Angle = this.angle,
+            disabledNormalAngles: Set<AngleArc> = this.disabledNormalAngles,
+        ): KeyFill =
+            KeyFill(
+                width = width,
+                color = color,
+                opacity = opacity,
+                includeDiffuse = includeDiffuse,
+                clear = clear,
+                angle = angle,
+                disabledNormalAngles = disabledNormalAngles,
+            )
+
+        override fun equals(other: Any?): Boolean =
+            this === other ||
+                (other is KeyFill &&
+                    width == other.width &&
+                    color == other.color &&
+                    opacity == other.opacity &&
+                    includeDiffuse == other.includeDiffuse &&
+                    clear == other.clear &&
+                    angle == other.angle &&
+                    disabledNormalAngles == other.disabledNormalAngles)
+
+        override fun hashCode(): Int {
+            var result = width.hashCode()
+            result = 31 * result + color.hashCode()
+            result = 31 * result + opacity.hashCode()
+            result = 31 * result + includeDiffuse.hashCode()
+            result = 31 * result + clear.hashCode()
+            result = 31 * result + angle.hashCode()
+            return 31 * result + disabledNormalAngles.hashCode()
         }
     }
 
@@ -109,7 +184,7 @@ public sealed interface Highlight {
      *   color is unspecified, or opacity is outside `[0, 1]`
      */
     @Stable
-    public class Classic(
+    public class FixedBand(
         public val width: Dp = 1.2.dp,
         public val color: Color = Color.White,
         public val colorGain: Float = DefaultColorGain,
@@ -149,8 +224,8 @@ public sealed interface Highlight {
             widthProfile: AngleProfile? = this.widthProfile,
             strengthProfile: AngleProfile? = this.strengthProfile,
             disabledNormalAngles: Set<AngleArc> = this.disabledNormalAngles,
-        ): Classic =
-            Classic(
+        ): FixedBand =
+            FixedBand(
                 width,
                 color,
                 colorGain,
@@ -166,7 +241,7 @@ public sealed interface Highlight {
 
         override fun equals(other: Any?): Boolean =
             this === other ||
-                (other is Classic &&
+                (other is FixedBand &&
                     width == other.width &&
                     color == other.color &&
                     colorGain == other.colorGain &&
@@ -534,8 +609,8 @@ public fun BackdropImageScope.highlight(
 
 /**
  * Appends a highlight with [environment] available as a lighting source. [Highlight.Contour]
- * supports environment reflection, and [Highlight.Classic] supports Gaussian-filtered source color.
- * Each configuration controls whether it samples the image.
+ * supports environment reflection, and [Highlight.FixedBand] supports Gaussian-filtered source
+ * color. Each configuration controls whether it samples the image.
  *
  * @param config the highlight and its lighting settings
  * @param environment the source image in surface coordinates
@@ -585,8 +660,8 @@ internal fun BackdropImageScope.highlightWithConfig(
     requireAlpha(alpha)
     environment?.let(::checkImage)
     if (alpha == 0f) return
-    val classic = derivedStateOf(structuralEqualityPolicy()) { config() is Highlight.Classic }
-    if (classic.value) {
+    val fixedBand = derivedStateOf(structuralEqualityPolicy()) { config() is Highlight.FixedBand }
+    if (fixedBand.value) {
         val primitive =
             ContourHighlightPrimitive(
                 config,
@@ -597,7 +672,7 @@ internal fun BackdropImageScope.highlightWithConfig(
         val node =
             if (environment == null || !isRuntimeShaderSupported()) {
                 RenderImageNode.Primitive(primitive, emptyList())
-            } else classicHighlightNode(primitive, environment)
+            } else fixedBandHighlightNode(primitive, environment)
         drawPrimitive(node, 1f, BlendMode.SrcOver)
         return
     }
@@ -637,13 +712,13 @@ internal fun BackdropImageScope.highlightWithConfig(
     )
 }
 
-private fun BackdropImageScope.classicHighlightNode(
+private fun BackdropImageScope.fixedBandHighlightNode(
     primitive: ContourHighlightPrimitive,
     environment: BackdropImage,
 ): RenderImageNode.DeferredPrimitive {
     val radius =
         derivedStateOf(structuralEqualityPolicy()) {
-            (primitive.config() as? Highlight.Classic)
+            (primitive.config() as? Highlight.FixedBand)
                 ?.takeIf {
                     it.environmentEnabled &&
                         it.environmentGain > 0f &&
@@ -706,7 +781,7 @@ private data class ContourHighlightPrimitive(
             val config = primitive.config()
             if (
                 config === Highlight.None ||
-                    (config is Highlight.Classic) != primitive.overlaysDestination
+                    (config is Highlight.FixedBand) != primitive.overlaysDestination
             ) {
                 renderer.refresh()
                 return

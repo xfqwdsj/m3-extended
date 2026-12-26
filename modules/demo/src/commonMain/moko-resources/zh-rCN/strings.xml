@@ -161,9 +161,9 @@
     <string name="demo_theme_color">主题色</string>
     <string name="demo_colorful">多彩</string>
     <string name="demo_material_style">Material样式</string>
-    <string name="demo_glass_regular">玻璃 常规</string>
+    <string name="demo_liquid_glass">液态玻璃</string>
     <string name="demo_material_blur">Material模糊</string>
-    <string name="demo_glass_clear">玻璃 清透</string>
+    <string name="demo_glass_diffusion">玻璃扩散程度（更透明 → 色调更深）</string>
     <string name="demo_shape_family">形状系列</string>
     <string name="demo_capsule">胶囊形</string>
     <string name="demo_material_shapes">Material形状</string>

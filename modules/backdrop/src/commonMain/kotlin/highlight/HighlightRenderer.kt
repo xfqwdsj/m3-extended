@@ -27,6 +27,7 @@ import top.ltfan.m3x.backdrop.AngleProfile
 import top.ltfan.m3x.backdrop.BackdropImageInput
 import top.ltfan.m3x.backdrop.BackdropPrimitiveDrawContext
 import top.ltfan.m3x.backdrop.BackdropRenderResources
+import top.ltfan.m3x.backdrop.BuiltinShaderProgramCache
 import top.ltfan.m3x.backdrop.PrimitiveResources
 import top.ltfan.m3x.backdrop.RuntimeShader
 import top.ltfan.m3x.backdrop.RuntimeShaderVariantCache
@@ -61,7 +62,7 @@ private data class ShaderSignature(
     val reflection: HighlightReflectionShader?,
 )
 
-private data class ClassicShaderSignature(
+private data class FixedBandShaderSignature(
     val boundaryKind: BoundaryShaderKind,
     val usesSdf: Boolean,
     val certifiedNormalsOnly: Boolean,
@@ -69,8 +70,63 @@ private data class ClassicShaderSignature(
     val segmentGroupSize: Int,
     val exclusionCount: Int,
     val usesSdfValidityMask: Boolean,
-    val classic: ClassicHighlightShader,
+    val fixedBand: FixedBandHighlightShader,
 )
+
+private data class KeyFillShaderSignature(
+    val boundaryKind: BoundaryShaderKind,
+    val usesSdf: Boolean,
+    val certifiedNormalsOnly: Boolean,
+    val segmentCapacity: Int,
+    val segmentGroupSize: Int,
+    val exclusionCount: Int,
+    val usesSdfValidityMask: Boolean,
+    val includeDiffuse: Boolean,
+)
+
+private val RegularKeyFillVibrantMatrix =
+    floatArrayOf(
+        1.1201999f,
+        -0.1894f,
+        -0.019f,
+        0f,
+        -0.0563f,
+        0.98709995f,
+        -0.0191f,
+        0f,
+        -0.0563f,
+        -0.1893f,
+        1.1574f,
+        0f,
+        0f,
+        0f,
+        0f,
+        1f,
+    )
+
+private val ClearKeyFillVibrantMatrix =
+    floatArrayOf(
+        1.3191999f,
+        -.0477999970f,
+        -0.0047f,
+        0f,
+        -0.0142f,
+        1.2856f,
+        -.0047999998f,
+        0f,
+        -0.0142f,
+        -0.047599997f,
+        1.3284999f,
+        0f,
+        0f,
+        0f,
+        0f,
+        1f,
+    )
+
+private val RegularKeyFillVibrantBias = floatArrayOf(0.1471f, 0.1471f, 0.1471f, 0f)
+
+private val ClearKeyFillVibrantBias = floatArrayOf(0.19999999f, 0.19999999f, 0.19999999f, 0f)
 
 /** Shades highlights into receiver-owned layers. */
 internal class ContourHighlightRenderer(
@@ -80,6 +136,8 @@ internal class ContourHighlightRenderer(
     private var highlightLayer: GraphicsLayer? = null
     private val additionalLayers = mutableListOf<GraphicsLayer>()
 
+    private val roughPrograms = BuiltinShaderProgramCache<Int>(8)
+    private val bandPrograms = BuiltinShaderProgramCache<HighlightBandSource.Signature>(2)
     private val roughSources = mutableMapOf<Int, HighlightRoughSource>()
     private val bandSources = mutableMapOf<Int, HighlightBandSource>()
     private val tiles = HighlightTiles()
@@ -92,8 +150,11 @@ internal class ContourHighlightRenderer(
     private var currentShader: RuntimeShader? = null
     private var clipPath: Path? = null
     private val runtimeShaderCache = RuntimeShaderVariantCache<ShaderSignature>()
-    private val classicShaderCache = RuntimeShaderVariantCache<ClassicShaderSignature>()
-    private val classicPaint by lazy { Paint() }
+    private val fixedBandShaderCache = RuntimeShaderVariantCache<FixedBandShaderSignature>()
+    private val keyFillShaderCache = RuntimeShaderVariantCache<KeyFillShaderSignature>()
+    private val fixedBandPaint by lazy { Paint() }
+    private var keyFillSignature: KeyFillShaderSignature? = null
+    private var currentKeyFillShader: RuntimeShader? = null
 
     fun draw(
         scope: DrawScope,
@@ -114,7 +175,9 @@ internal class ContourHighlightRenderer(
                         highlight.color,
                         highlight.colorGain,
                     )
-                is Classic -> drawClassic(highlight, outline, context, environment, alpha)
+                is FixedBand -> drawFixedBand(highlight, outline, context, environment, alpha)
+                is KeyFill ->
+                    drawKeyFill(highlight, outline, context, checkNotNull(destination), alpha)
                 is Contour ->
                     drawContour(
                         highlight,
@@ -150,10 +213,16 @@ internal class ContourHighlightRenderer(
 
     fun release() {
         refresh()
+        sdf?.release()
+        roughPrograms.clear()
+        bandPrograms.clear()
         runtimeShaderCache.clear()
-        classicShaderCache.clear()
+        fixedBandShaderCache.clear()
+        keyFillShaderCache.clear()
         shaderSignature = null
         currentShader = null
+        keyFillSignature = null
+        currentKeyFillShader = null
         clipPath = null
     }
 
@@ -190,8 +259,8 @@ internal class ContourHighlightRenderer(
         }
     }
 
-    private fun DrawScope.drawClassic(
-        highlight: Highlight.Classic,
+    private fun DrawScope.drawFixedBand(
+        highlight: Highlight.FixedBand,
         outline: Outline,
         context: BackdropPrimitiveDrawContext,
         environment: BackdropImageInput?,
@@ -259,7 +328,7 @@ internal class ContourHighlightRenderer(
         val groupSize = geometry.segmentGroupSize(capacity)
         val kind = geometry.shaderKind(groupSize)
         val signature =
-            ClassicShaderSignature(
+            FixedBandShaderSignature(
                 boundaryKind = kind,
                 usesSdf = field != null,
                 certifiedNormalsOnly =
@@ -272,16 +341,16 @@ internal class ContourHighlightRenderer(
                     if (field == null && kind == BoundaryShaderKind.Segments) groupSize else 0,
                 exclusionCount = highlight.disabledNormalAngles.size,
                 usesSdfValidityMask = field?.usesValidityMask == true,
-                classic =
-                    ClassicHighlightShader(
+                fixedBand =
+                    FixedBandHighlightShader(
                         highlight.widthProfile?.capacity,
                         highlight.strengthProfile?.capacity,
                         source != null,
                     ),
             )
         val shader =
-            classicShaderCache.obtain(signature) {
-                classicHighlightTileShader(
+            fixedBandShaderCache.obtain(signature) {
+                fixedBandHighlightTileShader(
                     geometry,
                     signature.segmentCapacity,
                     signature.segmentGroupSize,
@@ -289,7 +358,7 @@ internal class ContourHighlightRenderer(
                     signature.usesSdf,
                     signature.usesSdfValidityMask,
                     signature.exclusionCount,
-                    signature.classic,
+                    signature.fixedBand,
                 )
             }
         if (field == null)
@@ -339,12 +408,12 @@ internal class ContourHighlightRenderer(
                             createRuntimeShaderEffect(shader, "destination", layerBounds)
                         }
                 layer.renderEffect = effect
-                if (effect == null) classicPaint.setRuntimeShader(shader)
+                if (effect == null) fixedBandPaint.setRuntimeShader(shader)
                 layer.record(recordingDensity, layoutDirection, storage.size) {
                     when {
                         source != null -> translate(origin.x, origin.y) { source.draw(this) }
                         effect != null -> drawRect(Color.Transparent)
-                        else -> drawContext.canvas.drawRect(layerBounds, classicPaint)
+                        else -> drawContext.canvas.drawRect(layerBounds, fixedBandPaint)
                     }
                 }
                 canvas.save()
@@ -596,7 +665,7 @@ internal class ContourHighlightRenderer(
                 val roughSource =
                     if (hasRoughness && !sourceStorage.isEmpty) {
                         roughSources
-                            .getOrPut(index) { HighlightRoughSource(resources) }
+                            .getOrPut(index) { HighlightRoughSource(resources, roughPrograms) }
                             .also {
                                 it.record(
                                     this,
@@ -614,7 +683,7 @@ internal class ContourHighlightRenderer(
                 val bandSource =
                     if (hasLightBand) {
                         bandSources
-                            .getOrPut(index) { HighlightBandSource(resources) }
+                            .getOrPut(index) { HighlightBandSource(resources, bandPrograms) }
                             .also {
                                 it.record(
                                     this,
@@ -684,6 +753,147 @@ internal class ContourHighlightRenderer(
                             }
                         }
                     }
+                }
+                canvas.save()
+                try {
+                    canvas.clipRect(
+                        left.toFloat(),
+                        top.toFloat(),
+                        right.toFloat(),
+                        bottom.toFloat(),
+                    )
+                    canvas.translate(storage.left.toFloat(), storage.top.toFloat())
+                    drawLayer(layer)
+                } finally {
+                    canvas.restore()
+                }
+            }
+        } finally {
+            canvas.restore()
+        }
+    }
+
+    private fun DrawScope.drawKeyFill(
+        highlight: Highlight.KeyFill,
+        outline: Outline,
+        context: BackdropPrimitiveDrawContext,
+        destination: BackdropImageInput,
+        alpha: Float,
+    ) {
+        val width = toHighlightPx(highlight.width)
+        val maximumBandWidth = width * if (highlight.includeDiffuse) 8f else 1f
+        if (
+            highlight.opacity <= 0f ||
+                alpha <= 0f ||
+                maximumBandWidth == 0f ||
+                highlight.disabledNormalAngles.any(AngleArc::isFull)
+        ) {
+            refresh()
+            return
+        }
+        if (!isRuntimeShaderSupported()) {
+            drawBasic(outline, width, highlight.opacity * alpha, highlight.color, 1f)
+            return
+        }
+        val precision = precision()
+        val geometry = boundaryGeometry(context, precision)
+        if (geometry.isEmpty) {
+            refresh()
+            return
+        }
+        val safeSize = IntSize(ceil(size.width).toInt(), ceil(size.height).toInt())
+        tiles.prepare(
+            safeSize,
+            HighlightContourSingleTilePixelBudget,
+            geometry.contourFreeBounds,
+            maximumBandWidth,
+        )
+        val field =
+            sdf?.field(
+                geometry,
+                size,
+                safeSize,
+                HighlightContourSingleTilePixelBudget,
+                density,
+                fontScale,
+                layoutDirection,
+                maximumBandWidth,
+                precision.sdfResolutionDivisor,
+                variableWidth = false,
+            )
+        val segmentCapacity = shaderUniformCapacity(geometry.segmentCount)
+        val segmentGroupSize = geometry.segmentGroupSize(segmentCapacity)
+        val boundaryKind = geometry.shaderKind(segmentGroupSize)
+        val signature =
+            KeyFillShaderSignature(
+                boundaryKind = boundaryKind,
+                usesSdf = field != null,
+                certifiedNormalsOnly =
+                    field == null && boundaryKind == Segments && geometry.certifiesNormalsFor(size),
+                segmentCapacity = if (boundaryKind == Analytic) 0 else segmentCapacity,
+                segmentGroupSize = if (boundaryKind == Segments) segmentGroupSize else 0,
+                exclusionCount = highlight.disabledNormalAngles.size,
+                usesSdfValidityMask = field?.usesValidityMask == true,
+                includeDiffuse = highlight.includeDiffuse,
+            )
+        val shader =
+            if (keyFillSignature == signature) {
+                checkNotNull(currentKeyFillShader)
+            } else {
+                keyFillShaderCache
+                    .obtain(signature) {
+                        keyFillHighlightTileShader(
+                            boundary = geometry,
+                            segmentCapacity = signature.segmentCapacity,
+                            segmentGroupSize = signature.segmentGroupSize,
+                            certifiedNormalsOnly = signature.certifiedNormalsOnly,
+                            useSdf = signature.usesSdf,
+                            usesSdfValidityMask = signature.usesSdfValidityMask,
+                            exclusionCount = signature.exclusionCount,
+                            includeDiffuse = signature.includeDiffuse,
+                        )
+                    }
+                    .also {
+                        currentKeyFillShader = it
+                        keyFillSignature = signature
+                    }
+            }
+        geometry.bindBoundary(shader, signature.segmentCapacity, signature.segmentGroupSize)
+        shader.setFloatUniform("tileBounds", 0f, 0f, size.width, size.height)
+        shader.bindHighlightColorSpace()
+        shader.bindKeyFill(highlight, width, alpha)
+
+        val recordingDensity = Density(density, fontScale)
+        val roundedClipPath =
+            if (outline is Rounded) clipPath ?: Path().also { clipPath = it } else null
+        val tileCount = field?.layout?.tiles?.size ?: tiles.count
+        trimOutputLayers(tileCount)
+        trimEnvironmentSources(tileCount, hasRoughness = false, hasLightBand = false)
+        val canvas = drawContext.canvas
+        canvas.save()
+        try {
+            canvas.clipOutline(outline, roundedClipPath)
+            for (index in 0 until tileCount) {
+                (val left, val top, val right, val bottom) =
+                    field?.layout?.tiles?.get(index)?.output ?: tiles[index]
+                val storage =
+                    IntRect(
+                        maxOf(0, left - HighlightTileNeighborPadding),
+                        maxOf(0, top - HighlightTileNeighborPadding),
+                        minOf(safeSize.width, right + HighlightTileNeighborPadding),
+                        minOf(safeSize.height, bottom + HighlightTileNeighborPadding),
+                    )
+                val origin = Offset(-storage.left.toFloat(), -storage.top.toFloat())
+                shader.setFloatUniform("origin", origin.x, origin.y)
+                val layer = outputLayer(index)
+                layer.alpha = 1f
+                layer.blendMode = Src
+                val layerBounds = Rect(Offset.Zero, storage.size.toSize())
+                layer.renderEffect =
+                    field?.bind(shader, index, origin, layerBounds)
+                        ?: createRuntimeShaderEffect(shader, "destination", layerBounds)
+                layer.record(recordingDensity, layoutDirection, storage.size) {
+                    translate(origin.x, origin.y) { destination.draw(this) }
                 }
                 canvas.save()
                 try {
@@ -834,4 +1044,36 @@ private class HighlightInputAtlas(output: IntRect, required: Rect) {
             reflectionBounds = required.translate(reflectionOrigin)
         }
     }
+}
+
+internal fun RuntimeShader.bindKeyFill(highlight: Highlight.KeyFill, width: Float, alpha: Float) {
+    val maximumBandWidth = width * if (highlight.includeDiffuse) 8f else 1f
+    setFloatUniform("maximumBandWidth", maximumBandWidth)
+    setFloatUniform("height", width)
+    setFloatUniform("curvature", .75f)
+    setFloatUniform("opacity", highlight.opacity * alpha)
+    setColorUniform("highlightColor", highlight.color)
+    val radians = highlight.angle.normalized().radians.toFloat()
+    setFloatUniform("direction", -cos(radians), -sin(radians))
+    if (highlight.disabledNormalAngles.isNotEmpty()) {
+        setFloatUniform("exclusions", highlight.exclusionUniforms)
+    }
+    val matrix = if (highlight.clear) ClearKeyFillVibrantMatrix else RegularKeyFillVibrantMatrix
+    val bias = if (highlight.clear) ClearKeyFillVibrantBias else RegularKeyFillVibrantBias
+    setFloatUniform("vibrantRow0", matrix, 0)
+    setFloatUniform("vibrantRow1", matrix, 4)
+    setFloatUniform("vibrantRow2", matrix, 8)
+    setFloatUniform("vibrantRow3", matrix, 12)
+    setFloatUniform("vibrantBias", bias)
+    setFloatUniform("vibrantClamp", 1.2f, 0f)
+}
+
+private fun RuntimeShader.setFloatUniform(name: String, values: FloatArray, offset: Int) {
+    setFloatUniform(
+        name,
+        values[offset],
+        values[offset + 1],
+        values[offset + 2],
+        values[offset + 3],
+    )
 }

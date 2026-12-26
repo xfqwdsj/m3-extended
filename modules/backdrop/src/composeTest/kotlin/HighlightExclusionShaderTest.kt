@@ -17,16 +17,15 @@ class HighlightExclusionShaderTest : PlatformGraphicsTest() {
         val shader =
             RuntimeShader(
                 """
-                $AngleShader
-                ${highlightExclusionShader(2)}
-                half4 main(float2 p) {
-                    float2 normal = p.x < 1.0 ? float2(-1.0, 0.0) :
-                        (p.x < 2.0 ? float2(0.0, -1.0) :
-                        (p.x < 3.0 ? float2(1.0, 0.0) : float2(0.0, 1.0)));
-                    return half4(exclusionWeight(normal), 0.0, 0.0, 1.0);
-                }
-                """
-                    .trimIndent(),
+$AngleShader
+${highlightExclusionShader(2)}
+half4 main(float2 p) {
+  float2 normal = p.x < 1.0 ? float2(-1.0, 0.0) :
+    (p.x < 2.0 ? float2(0.0, -1.0) :
+    (p.x < 3.0 ? float2(1.0, 0.0) : float2(0.0, 1.0)));
+  return half4(exclusionWeight(normal), 0.0, 0.0, 1.0);
+}
+""",
             )
         shader.setFloatUniform(
             "exclusions",
@@ -53,15 +52,14 @@ class HighlightExclusionShaderTest : PlatformGraphicsTest() {
         val shader =
             RuntimeShader(
                 """
-                $AngleShader
-                ${highlightExclusionShader(ranges.size)}
-                half4 main(float2 p) {
-                    float angle = floor(p.x) * 0.1 * 0.0174532925199433;
-                    float2 normal = float2(-cos(angle), -sin(angle));
-                    return half4(exclusionWeight(normal), 0.0, 0.0, 1.0);
-                }
-                """
-                    .trimIndent(),
+$AngleShader
+${highlightExclusionShader(ranges.size)}
+half4 main(float2 p) {
+  float angle = floor(p.x) * 0.1 * 0.0174532925199433;
+  float2 normal = float2(-cos(angle), -sin(angle));
+  return half4(exclusionWeight(normal), 0.0, 0.0, 1.0);
+}
+""",
             )
         shader.setFloatUniform("exclusions", ranges.shaderValues())
         val pixels = renderTestShader(shader, 3600, 1)

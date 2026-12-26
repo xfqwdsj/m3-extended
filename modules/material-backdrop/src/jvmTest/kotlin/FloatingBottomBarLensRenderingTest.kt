@@ -46,8 +46,11 @@ import top.ltfan.m3x.material.theme.M3xShapeExtensions
 import top.ltfan.m3x.material.theme.M3xThemeExtensions
 
 class FloatingBottomBarLensRenderingTest {
-    @Test
-    fun nonCornerThemeShapeLensPreservesTheBarAndPageBehindIt() = runComposeUiTest {
+    @Test fun nonCornerThemeShapeLensPreservesTheBarAndPageBehindIt() = verifyEnd(false)
+
+    @Test fun lastTabRetainsTheRightCapsuleEnd() = verifyEnd(true)
+
+    private fun verifyEnd(right: Boolean) = runComposeUiTest {
         mainClock.autoAdvance = false
         val highlightEnabled = mutableStateOf(true)
         val shape = object : Shape by RoundedCornerShape(50) {}
@@ -111,7 +114,7 @@ class FloatingBottomBarLensRenderingTest {
                                     ),
                                 ) {
                                     FloatingBottomBar(
-                                        0,
+                                        if (right) 2 else 0,
                                         {},
                                         Modifier.testTag("bar"),
                                     ) {
@@ -127,10 +130,11 @@ class FloatingBottomBarLensRenderingTest {
         mainClock.advanceTimeBy(500)
         val bar = onNodeWithTag("bar")
         val bounds = bar.fetchSemanticsNode().boundsInRoot
-        bar.performTouchInput { down(Offset(width / 6f, height / 2f)) }
+        bar.performTouchInput { down(Offset(width * (if (right) 5f else 1f) / 6f, height / 2f)) }
         mainClock.advanceTimeBy(1000)
         val pixels = onNodeWithTag("root").captureToImage().toPixelMap()
-        val x = (bounds.left + 4f + (bounds.width - 8f) / 6f).toInt()
+        fun column(dx: Int) = if (right) bounds.right.toInt() - 1 - dx else bounds.left.toInt() + dx
+        val x = column((4f + (bounds.width - 8f) / 6f).toInt())
         val top = bounds.top.toInt()
         val pageBand = (top..top + 10).map { pixels[x, it] }
         assertTrue(
@@ -145,10 +149,24 @@ class FloatingBottomBarLensRenderingTest {
         runOnIdle { highlightEnabled.value = false }
         mainClock.advanceTimeByFrame()
         val unlit = onNodeWithTag("root").captureToImage().toPixelMap()
+        // A straight vertical cut or an unbounded panel loses the curved page-to-panel
+        // transition at the outer end of the raised lens.
+        val rows =
+            (8..27).map { dy ->
+                (2..30).filter { dx ->
+                    val c = unlit[column(dx), top + dy]
+                    c.red - c.green > .55f && c.blue - c.green > .55f
+                }
+            }
+        assertTrue(
+            rows.any { it.isNotEmpty() } && rows.distinct().size >= 3,
+            "Missing curved end inside the lens (right=$right): $rows",
+        )
         var contourDelta = 0f
         // This region is inside the enlarged indicator, around the recorded tab contour.
         for (y in top + 6..top + 22) {
-            for (cx in bounds.left.toInt() + 6..bounds.left.toInt() + 32) {
+            for (dx in 6..32) {
+                val cx = column(dx)
                 val lit = pixels[cx, y]
                 val dark = unlit[cx, y]
                 contourDelta =

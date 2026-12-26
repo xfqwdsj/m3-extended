@@ -18,11 +18,16 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import top.ltfan.m3x.backdrop.BackdropImageInput
 import top.ltfan.m3x.backdrop.BackdropRenderResources
+import top.ltfan.m3x.backdrop.BuiltinShaderProgramCache
 import top.ltfan.m3x.backdrop.RuntimeShader
 import top.ltfan.m3x.backdrop.internal.createRuntimeShaderEffect
+import top.ltfan.m3x.backdrop.internal.shaderUniformCapacity
 import top.ltfan.m3x.compose.shape.toPath
 
-internal class HighlightRoughSource(private val resources: BackdropRenderResources) {
+internal class HighlightRoughSource(
+    private val resources: BackdropRenderResources,
+    private val programs: BuiltinShaderProgramCache<Int>,
+) {
     private val mask =
         resources.createGraphicsLayer().apply {
             compositingStrategy = CompositingStrategy.Offscreen
@@ -86,15 +91,16 @@ internal class HighlightRoughSource(private val resources: BackdropRenderResourc
             vertical.renderEffect = null
             return
         }
-        val nextCapacity = ceil(radius).toInt()
+        val nextCapacity = shaderUniformCapacity(ceil(radius).toInt(), minimum = 1)
         if (capacity != nextCapacity) {
             capacity = nextCapacity
             val shaders =
                 shaderCache.remove(nextCapacity)
-                    ?: Pair(
-                        RuntimeShader(roughSourceShader(nextCapacity)),
-                        RuntimeShader(roughSourceShader(nextCapacity)),
-                    )
+                    ?: programs
+                        .obtain(nextCapacity) { roughSourceShader(nextCapacity) }
+                        .let { program ->
+                            program.create() to program.create()
+                        }
             shaderCache[nextCapacity] = shaders
             while (shaderCache.size > 2) shaderCache.remove(shaderCache.keys.first())
             horizontalShader = shaders.first

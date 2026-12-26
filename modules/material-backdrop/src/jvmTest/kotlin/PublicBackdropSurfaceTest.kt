@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
@@ -32,6 +33,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import top.ltfan.m3x.backdrop.BackdropBlur
 import top.ltfan.m3x.backdrop.BackdropEdge
+import top.ltfan.m3x.backdrop.BackdropEdgeBleed
 import top.ltfan.m3x.backdrop.BackdropFill
 import top.ltfan.m3x.backdrop.BackdropHost
 import top.ltfan.m3x.backdrop.BackdropRamp
@@ -47,13 +49,68 @@ import top.ltfan.m3x.backdrop.highlight.Highlight
 import top.ltfan.m3x.backdrop.progressiveBlur
 import top.ltfan.m3x.backdrop.rememberBackdropLayer
 import top.ltfan.m3x.backdrop.shadow.Shadow
+import top.ltfan.m3x.compose.shape.ContourShape
 import top.ltfan.m3x.compose.ui.accessibility.AccessibilitySettings
 import top.ltfan.m3x.compose.ui.accessibility.LocalAccessibilitySettings
 import top.ltfan.m3x.compose.ui.visual.LocalBlurEnabled
 import top.ltfan.m3x.material.MaterialSurfaceRole
 import top.ltfan.m3x.material.backdrop.theme.M3xBackdropMaterial
+import top.ltfan.m3x.material.bundle.M3xMaterialTheme
 
 class PublicBackdropSurfaceTest {
+    @Test
+    fun preloadingNeverChangesTheWindowBackgroundOrMeasuresItsParent() = runComposeUiTest {
+        val level = mutableStateOf(GlassPreload.Disabled)
+        setContent {
+            M3xMaterialTheme {
+                assertTrue(MaterialTheme.shapes.extraLarge is ContourShape)
+                Box(Modifier.background(Color.Magenta).testTag("window")) {
+                    Box(Modifier.size(17.dp, 19.dp))
+                    PreloadGlass(level.value)
+                }
+            }
+        }
+        val target = onNodeWithTag("window")
+        val before = target.captureToImage()
+        for (value in listOf(GlassPreload.Shaders, GlassPreload.Render, GlassPreload.Disabled)) {
+            level.value = value
+            waitForIdle()
+            val pixels = target.captureToImage().toPixelMap()
+            assertEquals(before.width, pixels.width)
+            assertEquals(before.height, pixels.height)
+            assertEquals(Color.Magenta, pixels[5, 5])
+        }
+    }
+
+    @Test
+    fun darkThemeSelectsTheReferenceRegularOptics() = runComposeUiTest {
+        lateinit var appearance: BackdropSurfaceAppearance
+        setContent {
+            MaterialTheme(
+                colorScheme =
+                    darkColorScheme(
+                        background = Color.Black,
+                        surface = Color.Black,
+                    ),
+            ) {
+                appearance =
+                    rememberMaterialAppearance(
+                        role = MaterialSurfaceRole.Control,
+                        material = BackdropPresets.liquidGlass().control,
+                    )
+            }
+        }
+        assertTrue(appearance.style.appearanceDark!!.invoke())
+        (val face, val blurFill, val edgeBleed) = appearance.style.darkOptics!!.invoke()
+        assertEquals(1.3f, face.saturation)
+        assertEquals(.125f, face.black)
+        assertEquals(1.125f, face.white)
+        assertEquals(.4f, face.luminanceRollOff)
+        assertEquals(null, face.largeLuminanceRollOff)
+        assertEquals(.9f, blurFill.darken)
+        assertEquals(BackdropEdgeBleed.None, edgeBleed)
+    }
+
     @Test
     fun spacerAndBoxUseTheSameMaterialAndModifierPreservesContent() = runComposeUiTest {
         val material = M3xBackdropMaterial(tint = Color.Green, fallbackAlpha = 1f)

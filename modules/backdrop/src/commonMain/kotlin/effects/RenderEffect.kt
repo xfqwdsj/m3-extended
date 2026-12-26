@@ -64,7 +64,7 @@ internal fun BackdropEffectScope.runtimeShaderEffect(
 
 private fun BackdropEffectScope.runtimeShaderEffect(
     key: String,
-    source: String,
+    @Language("AGSL") source: String,
     program: BuiltinRuntimeShader?,
     uniformShaderName: String,
     sampling: BackdropSampling,
