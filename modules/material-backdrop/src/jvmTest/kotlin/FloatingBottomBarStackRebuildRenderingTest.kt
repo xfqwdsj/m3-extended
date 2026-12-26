@@ -3,6 +3,10 @@ package top.ltfan.m3x.material.backdrop
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
@@ -46,6 +50,7 @@ class FloatingBottomBarStackRebuildRenderingTest {
         val pageStripeB: Int,
         val barA: Int,
         val barB: Int,
+        val pageAtBar: Int,
     )
 
     private fun createScene(epoch: MutableIntState): ImageComposeScene {
@@ -115,6 +120,7 @@ class FloatingBottomBarStackRebuildRenderingTest {
                 return FramePixels(
                     pageStripeA = bitmap.getColor(35, 80),
                     pageStripeB = bitmap.getColor(45, 80),
+                    pageAtBar = bitmap.getColor(35, 205),
                     barA = bitmap.getColor(130, 205),
                     barB = bitmap.getColor(210, 205),
                 )
@@ -123,11 +129,68 @@ class FloatingBottomBarStackRebuildRenderingTest {
     }
 
     @Test
+    fun glassTracksScrollingContent() {
+        val scroll = LazyListState()
+        fun redDominates(pixel: Int) = (pixel ushr 16 and 0xff) > (pixel and 0xff)
+        val scene =
+            ImageComposeScene(
+                width = 360,
+                height = 240,
+                content = {
+                    ProvideM3xMaterialRendering {
+                        MaterialTheme {
+                            val page = rememberBackdropLayer()
+                            BackdropHost(page) {
+                                Box(Modifier.fillMaxSize()) {
+                                    Box(Modifier.fillMaxSize().captureBackdrop(page)) {
+                                        LazyColumn(state = scroll) {
+                                            items(40) { index ->
+                                                Canvas(Modifier.fillMaxWidth().height(64.dp)) {
+                                                    drawRect(
+                                                        if (index % 2 == 0) Color.Red
+                                                        else Color.Blue,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    FloatingBottomBar(
+                                        selectedTabIndex = 0,
+                                        onTabSelected = {},
+                                        modifier = Modifier.align(Alignment.BottomCenter),
+                                    ) {
+                                        item { Text("Home") }
+                                        item { Text("Search") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+            )
+        try {
+            repeat(15) { renderPixels(scene, it * 16_000_000L) }
+            repeat(32) { frame ->
+                if (frame < 24) scroll.dispatchRawDelta(if (frame == 0) 56f else 32f)
+                Snapshot.sendApplyNotifications()
+                (val barA, val barB, val pageAtBar) = renderPixels(scene, (15 + frame) * 16_000_000L)
+                val offset = 56 + minOf(frame, 23) * 32
+                val expectedRed = (205 + offset) / 64 % 2 == 0
+                assertEquals(expectedRed, redDominates(pageAtBar), "Page at frame $frame")
+                assertEquals(expectedRed, redDominates(barA), "First tab at frame $frame")
+                assertEquals(expectedRed, redDominates(barB), "Second tab at frame $frame")
+            }
+        } finally {
+            scene.close()
+        }
+    }
+
+    @Test
     fun floatingBottomBarInStackSamplesOnlyLayersBelowItAcrossRebuild() {
         val epoch = mutableIntStateOf(0)
         val scene = createScene(epoch)
         try {
-            var warmed = FramePixels(0, 0, 0, 0)
+            var warmed = FramePixels(0, 0, 0, 0, 0)
             repeat(24) { frame ->
                 warmed = renderPixels(scene, frame * 16_000_000L)
             }
@@ -156,7 +219,7 @@ class FloatingBottomBarStackRebuildRenderingTest {
         val epoch = mutableIntStateOf(0)
         val scene = createScene(epoch)
         try {
-            var beforePress = FramePixels(0, 0, 0, 0)
+            var beforePress = FramePixels(0, 0, 0, 0, 0)
             repeat(24) { frame ->
                 beforePress = renderPixels(scene, frame * 16_000_000L)
             }

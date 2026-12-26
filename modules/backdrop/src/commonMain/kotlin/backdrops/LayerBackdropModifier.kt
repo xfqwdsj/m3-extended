@@ -6,11 +6,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.registerOnGlobalLayoutListener
+import androidx.compose.ui.node.DelegatableNode.RegistrationHandle
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.InspectorInfo
+import top.ltfan.m3x.backdrop.internal.nestedRenderEffectsMaterialize
 import top.ltfan.m3x.backdrop.internal.recordLayer
 
 public fun Modifier.layerBackdrop(backdrop: LayerBackdrop): Modifier =
@@ -52,12 +55,32 @@ private class LayerBackdropElement(val backdrop: LayerBackdrop) :
     }
 }
 
-private class LayerBackdropNode(var backdrop: LayerBackdrop) :
+private class LayerBackdropNode(initialBackdrop: LayerBackdrop) :
     DrawModifierNode, GlobalPositionAwareModifierNode, Modifier.Node() {
+    var backdrop = initialBackdrop
+        set(value) {
+            field = value
+            layoutPending = false
+            publishContent = true
+        }
+
     private var publishContent = true
     private var stateObserver: ObserverHandle? = null
 
+    private var layoutPending = false
+    private var layoutHandle: RegistrationHandle? = null
+
     override fun onAttach() {
+        if (!nestedRenderEffectsMaterialize) {
+            // Skiko can reposition retained child layers without redrawing this capture.
+            // Invalidate cached samples before the same frame's consumers start drawing.
+            layoutHandle =
+                registerOnGlobalLayoutListener(0, 0) {
+                    if (!layoutPending) backdrop.publishInvalidation()
+                    layoutPending = true
+                    invalidateDraw()
+                }
+        }
         stateObserver = Snapshot.registerApplyObserver { changed, _ ->
             if (changed.any { !BackdropRevisionStates.contains(it) }) {
                 publishContent = true
@@ -69,13 +92,14 @@ private class LayerBackdropNode(var backdrop: LayerBackdrop) :
         drawContent()
         recordLayer(backdrop.recordingLayer) { backdrop.onDraw(this@draw) }
         backdrop.finishRecording()
-        // Publishing once per state change prevents the recording from scheduling itself.
-        if (!publishContent) return
-        publishContent = false
+        if (!publishContent && !layoutPending) return
         val recorded = backdrop.graphicsLayer.size
         val bounds = Rect(0f, 0f, recorded.width.toFloat(), recorded.height.toFloat())
         if (backdrop.sourceBounds != bounds) backdrop.sourceBounds = bounds
-        backdrop.publishRecording()
+        publishContent = false
+        // A layout notification already published this recording's revision.
+        if (!layoutPending) backdrop.publishRecording()
+        layoutPending = false
     }
 
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
@@ -87,6 +111,9 @@ private class LayerBackdropNode(var backdrop: LayerBackdrop) :
     }
 
     override fun onDetach() {
+        layoutHandle?.unregister()
+        layoutHandle = null
+        layoutPending = false
         stateObserver?.dispose()
         stateObserver = null
         publishContent = true
