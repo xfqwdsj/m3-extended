@@ -31,8 +31,7 @@ import top.ltfan.m3x.demo.generated.resources.demo_disabled
 import top.ltfan.m3x.demo.generated.resources.demo_edge_highlights
 import top.ltfan.m3x.demo.generated.resources.demo_enabled
 import top.ltfan.m3x.demo.generated.resources.demo_follow_system
-import top.ltfan.m3x.demo.generated.resources.demo_glass_clear
-import top.ltfan.m3x.demo.generated.resources.demo_glass_regular
+import top.ltfan.m3x.demo.generated.resources.demo_glass_diffusion
 import top.ltfan.m3x.demo.generated.resources.demo_hdr_headroom_ratio
 import top.ltfan.m3x.demo.generated.resources.demo_hdr_headroom_ratio_description
 import top.ltfan.m3x.demo.generated.resources.demo_hdr_interaction_light
@@ -52,6 +51,7 @@ import top.ltfan.m3x.demo.generated.resources.demo_layered_blur_levels_descripti
 import top.ltfan.m3x.demo.generated.resources.demo_light
 import top.ltfan.m3x.demo.generated.resources.demo_link_composer
 import top.ltfan.m3x.demo.generated.resources.demo_link_composer_description
+import top.ltfan.m3x.demo.generated.resources.demo_liquid_glass
 import top.ltfan.m3x.demo.generated.resources.demo_live_slider_updates
 import top.ltfan.m3x.demo.generated.resources.demo_material_blur
 import top.ltfan.m3x.demo.generated.resources.demo_material_shapes
@@ -99,6 +99,7 @@ import top.ltfan.m3x.settingspage.SettingsResetMode
 import top.ltfan.m3x.settingspage.SettingsResources
 import top.ltfan.m3x.settingspage.annotation.FiniteFloat
 import top.ltfan.m3x.settingspage.annotation.FiniteInt
+import top.ltfan.m3x.settingspage.annotation.SettingsDependencyType
 import top.ltfan.m3x.settingspage.annotation.SettingsItem
 import top.ltfan.m3x.settingspage.annotation.SettingsItemType
 import top.ltfan.m3x.settingspage.annotation.SettingsStore
@@ -126,7 +127,14 @@ data class DemoPreferences(
     data class Appearance(
         @SettingsItem(ThemeLabel::class) val theme: ThemeMode = ThemeMode.System,
         @SettingsItem(UiPaletteLabel::class) val uiPalette: UiPalette = UiPalette.Theme,
-        @SettingsItem(PresetLabel::class) val preset: MaterialPreset = MaterialPreset.Regular,
+        @SettingsItem(PresetLabel::class) val preset: MaterialPreset = MaterialPreset.LiquidGlass,
+        @SettingsItem(
+            GlassDiffusionLabel::class,
+            dependsOn = ["usesGlass"],
+            dependencyType = SettingsDependencyType.ShowHide,
+        )
+        @FiniteFloat(Slider, 0f, 1f, 0.01f)
+        val glassDiffusion: Float = 0.5f,
         @SettingsItem(ShapeLabel::class) val shape: ShapePreset = ShapePreset.Capsule,
         @SettingsItem(BarLabel::class) val bar: BarVariant = BarVariant.Small,
         @SettingsItem(FontScaleLabel::class)
@@ -135,7 +143,10 @@ data class DemoPreferences(
         @SettingsItem(BackgroundLabel::class)
         val background: PreviewBackground = PreviewBackground.Artwork,
         @SettingsItem(LiveSlidersLabel::class) val liveSliders: Boolean = false,
-    )
+    ) {
+        val usesGlass: Boolean
+            get() = preset == MaterialPreset.LiquidGlass
+    }
 
     @Serializable
     data class Effects(
@@ -152,7 +163,7 @@ data class DemoPreferences(
         @SettingsItem(VibrancyLabel::class) val vibrancy: Boolean = true,
         @SettingsItem(HighlightLabel::class) val highlight: Boolean = true,
         @SettingsItem(HighlightTypeLabel::class, dependsOn = ["highlight"])
-        val highlightType: DemoHighlightType = DemoHighlightType.Contour,
+        val highlightType: DemoMaterialHighlightType = DemoMaterialHighlightType.Auto,
         @SettingsItem(HighlightSdfModeLabel::class, dependsOn = ["highlight"])
         val highlightSdfMode: DemoHighlightSdfMode = DemoHighlightSdfMode.Auto,
         @SettingsItem(HighlightSdfBackendLabel::class, dependsOn = ["highlight"])
@@ -206,6 +217,13 @@ enum class AccessibilityMode(override val label: Resource<String>) : SettingsRes
     @SettingsValue System(demoResource(MR.strings.demo_follow_system)),
     @SettingsValue Enabled(demoResource(MR.strings.demo_enabled)),
     @SettingsValue Disabled(demoResource(MR.strings.demo_disabled)),
+}
+
+@Serializable
+enum class DemoMaterialHighlightType(override val label: Resource<String>) : SettingsResources {
+    @SettingsValue Auto(demoResource(MR.strings.demo_sdf_auto)),
+    @SettingsValue Contour(demoResource(MR.strings.demo_contour)),
+    @SettingsValue Basic(demoResource(MR.strings.demo_basic)),
 }
 
 @Serializable
@@ -272,9 +290,8 @@ enum class ThemeMode(override val label: Resource<String>) : SettingsResources {
 
 @Serializable
 enum class MaterialPreset(override val label: Resource<String>) : SettingsResources {
-    @SettingsValue Regular(demoResource(MR.strings.demo_glass_regular)),
+    @SettingsValue LiquidGlass(demoResource(MR.strings.demo_liquid_glass)),
     @SettingsValue Blur(demoResource(MR.strings.demo_material_blur)),
-    @SettingsValue Clear(demoResource(MR.strings.demo_glass_clear)),
 }
 
 @Serializable
@@ -485,6 +502,10 @@ object ReduceMotionLabel : SettingsResources {
     override val label: Resource<String> = demoResource(MR.strings.demo_reduce_motion)
     override val description: Resource<String?> =
         demoResource(MR.strings.demo_reduce_motion_description)
+}
+
+object GlassDiffusionLabel : SettingsResources {
+    override val label: Resource<String> = demoResource(MR.strings.demo_glass_diffusion)
 }
 
 object LiveSlidersLabel : SettingsResources {

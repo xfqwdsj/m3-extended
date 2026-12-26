@@ -35,6 +35,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import org.intellij.lang.annotations.Language
 import top.ltfan.m3x.backdrop.backdrops.rememberCanvasBackdrop
 import top.ltfan.m3x.backdrop.effects.runtimeShaderEffect
 
@@ -606,5 +607,14 @@ class CustomPrimitiveTest : PlatformGraphicsTest() {
     }
 }
 
+@Language("AGSL")
 private const val GainShader =
-    "uniform shader content; uniform float gain; half4 main(float2 p) { half4 c = content.eval(p); return half4(c.rgb * gain, c.a); }"
+    """
+    uniform shader content;
+    uniform float gain;
+    half4 main(float2 p) {
+      half4 c = content.eval(p);
+      return half4(c.rgb * gain, c.a);
+    }
+    """
+        .trimIndent()

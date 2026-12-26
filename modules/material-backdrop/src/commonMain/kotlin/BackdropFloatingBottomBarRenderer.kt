@@ -28,11 +28,13 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
@@ -41,6 +43,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.lerp
+import kotlin.math.abs
 import kotlin.time.Duration
 import top.ltfan.m3x.backdrop.BackdropEffectScope
 import top.ltfan.m3x.backdrop.LocalBackdrop
@@ -48,7 +51,6 @@ import top.ltfan.m3x.backdrop.backdrops.layerBackdrop
 import top.ltfan.m3x.backdrop.backdrops.rememberCombinedBackdrop
 import top.ltfan.m3x.backdrop.backdrops.rememberLayerBackdrop
 import top.ltfan.m3x.backdrop.drawBackdrop
-import top.ltfan.m3x.backdrop.effects.lens
 import top.ltfan.m3x.backdrop.interaction.InteractionLight
 import top.ltfan.m3x.backdrop.interaction.InteractionLighting
 import top.ltfan.m3x.backdrop.interaction.interactionLight
@@ -63,6 +65,8 @@ import top.ltfan.m3x.material.FloatingBottomBarVisuals
 import top.ltfan.m3x.material.MaterialSurfaceEffects
 import top.ltfan.m3x.material.MaterialSurfaceRole
 import top.ltfan.m3x.material.ProvideFloatingBottomBarTabScale
+import top.ltfan.m3x.material.backdrop.theme.backdrop
+import top.ltfan.m3x.material.theme.extended
 
 /** Backdrop-specific effects for the floating indicator's press progress. */
 public class BackdropIndicatorEffects(public val block: BackdropEffectScope.(Float) -> Unit) :
@@ -81,9 +85,32 @@ public object BackdropFloatingBottomBarRenderer : FloatingBottomBarRenderer {
     override fun appearance(shape: Shape): FloatingBottomBarVisuals {
         val colorScheme = MaterialTheme.colorScheme
         val accentColor = colorScheme.primary
+        (val control, val floatingBarRollOff, val presetIndicator = indicatorEffects) =
+            MaterialTheme.extended.backdrop
+        val bar =
+            remember(control, floatingBarRollOff) {
+                val dark = control.style.darkOptics ?: return@remember control
+                control.copy(
+                    style =
+                        control.style {
+                            darkOptics = {
+                                val optics = dark()
+                                if (optics.face.luminanceRollOff == 0f) optics
+                                else
+                                    optics.copy(
+                                        face =
+                                            optics.face.copy(
+                                                luminanceRollOff = floatingBarRollOff,
+                                            ),
+                                    )
+                            }
+                        },
+                )
+            }
         val appearance =
             rememberMaterialAppearance(
                 MaterialSurfaceRole.Control,
+                material = bar,
                 containerColor = colorScheme.surface,
                 contentColor = colorScheme.onSurface,
                 shape = shape,
@@ -94,16 +121,20 @@ public object BackdropFloatingBottomBarRenderer : FloatingBottomBarRenderer {
 
         val reduceTransparency = !BackgroundTransparencyEnabled
         val sourceBackdrop = LocalBackdrop.current?.backdrop
-        // The finite tab surface keeps its own contour inside the enlarged lens. Pixels
-        // outside that surface come from the page.
+        // Export the panel before its children. Only the selected glyphs need a second recording.
+        val panel =
+            if (sourceBackdrop != null) rememberLayerBackdrop(tileMode = TileMode.Decal) else null
         val tabsBackdrop =
             if (sourceBackdrop != null) rememberLayerBackdrop(tileMode = TileMode.Decal) else null
         val combinedBackdrop =
-            if (sourceBackdrop != null && tabsBackdrop != null) {
+            if (sourceBackdrop != null && panel != null && tabsBackdrop != null) {
                 rememberCombinedBackdrop(sourceBackdrop, tabsBackdrop)
             } else {
                 null
             }
+
+        fun GraphicsLayerScope.panelScale(progress: Float): Float =
+            lerp(1f, 1f + 16.dp.toPx() / size.width, progress)
 
         return object : FloatingBottomBarVisuals {
             override val hasSource: Boolean = sourceBackdrop != null
@@ -118,12 +149,11 @@ public object BackdropFloatingBottomBarRenderer : FloatingBottomBarRenderer {
                     materialBackdropSurface(
                         appearance,
                         shape,
+                        exportedBackdrop = panel,
                         observeInput = false,
                         layerBlock = {
-                            val progress = spatialPressFraction()
-                            val scale = lerp(1f, 1f + 16.dp.toPx() / size.width, progress)
-                            scaleX = scale
-                            scaleY = scale
+                            scaleX = panelScale(spatialPressFraction())
+                            scaleY = scaleX
                         },
                     )
             }
@@ -155,18 +185,10 @@ public object BackdropFloatingBottomBarRenderer : FloatingBottomBarRenderer {
                             source()
                             if (!reduceTransparency) {
                                 effects {
-                                    val progress = pressFraction()
-                                    if (indicatorEffects != null)
-                                        (indicatorEffects as BackdropIndicatorEffects).block(
-                                            this,
-                                            progress,
-                                        )
-                                    else
-                                        lens(
-                                            10.dp.toPx() * progress,
-                                            14.dp.toPx() * progress,
-                                            chromaticAberration = true,
-                                        )
+                                    val effects =
+                                        indicatorEffects as BackdropIndicatorEffects?
+                                            ?: presetIndicator
+                                    effects.block(this, pressFraction())
                                 }
                             }
                         }
@@ -238,43 +260,31 @@ public object BackdropFloatingBottomBarRenderer : FloatingBottomBarRenderer {
                 pressFraction: () -> Float,
                 tabContent: @Composable RowScope.() -> Unit,
             ) {
-                if (sourceBackdrop != null && tabsBackdrop != null)
+                if (panel != null && tabsBackdrop != null)
                     ProvideFloatingBottomBarTabScale(
                         scale = { lerp(1f, 1.2f, spatialPressFraction()) },
                     ) {
                         Row(
                             Modifier.clearAndSetSemantics {}
                                 .alpha(0f)
-                                // Record tabs in their row coordinates. The outer sway transform
-                                // carries their movement to the indicator without clipping the
-                                // recording or shifting the sampled tab pixels inside its bounds.
+                                // The lens samples the resting track, independent of the
+                                // panel's press scale. During sway keep the trailing end pinned
+                                // and extend the leading end by the panel displacement.
                                 .graphicsLayer {
-                                    translationX = panelOffset()
+                                    val sway = panelOffset()
+                                    translationX = sway
+                                    if (size.width > 0f) scaleX = 1f + 2f * abs(sway) / size.width
                                 }
                                 .layerBackdrop(tabsBackdrop)
-                                .drawBackdrop(backdrop = sourceBackdrop, shape = { shape }) {
-                                    val material = image {
-                                        source()
-                                        materialEffects(appearance)
-                                        clipSurface()
-                                    }
-                                    val lighting = appearance.style.interactionLighting!!.invoke()
-                                    group {
-                                        draw(material)
-                                        paintSurface(
-                                            compositingStrategy = CompositingStrategy.Auto,
-                                        ) {
-                                            drawRect(containerColor)
-                                        }
-                                        if (lighting is InteractionLighting.Config)
-                                            interactionLight(lighting)
-                                        // Capture the fixed contour over the tabs. The moving
-                                        // indicator samples its own environment.
-                                        materialHighlight(
-                                            appearance.style.highlight!!.invoke(),
-                                            opacityScale = pressFraction(),
-                                        )
-                                    }
+                                .drawBackdrop(backdrop = panel, shape = { shape }) {
+                                    // The lens sees the finite tab capsule, including its own
+                                    // contour. Reuse the panel pixels inside that contour.
+                                    source()
+                                    clipSurface()
+                                    materialHighlight(
+                                        appearance.style.highlight!!.invoke(),
+                                        opacityScale = pressFraction(),
+                                    )
                                 }
                                 .height(56.dp)
                                 .padding(horizontal = 4.dp)

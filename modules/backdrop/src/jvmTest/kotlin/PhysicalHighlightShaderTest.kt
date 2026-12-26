@@ -14,12 +14,42 @@ import kotlin.test.assertTrue
 import top.ltfan.m3x.backdrop.highlight.Highlight
 import top.ltfan.m3x.backdrop.highlight.bindBevelSpecular
 import top.ltfan.m3x.backdrop.highlight.bindHighlightLuminance
+import top.ltfan.m3x.backdrop.highlight.keyFillHighlightTileShader
 import top.ltfan.m3x.backdrop.highlight.physicalHighlightTileShader
 import top.ltfan.m3x.backdrop.internal.BoundaryGeometry
 import top.ltfan.m3x.backdrop.internal.bindBoundary
 import top.ltfan.m3x.backdrop.internal.shaderUniformCapacity
 
 class PhysicalHighlightShaderTest : PlatformGraphicsTest() {
+    @Test
+    fun keyFillCompilesWithBothSdfEncodings() {
+        val path =
+            Path().apply {
+                moveTo(0f, 0f)
+                lineTo(40f, 0f)
+                lineTo(20f, 12f)
+                lineTo(40f, 24f)
+                lineTo(0f, 24f)
+                close()
+            }
+        val boundary = BoundaryGeometry(Outline.Generic(path))
+        val capacity = shaderUniformCapacity(boundary.segmentCount)
+        for (validityMask in listOf(false, true)) {
+            RuntimeShader(
+                keyFillHighlightTileShader(
+                    boundary = boundary,
+                    segmentCapacity = capacity,
+                    segmentGroupSize = boundary.segmentGroupSize(capacity),
+                    certifiedNormalsOnly = false,
+                    useSdf = true,
+                    usesSdfValidityMask = validityMask,
+                    exclusionCount = 1,
+                    includeDiffuse = true,
+                ),
+            )
+        }
+    }
+
     @Test
     fun scalarDiffuseAndRoughnessAreIndependentOfBoundaryOrientation() {
         val boundary = BoundaryGeometry(Outline.Rectangle(Rect(0f, 0f, 5f, 1f)))
@@ -116,7 +146,7 @@ class PhysicalHighlightShaderTest : PlatformGraphicsTest() {
                     )
                     .replace(
                         "return shadeAt(coord);",
-                        "float4 sample = signedNearestBoundaryForHighlight(p); return half4(sample.x >= 0.0 ? 1.0 : 0.0, 0.0, 0.0, 1.0);",
+                        "float4 boundarySample = signedNearestBoundaryForHighlight(p); return half4(boundarySample.x >= 0.0 ? 1.0 : 0.0, 0.0, 0.0, 1.0);",
                     )
             val shader = RuntimeShader(source)
             boundary.bindBoundary(shader, capacity, group)

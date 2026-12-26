@@ -447,10 +447,14 @@ return encodeBevel((bandSum + linearBase * max(bandInside - bandCovered, 0.0)) /
                             """
                                 .trimIndent()
                         } else ""
-                } else
-                    "direct = shadeProjectedReflection(p, outward, widthSlope, bandWidth, distance, " +
-                        "coveredStart, coveredEnd, reflectance, linearBase, direct, untagged, highlightOpacity);"
-            "if (!noReflection) { $shadingShader }"
+                } else {
+                    ProjectedReflectionCallShader
+                }
+            """
+if (!noReflection) {
+  $shadingShader
+}
+"""
         } else ""
     return """
 // Stable tangent samples and signed-distance Lipschitz bound their distance from the center.
@@ -495,348 +499,360 @@ return encodeBevel(direct, untagged);
 @Language("AGSL")
 private const val FullReflectionFootprintShader =
     """
-struct FootprintGeometry {
-  float2 point;
-  float2 outward;
-  float2 slope;
-  float bandWidth;
-  float distance;
-  float reflectance;
-};
-bool sameFootprintOptics(FootprintGeometry first, FootprintGeometry second) {
-  return first.outward.x == second.outward.x && first.outward.y == second.outward.y &&
-      first.slope.x == second.slope.x && first.slope.y == second.slope.y &&
-      first.bandWidth == second.bandWidth && first.reflectance == second.reflectance;
-}
-FootprintGeometry footprintGeometry(float2 point) {
-  float4 nearest = signedNearestBoundaryForHighlight(point);
-  float2 outward = nearest.yz;
-  float localWidth = width * contourWidthScale(outward);
-  float signedDistance = nearest.x;
-  float reflectance = 1.0;
-  return FootprintGeometry(point, outward, widthGradient(point, outward, localWidth),
-      localWidth, signedDistance, reflectance);
-}
-bool footprintCanReflect(FootprintGeometry geometry, float2 center, float margin) {
-  if (geometry.bandWidth <= 0.0) return false;
-  float distance = geometry.distance - dot(center - geometry.point, geometry.outward);
-  float radius = 0.5 * (abs(geometry.outward.x) + abs(geometry.outward.y)) + margin;
-  float low = max(0.0, distance - radius);
-  float high = min(geometry.bandWidth, distance + radius);
-  return low < high && bevelCanReflect(geometry.outward, geometry.slope, geometry.bandWidth, low, high);
-}
-float3 reflectionFootprintPointWithOptics(float2 p, float2 outward, float distance, float depth, float4 optics) {
-  float2 point = p - outward * (depth - distance);
-  float3 reflected = reflect(float3(0.0, 0.0, -1.0), optics.xyz);
-  if (optics.w <= 0.000001 || reflected.z >= -0.000001) return float3(0.0);
-  float2 offset = reflected.xy * (-optics.w / reflected.z);
-  if (length(offset) >= reflectionDistance) return float3(0.0);
-  return float3(point + offset, 1.0);
-}
-struct FootprintIntegral {
-  float4 difference;
-  float tint;
-  float tintSquare;
-  float coverage;
-};
-FootprintIntegral shadeReflectionPatch(FootprintGeometry geometry, float2 size, float4 base, bool untagged) {
-  float2 p = geometry.point;
-  float2 outward = geometry.outward;
-  if (dot(outward, outward) < 0.5) {
-    float inside = containsPoint(p) ? 1.0 : 0.0;
-    return FootprintIntegral(float4(0.0), 0.0, 0.0, inside);
-  }
-  float footprint = 0.5 * dot(abs(outward), size);
-  float inside = 1.0 - projectedFootprintCdf(-geometry.distance, outward, size);
-  if (inside <= 0.0) return FootprintIntegral(float4(0.0), 0.0, 0.0, 0.0);
-  float low = max(0.0, geometry.distance - footprint);
-  float high = min(geometry.bandWidth, geometry.distance + footprint);
-  if (geometry.bandWidth <= 0.0 || low >= high ||
-      excludedAt(outward) ||
-      !bevelCanReflect(outward, geometry.slope, geometry.bandWidth, low, high)) {
-    return FootprintIntegral(float4(0.0), 0.0, 0.0, inside);
-  }
-  int node = 1;
-  int level = 0;
-  float span = high - low;
-  float lowParameter = profileParameter(low / geometry.bandWidth);
-  float highParameter = profileParameter(high / geometry.bandWidth);
-  float4 sum = float4(0.0);
-  float tint = 0.0;
-  float tintSquare = 0.0;
-  float2 tangent = float2(-outward.y, outward.x);
-  for (int i = 0; i < 128; ++i) {
-    if (node == 0) break;
-    float divisions = exp2(float(level));
-    float index = float(node) - divisions;
-    float2 parameters = mix(float2(lowParameter), float2(highParameter), float2(index, index + 1.0) / divisions);
-    float midpoint = (parameters.x + parameters.y) * 0.5;
-    float2 interval = geometry.bandWidth * float2(profilePosition(parameters.x), profilePosition(parameters.y));
-    if (index == 0.0) interval.x = low;
-    if (index + 1.0 == divisions) interval.y = high;
-    float middle = clamp(geometry.bandWidth * profilePosition(midpoint), interval.x, interval.y);
-    bool split = interval.y - interval.x > span / 8.0;
-    if (split && level < 12 && i + level + 3 < 128) {
-      node *= 2;
-      level += 1;
-      continue;
+    struct FootprintGeometry {
+      float2 point;
+      float2 outward;
+      float2 slope;
+      float bandWidth;
+      float distance;
+      float reflectance;
+    };
+    bool sameFootprintOptics(FootprintGeometry first, FootprintGeometry second) {
+      return first.outward.x == second.outward.x && first.outward.y == second.outward.y &&
+          first.slope.x == second.slope.x && first.slope.y == second.slope.y &&
+          first.bandWidth == second.bandWidth && first.reflectance == second.reflectance;
     }
-    float4 firstOptics = bevelOpticsWithProfile(outward, geometry.slope, geometry.bandWidth,
-        interval.x, profileAtParameter(parameters.x));
-    float4 optics = bevelOpticsWithProfile(outward, geometry.slope, geometry.bandWidth,
-        middle, profileAtParameter(midpoint));
-    float4 lastOptics = bevelOpticsWithProfile(outward, geometry.slope, geometry.bandWidth,
-        interval.y, profileAtParameter(parameters.y));
-    float3 first = reflectionFootprintPointWithOptics(p, outward, geometry.distance, interval.x, firstOptics);
-    float3 center = reflectionFootprintPointWithOptics(p, outward, geometry.distance, middle, optics);
-    float3 last = reflectionFootprintPointWithOptics(p, outward, geometry.distance, interval.y, lastOptics);
-    float valid = first.z + center.z + last.z;
-    if (interval.y - interval.x > span / 4096.0) {
-      if (valid > 0.0 && valid < 3.0) split = true;
-      if (valid == 0.0 && !split &&
-          bevelCanReflectAt(outward, geometry.slope, geometry.bandWidth, interval.x, interval.y,
-              parameters.x, parameters.y)) split = true;
-      if (valid == 3.0 &&
-          (length(first.xy - center.xy) > 0.5 || length(center.xy - last.xy) > 0.5 ||
-           length(first.xy + last.xy - 2.0 * center.xy) > 0.25)) split = true;
+    FootprintGeometry footprintGeometry(float2 point) {
+      float4 nearest = signedNearestBoundaryForHighlight(point);
+      float2 outward = nearest.yz;
+      float localWidth = width * contourWidthScale(outward);
+      float signedDistance = nearest.x;
+      float reflectance = 1.0;
+      return FootprintGeometry(point, outward, widthGradient(point, outward, localWidth),
+          localWidth, signedDistance, reflectance);
     }
-    if (split && level < 12 && i + level + 3 < 128) {
-      node *= 2;
-      level += 1;
-      continue;
+    bool footprintCanReflect(FootprintGeometry geometry, float2 center, float margin) {
+      if (geometry.bandWidth <= 0.0) return false;
+      float distance = geometry.distance - dot(center - geometry.point, geometry.outward);
+      float radius = 0.5 * (abs(geometry.outward.x) + abs(geometry.outward.y)) + margin;
+      float low = max(0.0, distance - radius);
+      float high = min(geometry.bandWidth, distance + radius);
+      return low < high && bevelCanReflect(geometry.outward, geometry.slope, geometry.bandWidth, low, high);
     }
-    float weight = projectedFootprintCdf(interval.y - geometry.distance, outward, size) -
-        projectedFootprintCdf(interval.x - geometry.distance, outward, size);
-    float2 tangentRange = footprintTangentRange(outward, middle - geometry.distance, size);
-    float2 point = p - outward * (middle - geometry.distance);
-    float3 lamps = sampleBevelLamps(optics.xyz, geometry.reflectance);
-    float4 direct = composeBevel(base, lamps, float3(0.0), float3(0.0), 0.0, 0.0, highlightOpacity);
-    float4 samples = float4(0.0);
-    for (int sample = 0; sample < 2; ++sample) {
-      float position = mix(tangentRange.x, tangentRange.y, (float(sample) + 0.5) * 0.5);
-      BevelReflection reflection = sampleBevelReflection(point + tangent * position, outward, optics,
-          geometry.reflectance, untagged);
-      samples += composeBevel(base, lamps, reflection.color, reflectedRadiance(reflection),
-          reflection.energy, reflection.tint, highlightOpacity) - direct;
-      tint += reflection.tint * (weight * 0.5);
-      tintSquare += reflection.tint * reflection.tint * (weight * 0.5);
+    float3 reflectionFootprintPointWithOptics(float2 p, float2 outward, float distance, float depth, float4 optics) {
+      float2 point = p - outward * (depth - distance);
+      float3 reflected = reflect(float3(0.0, 0.0, -1.0), optics.xyz);
+      if (optics.w <= 0.000001 || reflected.z >= -0.000001) return float3(0.0);
+      float2 offset = reflected.xy * (-optics.w / reflected.z);
+      if (length(offset) >= reflectionDistance) return float3(0.0);
+      return float3(point + offset, 1.0);
     }
-    sum += samples * (weight * 0.5);
-    for (int parent = 0; parent < 13; ++parent) {
-      if (node == 1) { node = 0; break; }
-      if (node == (node / 2) * 2) { node += 1; break; }
-      node /= 2;
-      level -= 1;
-    }
-  }
-  return FootprintIntegral(sum, tint, tintSquare, inside);
-}
-FootprintIntegral shadeChangedGeometry(float2 p, float2 outward, float4 base, bool untagged) {
-  float4 total = float4(0.0);
-  float tint = 0.0;
-  float tintSquare = 0.0;
-  float inside = 0.0;
-  int columns = abs(outward.y) >= abs(outward.x) ? 5 : 3;
-  int rows = abs(outward.y) >= abs(outward.x) ? 3 : 5;
-  float2 patchSize = 1.0 / float2(float(columns), float(rows));
-  for (int y = 0; y < 5; ++y) {
-    if (y >= rows) break;
-    for (int x = 0; x < 5; ++x) {
-      if (x >= columns) break;
-      float2 point = p + (float2(float(x), float(y)) + 0.5) * patchSize - 0.5;
-      FootprintIntegral patch = shadeReflectionPatch(footprintGeometry(point), patchSize, base, untagged);
-      total += patch.difference;
-      tint += patch.tint;
-      tintSquare += patch.tintSquare;
-      inside += patch.coverage;
-    }
-  }
-  return FootprintIntegral(total, tint, tintSquare, inside);
-}
-FootprintIntegral shadeReflectionFootprint(
-  float2 p, float2 outward, float2 widthSlope, float bandWidth, float distance,
-  float coveredStart, float coveredEnd, float4 base, bool untagged
-) {
-  int node = 1;
-  int level = 0;
-  float coveredLength = coveredEnd - coveredStart;
-  float4 sum = float4(0.0);
-  float tint = 0.0;
-  float tintSquare = 0.0;
-  float2 tangent = float2(-outward.y, outward.x);
-  float2 centerRange = pixelTangentRange(outward, 0.0);
-  FootprintGeometry geometryStart = footprintGeometry(p + tangent * centerRange.x);
-  FootprintGeometry geometryEnd = footprintGeometry(p + tangent * centerRange.y);
-  float2 nearPoint = p - outward * (coveredStart - distance);
-  float2 farPoint = p - outward * (coveredEnd - distance);
-  float2 nearNormal = nearestBoundaryForHighlight(nearPoint).yz;
-  float2 farNormal = nearestBoundaryForHighlight(farPoint).yz;
-  bool geometryChanges = dot(outward, geometryStart.outward) < 0.99 ||
-      dot(outward, geometryEnd.outward) < 0.99 || dot(outward, nearNormal) < 0.99 ||
-      dot(outward, farNormal) < 0.99;
-  bool slopeChanges = length(geometryStart.slope - widthSlope) > 0.05 ||
-      length(geometryEnd.slope - widthSlope) > 0.05;
-  for (int corner = 0; corner < 4; ++corner) {
-    float2 offset = float2(corner < 2 ? -0.5 : 0.5, (corner == 0 || corner == 2) ? -0.5 : 0.5);
-    float2 normal = nearestBoundaryForHighlight(p + offset).yz;
-    if (dot(outward, normal) < 0.99) geometryChanges = true;
-  }
-  if (geometryChanges || slopeChanges) return shadeChangedGeometry(p, outward, base, untagged);
-  FootprintGeometry geometry0 = footprintGeometry(p + tangent * mix(centerRange.x, centerRange.y, 0.125));
-  FootprintGeometry geometry1 = footprintGeometry(p + tangent * mix(centerRange.x, centerRange.y, 0.375));
-  FootprintGeometry geometry2 = footprintGeometry(p + tangent * mix(centerRange.x, centerRange.y, 0.625));
-  FootprintGeometry geometry3 = footprintGeometry(p + tangent * mix(centerRange.x, centerRange.y, 0.875));
-  if (dot(outward, geometry0.outward) < 0.99 || dot(outward, geometry1.outward) < 0.99 ||
-      dot(outward, geometry2.outward) < 0.99 || dot(outward, geometry3.outward) < 0.99) {
-    return shadeChangedGeometry(p, outward, base, untagged);
-  }
-  if (length(geometry0.slope - widthSlope) > 0.05 || length(geometry1.slope - widthSlope) > 0.05 ||
-      length(geometry2.slope - widthSlope) > 0.05 || length(geometry3.slope - widthSlope) > 0.05) {
-    return shadeChangedGeometry(p, outward, base, untagged);
-  }
-  bool sharedGeometry = (outward.x == 0.0 || outward.y == 0.0) &&
-      sameFootprintOptics(geometry0, geometry1) && sameFootprintOptics(geometry0, geometry2) &&
-      sameFootprintOptics(geometry0, geometry3);
-  float geometryMargin = 0.0000038146973 * max(geometryScale, max(abs(p.x), abs(p.y))) + 0.00001;
-  if (sharedGeometry && geometry0.bandWidth > 0.0) {
-    float4 centers = float4(
-        geometry0.distance - dot(p - geometry0.point, geometry0.outward),
-        geometry1.distance - dot(p - geometry1.point, geometry1.outward),
-        geometry2.distance - dot(p - geometry2.point, geometry2.outward),
-        geometry3.distance - dot(p - geometry3.point, geometry3.outward));
-    float radius = 0.5 * (abs(geometry0.outward.x) + abs(geometry0.outward.y)) + geometryMargin;
-    float low = max(0.0, min(min(centers.x, centers.y), min(centers.z, centers.w)) - radius);
-    float high = min(geometry0.bandWidth, max(max(centers.x, centers.y), max(centers.z, centers.w)) + radius);
-    if (low >= high || !bevelCanReflect(geometry0.outward, geometry0.slope, geometry0.bandWidth, low, high)) {
-      return FootprintIntegral(float4(0.0), 0.0, 0.0, 1.0 - projectedPixelCdf(-distance, outward));
-    }
-  }
-  if (!sharedGeometry && !footprintCanReflect(geometry0, p, geometryMargin) &&
-      !footprintCanReflect(geometry1, p, geometryMargin) &&
-      !footprintCanReflect(geometry2, p, geometryMargin) &&
-      !footprintCanReflect(geometry3, p, geometryMargin)) {
-    return FootprintIntegral(float4(0.0), 0.0, 0.0, 1.0 - projectedPixelCdf(-distance, outward));
-  }
-  float lowParameter = profileParameter(coveredStart / bandWidth);
-  float highParameter = profileParameter(coveredEnd / bandWidth);
-  for (int i = 0; i < 128; ++i) {
-    if (node == 0) break;
-    float divisions = exp2(float(level));
-    float index = float(node) - divisions;
-    float2 parameters = mix(float2(lowParameter), float2(highParameter), float2(index, index + 1.0) / divisions);
-    float midpoint = (parameters.x + parameters.y) * 0.5;
-    float2 interval = bandWidth * float2(profilePosition(parameters.x), profilePosition(parameters.y));
-    if (index == 0.0) interval.x = coveredStart;
-    if (index + 1.0 == divisions) interval.y = coveredEnd;
-    float middle = clamp(bandWidth * profilePosition(midpoint), interval.x, interval.y);
-    bool split = interval.y - interval.x > coveredLength / 8.0;
-    if (split && level < 12 && i + level + 3 < 128) {
-      node *= 2;
-      level += 1;
-      continue;
-    }
-    float4 firstOptics = bevelOpticsWithProfile(outward, widthSlope, bandWidth,
-        interval.x, profileAtParameter(parameters.x));
-    float4 centerOptics = bevelOpticsWithProfile(outward, widthSlope, bandWidth,
-        middle, profileAtParameter(midpoint));
-    float4 lastOptics = bevelOpticsWithProfile(outward, widthSlope, bandWidth,
-        interval.y, profileAtParameter(parameters.y));
-    float3 first = reflectionFootprintPointWithOptics(p, outward, distance, interval.x, firstOptics);
-    float3 center = reflectionFootprintPointWithOptics(p, outward, distance, middle, centerOptics);
-    float3 last = reflectionFootprintPointWithOptics(p, outward, distance, interval.y, lastOptics);
-    float valid = first.z + center.z + last.z;
-    if (interval.y - interval.x > coveredLength / 4096.0) {
-      if (valid > 0.0 && valid < 3.0) split = true;
-      if (valid == 0.0 && !split &&
-          bevelCanReflectAt(outward, widthSlope, bandWidth, interval.x, interval.y,
-              parameters.x, parameters.y)) split = true;
-      if (valid == 3.0 &&
-          (length(first.xy - center.xy) > 0.25 || length(center.xy - last.xy) > 0.25 ||
-           length(first.xy + last.xy - 2.0 * center.xy) > 0.125)) split = true;
-    }
-    if (split && level < 12 && i + level + 3 < 128) {
-      node *= 2;
-      level += 1;
-      continue;
-    }
-    float weight = projectedPixelCdf(interval.y - distance, outward) -
-        projectedPixelCdf(interval.x - distance, outward);
-    float2 tangentRange = pixelTangentRange(outward, middle - distance);
-    float2 point = p - outward * (middle - distance);
-    float4 tangentSum = float4(0.0);
-    for (int sample = 0; sample < 4; ++sample) {
-      float position = mix(tangentRange.x, tangentRange.y, (float(sample) + 0.5) / 4.0);
-      float2 samplePoint = point + tangent * position;
-      FootprintGeometry local = geometry0;
-      if (sample == 1) local = geometry1;
-      if (sample == 2) local = geometry2;
-      if (sample == 3) local = geometry3;
-      float localDistance = local.distance - dot(samplePoint - local.point, local.outward);
-      if (local.bandWidth > 0.0 && localDistance >= 0.0 && localDistance < local.bandWidth &&
-          !excludedAt(local.outward)) {
-        float4 optics = bevelOptics(local.outward, local.slope, local.bandWidth, localDistance);
-        float3 lamps = sampleBevelLamps(optics.xyz, local.reflectance);
-        BevelReflection reflection = sampleBevelReflection(samplePoint, local.outward, optics, local.reflectance, untagged);
-        tangentSum += composeBevel(base, lamps, reflection.color, reflectedRadiance(reflection),
-            reflection.energy, reflection.tint, highlightOpacity) -
-            composeBevel(base, lamps, float3(0.0), float3(0.0), 0.0, 0.0, highlightOpacity);
-        tint += reflection.tint * (weight / 4.0);
-        tintSquare += reflection.tint * reflection.tint * (weight / 4.0);
+    struct FootprintIntegral {
+      float4 difference;
+      float tint;
+      float tintSquare;
+      float coverage;
+    };
+    FootprintIntegral shadeReflectionPatch(FootprintGeometry geometry, float2 size, float4 base, bool untagged) {
+      float2 p = geometry.point;
+      float2 outward = geometry.outward;
+      if (dot(outward, outward) < 0.5) {
+        float inside = containsPoint(p) ? 1.0 : 0.0;
+        return FootprintIntegral(float4(0.0), 0.0, 0.0, inside);
       }
-    }
-    sum += tangentSum * (weight / 4.0);
-    for (int parent = 0; parent < 13; ++parent) {
-      if (node == 1) {
-        node = 0;
-        break;
+      float footprint = 0.5 * dot(abs(outward), size);
+      float inside = 1.0 - projectedFootprintCdf(-geometry.distance, outward, size);
+      if (inside <= 0.0) return FootprintIntegral(float4(0.0), 0.0, 0.0, 0.0);
+      float low = max(0.0, geometry.distance - footprint);
+      float high = min(geometry.bandWidth, geometry.distance + footprint);
+      if (geometry.bandWidth <= 0.0 || low >= high ||
+          excludedAt(outward) ||
+          !bevelCanReflect(outward, geometry.slope, geometry.bandWidth, low, high)) {
+        return FootprintIntegral(float4(0.0), 0.0, 0.0, inside);
       }
-      if (node == (node / 2) * 2) {
-        node += 1;
-        break;
+      int node = 1;
+      int level = 0;
+      float span = high - low;
+      float lowParameter = profileParameter(low / geometry.bandWidth);
+      float highParameter = profileParameter(high / geometry.bandWidth);
+      float4 sum = float4(0.0);
+      float tint = 0.0;
+      float tintSquare = 0.0;
+      float2 tangent = float2(-outward.y, outward.x);
+      for (int i = 0; i < 128; ++i) {
+        if (node == 0) break;
+        float divisions = exp2(float(level));
+        float index = float(node) - divisions;
+        float2 parameters = mix(float2(lowParameter), float2(highParameter), float2(index, index + 1.0) / divisions);
+        float midpoint = (parameters.x + parameters.y) * 0.5;
+        float2 interval = geometry.bandWidth * float2(profilePosition(parameters.x), profilePosition(parameters.y));
+        if (index == 0.0) interval.x = low;
+        if (index + 1.0 == divisions) interval.y = high;
+        float middle = clamp(geometry.bandWidth * profilePosition(midpoint), interval.x, interval.y);
+        bool split = interval.y - interval.x > span / 8.0;
+        if (split && level < 12 && i + level + 3 < 128) {
+          node *= 2;
+          level += 1;
+          continue;
+        }
+        float4 firstOptics = bevelOpticsWithProfile(outward, geometry.slope, geometry.bandWidth,
+            interval.x, profileAtParameter(parameters.x));
+        float4 optics = bevelOpticsWithProfile(outward, geometry.slope, geometry.bandWidth,
+            middle, profileAtParameter(midpoint));
+        float4 lastOptics = bevelOpticsWithProfile(outward, geometry.slope, geometry.bandWidth,
+            interval.y, profileAtParameter(parameters.y));
+        float3 first = reflectionFootprintPointWithOptics(p, outward, geometry.distance, interval.x, firstOptics);
+        float3 center = reflectionFootprintPointWithOptics(p, outward, geometry.distance, middle, optics);
+        float3 last = reflectionFootprintPointWithOptics(p, outward, geometry.distance, interval.y, lastOptics);
+        float valid = first.z + center.z + last.z;
+        if (interval.y - interval.x > span / 4096.0) {
+          if (valid > 0.0 && valid < 3.0) split = true;
+          if (valid == 0.0 && !split &&
+              bevelCanReflectAt(outward, geometry.slope, geometry.bandWidth, interval.x, interval.y,
+                  parameters.x, parameters.y)) split = true;
+          if (valid == 3.0 &&
+              (length(first.xy - center.xy) > 0.5 || length(center.xy - last.xy) > 0.5 ||
+               length(first.xy + last.xy - 2.0 * center.xy) > 0.25)) split = true;
+        }
+        if (split && level < 12 && i + level + 3 < 128) {
+          node *= 2;
+          level += 1;
+          continue;
+        }
+        float weight = projectedFootprintCdf(interval.y - geometry.distance, outward, size) -
+            projectedFootprintCdf(interval.x - geometry.distance, outward, size);
+        float2 tangentRange = footprintTangentRange(outward, middle - geometry.distance, size);
+        float2 point = p - outward * (middle - geometry.distance);
+        float3 lamps = sampleBevelLamps(optics.xyz, geometry.reflectance);
+        float4 direct = composeBevel(base, lamps, float3(0.0), float3(0.0), 0.0, 0.0, highlightOpacity);
+        float4 samples = float4(0.0);
+        for (int sampleIndex = 0; sampleIndex < 2; ++sampleIndex) {
+          float position = mix(tangentRange.x, tangentRange.y, (float(sampleIndex) + 0.5) * 0.5);
+          BevelReflection reflection = sampleBevelReflection(point + tangent * position, outward, optics,
+              geometry.reflectance, untagged);
+          samples += composeBevel(base, lamps, reflection.color, reflectedRadiance(reflection),
+              reflection.energy, reflection.tint, highlightOpacity) - direct;
+          tint += reflection.tint * (weight * 0.5);
+          tintSquare += reflection.tint * reflection.tint * (weight * 0.5);
+        }
+        sum += samples * (weight * 0.5);
+        for (int parent = 0; parent < 13; ++parent) {
+          if (node == 1) { node = 0; break; }
+          if (node == (node / 2) * 2) { node += 1; break; }
+          node /= 2;
+          level -= 1;
+        }
       }
-      node /= 2;
-      level -= 1;
+      return FootprintIntegral(sum, tint, tintSquare, inside);
     }
-  }
-  float interiorWeight = 1.0 - projectedPixelCdf(-distance, outward);
-  return FootprintIntegral(sum, tint, tintSquare, interiorWeight);
-}
-"""
+    FootprintIntegral shadeChangedGeometry(float2 p, float2 outward, float4 base, bool untagged) {
+      float4 total = float4(0.0);
+      float tint = 0.0;
+      float tintSquare = 0.0;
+      float inside = 0.0;
+      int columns = abs(outward.y) >= abs(outward.x) ? 5 : 3;
+      int rows = abs(outward.y) >= abs(outward.x) ? 3 : 5;
+      float2 patchSize = 1.0 / float2(float(columns), float(rows));
+      for (int y = 0; y < 5; ++y) {
+        if (y >= rows) break;
+        for (int x = 0; x < 5; ++x) {
+          if (x >= columns) break;
+          float2 point = p + (float2(float(x), float(y)) + 0.5) * patchSize - 0.5;
+          FootprintIntegral patch = shadeReflectionPatch(footprintGeometry(point), patchSize, base, untagged);
+          total += patch.difference;
+          tint += patch.tint;
+          tintSquare += patch.tintSquare;
+          inside += patch.coverage;
+        }
+      }
+      return FootprintIntegral(total, tint, tintSquare, inside);
+    }
+    FootprintIntegral shadeReflectionFootprint(
+      float2 p, float2 outward, float2 widthSlope, float bandWidth, float distance,
+      float coveredStart, float coveredEnd, float4 base, bool untagged
+    ) {
+      int node = 1;
+      int level = 0;
+      float coveredLength = coveredEnd - coveredStart;
+      float4 sum = float4(0.0);
+      float tint = 0.0;
+      float tintSquare = 0.0;
+      float2 tangent = float2(-outward.y, outward.x);
+      float2 centerRange = pixelTangentRange(outward, 0.0);
+      FootprintGeometry geometryStart = footprintGeometry(p + tangent * centerRange.x);
+      FootprintGeometry geometryEnd = footprintGeometry(p + tangent * centerRange.y);
+      float2 nearPoint = p - outward * (coveredStart - distance);
+      float2 farPoint = p - outward * (coveredEnd - distance);
+      float2 nearNormal = nearestBoundaryForHighlight(nearPoint).yz;
+      float2 farNormal = nearestBoundaryForHighlight(farPoint).yz;
+      bool geometryChanges = dot(outward, geometryStart.outward) < 0.99 ||
+          dot(outward, geometryEnd.outward) < 0.99 || dot(outward, nearNormal) < 0.99 ||
+          dot(outward, farNormal) < 0.99;
+      bool slopeChanges = length(geometryStart.slope - widthSlope) > 0.05 ||
+          length(geometryEnd.slope - widthSlope) > 0.05;
+      for (int corner = 0; corner < 4; ++corner) {
+        float2 offset = float2(corner < 2 ? -0.5 : 0.5, (corner == 0 || corner == 2) ? -0.5 : 0.5);
+        float2 normal = nearestBoundaryForHighlight(p + offset).yz;
+        if (dot(outward, normal) < 0.99) geometryChanges = true;
+      }
+      if (geometryChanges || slopeChanges) return shadeChangedGeometry(p, outward, base, untagged);
+      FootprintGeometry geometry0 = footprintGeometry(p + tangent * mix(centerRange.x, centerRange.y, 0.125));
+      FootprintGeometry geometry1 = footprintGeometry(p + tangent * mix(centerRange.x, centerRange.y, 0.375));
+      FootprintGeometry geometry2 = footprintGeometry(p + tangent * mix(centerRange.x, centerRange.y, 0.625));
+      FootprintGeometry geometry3 = footprintGeometry(p + tangent * mix(centerRange.x, centerRange.y, 0.875));
+      if (dot(outward, geometry0.outward) < 0.99 || dot(outward, geometry1.outward) < 0.99 ||
+          dot(outward, geometry2.outward) < 0.99 || dot(outward, geometry3.outward) < 0.99) {
+        return shadeChangedGeometry(p, outward, base, untagged);
+      }
+      if (length(geometry0.slope - widthSlope) > 0.05 || length(geometry1.slope - widthSlope) > 0.05 ||
+          length(geometry2.slope - widthSlope) > 0.05 || length(geometry3.slope - widthSlope) > 0.05) {
+        return shadeChangedGeometry(p, outward, base, untagged);
+      }
+      bool sharedGeometry = (outward.x == 0.0 || outward.y == 0.0) &&
+          sameFootprintOptics(geometry0, geometry1) && sameFootprintOptics(geometry0, geometry2) &&
+          sameFootprintOptics(geometry0, geometry3);
+      float geometryMargin = 0.0000038146973 * max(geometryScale, max(abs(p.x), abs(p.y))) + 0.00001;
+      if (sharedGeometry && geometry0.bandWidth > 0.0) {
+        float4 centers = float4(
+            geometry0.distance - dot(p - geometry0.point, geometry0.outward),
+            geometry1.distance - dot(p - geometry1.point, geometry1.outward),
+            geometry2.distance - dot(p - geometry2.point, geometry2.outward),
+            geometry3.distance - dot(p - geometry3.point, geometry3.outward));
+        float radius = 0.5 * (abs(geometry0.outward.x) + abs(geometry0.outward.y)) + geometryMargin;
+        float low = max(0.0, min(min(centers.x, centers.y), min(centers.z, centers.w)) - radius);
+        float high = min(geometry0.bandWidth, max(max(centers.x, centers.y), max(centers.z, centers.w)) + radius);
+        if (low >= high || !bevelCanReflect(geometry0.outward, geometry0.slope, geometry0.bandWidth, low, high)) {
+          return FootprintIntegral(float4(0.0), 0.0, 0.0, 1.0 - projectedPixelCdf(-distance, outward));
+        }
+      }
+      if (!sharedGeometry && !footprintCanReflect(geometry0, p, geometryMargin) &&
+          !footprintCanReflect(geometry1, p, geometryMargin) &&
+          !footprintCanReflect(geometry2, p, geometryMargin) &&
+          !footprintCanReflect(geometry3, p, geometryMargin)) {
+        return FootprintIntegral(float4(0.0), 0.0, 0.0, 1.0 - projectedPixelCdf(-distance, outward));
+      }
+      float lowParameter = profileParameter(coveredStart / bandWidth);
+      float highParameter = profileParameter(coveredEnd / bandWidth);
+      for (int i = 0; i < 128; ++i) {
+        if (node == 0) break;
+        float divisions = exp2(float(level));
+        float index = float(node) - divisions;
+        float2 parameters = mix(float2(lowParameter), float2(highParameter), float2(index, index + 1.0) / divisions);
+        float midpoint = (parameters.x + parameters.y) * 0.5;
+        float2 interval = bandWidth * float2(profilePosition(parameters.x), profilePosition(parameters.y));
+        if (index == 0.0) interval.x = coveredStart;
+        if (index + 1.0 == divisions) interval.y = coveredEnd;
+        float middle = clamp(bandWidth * profilePosition(midpoint), interval.x, interval.y);
+        bool split = interval.y - interval.x > coveredLength / 8.0;
+        if (split && level < 12 && i + level + 3 < 128) {
+          node *= 2;
+          level += 1;
+          continue;
+        }
+        float4 firstOptics = bevelOpticsWithProfile(outward, widthSlope, bandWidth,
+            interval.x, profileAtParameter(parameters.x));
+        float4 centerOptics = bevelOpticsWithProfile(outward, widthSlope, bandWidth,
+            middle, profileAtParameter(midpoint));
+        float4 lastOptics = bevelOpticsWithProfile(outward, widthSlope, bandWidth,
+            interval.y, profileAtParameter(parameters.y));
+        float3 first = reflectionFootprintPointWithOptics(p, outward, distance, interval.x, firstOptics);
+        float3 center = reflectionFootprintPointWithOptics(p, outward, distance, middle, centerOptics);
+        float3 last = reflectionFootprintPointWithOptics(p, outward, distance, interval.y, lastOptics);
+        float valid = first.z + center.z + last.z;
+        if (interval.y - interval.x > coveredLength / 4096.0) {
+          if (valid > 0.0 && valid < 3.0) split = true;
+          if (valid == 0.0 && !split &&
+              bevelCanReflectAt(outward, widthSlope, bandWidth, interval.x, interval.y,
+                  parameters.x, parameters.y)) split = true;
+          if (valid == 3.0 &&
+              (length(first.xy - center.xy) > 0.25 || length(center.xy - last.xy) > 0.25 ||
+               length(first.xy + last.xy - 2.0 * center.xy) > 0.125)) split = true;
+        }
+        if (split && level < 12 && i + level + 3 < 128) {
+          node *= 2;
+          level += 1;
+          continue;
+        }
+        float weight = projectedPixelCdf(interval.y - distance, outward) -
+            projectedPixelCdf(interval.x - distance, outward);
+        float2 tangentRange = pixelTangentRange(outward, middle - distance);
+        float2 point = p - outward * (middle - distance);
+        float4 tangentSum = float4(0.0);
+        for (int sampleIndex = 0; sampleIndex < 4; ++sampleIndex) {
+          float position = mix(tangentRange.x, tangentRange.y, (float(sampleIndex) + 0.5) / 4.0);
+          float2 samplePoint = point + tangent * position;
+          FootprintGeometry local = geometry0;
+          if (sampleIndex == 1) local = geometry1;
+          if (sampleIndex == 2) local = geometry2;
+          if (sampleIndex == 3) local = geometry3;
+          float localDistance = local.distance - dot(samplePoint - local.point, local.outward);
+          if (local.bandWidth > 0.0 && localDistance >= 0.0 && localDistance < local.bandWidth &&
+              !excludedAt(local.outward)) {
+            float4 optics = bevelOptics(local.outward, local.slope, local.bandWidth, localDistance);
+            float3 lamps = sampleBevelLamps(optics.xyz, local.reflectance);
+            BevelReflection reflection = sampleBevelReflection(samplePoint, local.outward, optics, local.reflectance, untagged);
+            tangentSum += composeBevel(base, lamps, reflection.color, reflectedRadiance(reflection),
+                reflection.energy, reflection.tint, highlightOpacity) -
+                composeBevel(base, lamps, float3(0.0), float3(0.0), 0.0, 0.0, highlightOpacity);
+            tint += reflection.tint * (weight / 4.0);
+            tintSquare += reflection.tint * reflection.tint * (weight / 4.0);
+          }
+        }
+        sum += tangentSum * (weight / 4.0);
+        for (int parent = 0; parent < 13; ++parent) {
+          if (node == 1) {
+            node = 0;
+            break;
+          }
+          if (node == (node / 2) * 2) {
+            node += 1;
+            break;
+          }
+          node /= 2;
+          level -= 1;
+        }
+      }
+      float interiorWeight = 1.0 - projectedPixelCdf(-distance, outward);
+      return FootprintIntegral(sum, tint, tintSquare, interiorWeight);
+    }
+    """
+        .trimIndent()
+
+@Language("AGSL")
+private const val ProjectedReflectionCallShader =
+    """
+    direct = shadeProjectedReflection(
+      p, outward, widthSlope, bandWidth, distance, coveredStart, coveredEnd,
+      reflectance, linearBase, direct, untagged, highlightOpacity
+    );
+    """
+        .trimIndent()
 
 @Language("AGSL")
 private const val FullReflectionCompositionShader =
     """
-FootprintIntegral reflected = shadeReflectionFootprint(p, outward, widthSlope, bandWidth, distance,
-    coveredStart, coveredEnd, linearBase, untagged);
-float4 result = direct + reflected.difference / max(reflected.coverage, 0.000001);
-float baseLevel = luminance(linearBase.rgb / max(linearBase.a, 0.000001));
-float premultipliedLevel = luminance(result.rgb);
-float limit = max(luminance(linearBase.rgb), 0.0) + maximumLuminanceGain * highlightOpacity;
-if (premultipliedLevel > limit + 0.000001) {
-  float3 chroma = result.rgb - premultipliedLevel;
-  float peak = max(maxChannel(result.rgb), max(1.0, maxChannel(linearBase.rgb / max(linearBase.a, 0.000001))) * result.a);
-  float scale = clamp(min(gamutScale(chroma.r, limit, peak),
-      min(gamutScale(chroma.g, limit, peak), gamutScale(chroma.b, limit, peak))), 0.0, 1.0);
-  result.rgb = float3(limit) + chroma * scale;
-}
-float meanTint = reflected.tint / max(reflected.coverage, 0.000001);
-float pale = smoothstep(0.65, 0.9, baseLevel);
-if (pale > 0.0 && meanTint > 0.0 && result.a > 0.0) {
-  float meanSquare = reflected.tintSquare / max(reflected.coverage, 0.000001);
-  // Preserve sparse reflection hue on pale surfaces without changing luminance.
-  float tintGain = mix(1.0, min(meanSquare / (meanTint * meanTint), 6.0), pale);
-  float3 lampColor = direct.rgb / max(direct.a, 0.000001);
-  float3 color = result.rgb / result.a;
-  float level = luminance(color);
-  float3 lampChroma = lampColor - luminance(lampColor);
-  float3 chroma = lampChroma + (color - level - lampChroma) * tintGain;
-  float peak = max(maxChannel(color), max(1.0, maxChannel(linearBase.rgb / max(linearBase.a, 0.000001))));
-  float scale = clamp(min(gamutScale(chroma.r, level, peak),
-      min(gamutScale(chroma.g, level, peak), gamutScale(chroma.b, level, peak))), 0.0, 1.0);
-  result.rgb = (float3(level) + chroma * scale) * result.a;
-}
-direct = result;
-"""
+    FootprintIntegral reflected = shadeReflectionFootprint(p, outward, widthSlope, bandWidth, distance,
+        coveredStart, coveredEnd, linearBase, untagged);
+    float4 result = direct + reflected.difference / max(reflected.coverage, 0.000001);
+    float baseLevel = luminance(linearBase.rgb / max(linearBase.a, 0.000001));
+    float premultipliedLevel = luminance(result.rgb);
+    float limit = max(luminance(linearBase.rgb), 0.0) + maximumLuminanceGain * highlightOpacity;
+    if (premultipliedLevel > limit + 0.000001) {
+      float3 chroma = result.rgb - premultipliedLevel;
+      float peak = max(maxChannel(result.rgb), max(1.0, maxChannel(linearBase.rgb / max(linearBase.a, 0.000001))) * result.a);
+      float scale = clamp(min(gamutScale(chroma.r, limit, peak),
+          min(gamutScale(chroma.g, limit, peak), gamutScale(chroma.b, limit, peak))), 0.0, 1.0);
+      result.rgb = float3(limit) + chroma * scale;
+    }
+    float meanTint = reflected.tint / max(reflected.coverage, 0.000001);
+    float pale = smoothstep(0.65, 0.9, baseLevel);
+    if (pale > 0.0 && meanTint > 0.0 && result.a > 0.0) {
+      float meanSquare = reflected.tintSquare / max(reflected.coverage, 0.000001);
+      // Preserve sparse reflection hue on pale surfaces without changing luminance.
+      float tintGain = mix(1.0, min(meanSquare / (meanTint * meanTint), 6.0), pale);
+      float3 lampColor = direct.rgb / max(direct.a, 0.000001);
+      float3 color = result.rgb / result.a;
+      float level = luminance(color);
+      float3 lampChroma = lampColor - luminance(lampColor);
+      float3 chroma = lampChroma + (color - level - lampChroma) * tintGain;
+      float peak = max(maxChannel(color), max(1.0, maxChannel(linearBase.rgb / max(linearBase.a, 0.000001))));
+      float scale = clamp(min(gamutScale(chroma.r, level, peak),
+          min(gamutScale(chroma.g, level, peak), gamutScale(chroma.b, level, peak))), 0.0, 1.0);
+      result.rgb = (float3(level) + chroma * scale) * result.a;
+    }
+    direct = result;
+    """
+        .trimIndent()
 
 @Language("AGSL")
 private fun projectedReflectionFootprintShader(
@@ -1090,224 +1106,229 @@ float4 shadeProjectedReflection(float2 p, float2 outward, float2 widthSlope, flo
 @Language("AGSL")
 private const val PlaneEnvironmentContributionShader =
     """
-float3 view = float3(0.0, 0.0, -1.0);
-float3 reflected = reflect(view, normal);
-if (surfaceHeight > 0.000001 && reflected.z < -0.000001) {
-  float planeDistance = -surfaceHeight / reflected.z;
-  float2 offset = reflected.xy * planeDistance;
-  float travel = length(offset);
-  if (travel < reflectionDistance) {
-    float2 hit = p + offset;
-    bool outsideBounds =
-      hit.x < edgeBounds.x || hit.y < edgeBounds.y ||
-      hit.x > edgeBounds.z || hit.y > edgeBounds.w;
-    if (outsideBounds || !containsPoint(hit)) {
-      float2 source = hit + reflectionOrigin;
-      float4 environmentSample = float4(0.0);
-      if (source.x >= reflectionBounds.x && source.y >= reflectionBounds.y &&
-          source.x < reflectionBounds.z && source.y < reflectionBounds.w) {
-        environmentSample = environmentLinear(source, untagged);
-      }
-      float environmentAlpha = max(0.0, float(environmentSample.a));
-      if (environmentAlpha > 0.0) {
-        float3 environmentColor = environmentSample.rgb;
-        float fresnel = 0.04 + 0.96 * pow(1.0 - clamp(normal.z, 0.0, 1.0), 5.0);
-        float tail =
-          1.0 - smoothstep(reflectionDistance * 0.75, reflectionDistance, travel);
-        float3 average = environmentColor * (reflectance * tail);
-        float sourceLuminance = luminance(average);
-        reflection = average / max(sourceLuminance, 0.000001);
-        reflectedEnergy = sourceLuminance * environmentGain * fresnel;
-        tintWeight = reflectionTint * sqrt(clamp(maxChannel(average), 0.0, 1.0));
+    float3 view = float3(0.0, 0.0, -1.0);
+    float3 reflected = reflect(view, normal);
+    if (surfaceHeight > 0.000001 && reflected.z < -0.000001) {
+      float planeDistance = -surfaceHeight / reflected.z;
+      float2 offset = reflected.xy * planeDistance;
+      float travel = length(offset);
+      if (travel < reflectionDistance) {
+        float2 hit = p + offset;
+        bool outsideBounds =
+          hit.x < edgeBounds.x || hit.y < edgeBounds.y ||
+          hit.x > edgeBounds.z || hit.y > edgeBounds.w;
+        if (outsideBounds || !containsPoint(hit)) {
+          float2 source = hit + reflectionOrigin;
+          float4 environmentSample = float4(0.0);
+          if (source.x >= reflectionBounds.x && source.y >= reflectionBounds.y &&
+              source.x < reflectionBounds.z && source.y < reflectionBounds.w) {
+            environmentSample = environmentLinear(source, untagged);
+          }
+          float environmentAlpha = max(0.0, float(environmentSample.a));
+          if (environmentAlpha > 0.0) {
+            float3 environmentColor = environmentSample.rgb;
+            float fresnel = 0.04 + 0.96 * pow(1.0 - clamp(normal.z, 0.0, 1.0), 5.0);
+            float tail =
+              1.0 - smoothstep(reflectionDistance * 0.75, reflectionDistance, travel);
+            float3 average = environmentColor * (reflectance * tail);
+            float sourceLuminance = luminance(average);
+            reflection = average / max(sourceLuminance, 0.000001);
+            reflectedEnergy = sourceLuminance * environmentGain * fresnel;
+            tintWeight = reflectionTint * sqrt(clamp(maxChannel(average), 0.0, 1.0));
+          }
+        }
       }
     }
-  }
-}
-"""
+    """
+        .trimIndent()
 
 @Language("AGSL")
 private const val ParallelLightBandContributionShader =
     """
-float2 source = p + reflectionOrigin;
-if (source.x < reflectionBounds.x || source.y < reflectionBounds.y ||
-    source.x >= reflectionBounds.z || source.y >= reflectionBounds.w) {
-  return BevelReflection(float3(0.0), 0.0, 0.0);
-}
-float4 band = float4(destination.eval(source));
-if (band.a > 0.0 && reflectionDistance > 0.0) {
-  float3 linearBand = max(decodeHighlightColor(band.rgb / band.a, untagged), float3(0.0)) * band.a;
-  float amount = directionalLampResponse(normal, outward, reflectance);
-  float3 average = linearBand * amount;
-  float sourceLuminance = luminance(average);
-  reflection = average / max(sourceLuminance, 0.000001);
-  reflectedEnergy = sourceLuminance * environmentGain;
-  tintWeight = reflectionTint * sqrt(clamp(maxChannel(average), 0.0, 1.0));
-}
-"""
+    float2 source = p + reflectionOrigin;
+    if (source.x < reflectionBounds.x || source.y < reflectionBounds.y ||
+        source.x >= reflectionBounds.z || source.y >= reflectionBounds.w) {
+      return BevelReflection(float3(0.0), 0.0, 0.0);
+    }
+    float4 band = float4(destination.eval(source));
+    if (band.a > 0.0 && reflectionDistance > 0.0) {
+      float3 linearBand = max(decodeHighlightColor(band.rgb / band.a, untagged), float3(0.0)) * band.a;
+      float amount = directionalLampResponse(normal, outward, reflectance);
+      float3 average = linearBand * amount;
+      float sourceLuminance = luminance(average);
+      reflection = average / max(sourceLuminance, 0.000001);
+      reflectedEnergy = sourceLuminance * environmentGain;
+      tintWeight = reflectionTint * sqrt(clamp(maxChannel(average), 0.0, 1.0));
+    }
+    """
+        .trimIndent()
 
 @Language("AGSL")
 private const val ReflectionInputUniformsShader =
     """
-uniform shader destination;
-uniform float2 reflectionOrigin;
-uniform float4 reflectionBounds;
-uniform float highlightOpacity;
-"""
+    uniform shader destination;
+    uniform float2 reflectionOrigin;
+    uniform float4 reflectionBounds;
+    uniform float highlightOpacity;
+    """
+        .trimIndent()
 
 @Language("AGSL")
 private const val DestinationCompositionShader =
     """
-float gamutScale(float chroma, float level, float peak) {
-  if (chroma > 0.0) return (peak - level) / chroma;
-  if (chroma < 0.0) return level / -chroma;
-  return 1.0;
-}
-float softLimitGain(float gain, float limit) {
-  float knee = limit * 0.5;
-  float excess = max(gain - knee, 0.0);
-  return min(gain, knee) + knee * (excess / max(knee + excess, 0.000001));
-}
-float4 composeBevel(
-  float4 base, float3 lamps, float3 reflected, float3 reflectionLight,
-  float energy, float tint, float opacity
-) {
-  float lampLevel = luminance(lamps);
-  float added = lampLevel + energy;
-  if (added <= 0.0 && tint <= 0.0) return base;
-  float alpha = base.a;
-  float3 original = base.rgb / max(alpha, 0.000001);
-  float level = max(luminance(original), 0.0);
-  float basePeak = max(1.0, maxChannel(original));
-  // Reserve more of the SDR gamut for chroma on pale materials, where headroom is tight.
-  float lampFraction = mix(0.8, 0.32, smoothstep(0.65, 0.9, level));
-  float lampHeadroom = lampFraction * (basePeak - level) + max(lampLevel - 1.0, 0.0);
-  float lampLift = softLimitGain(lampLevel * 0.65, min(maximumLuminanceGain, max(lampHeadroom, 0.0)));
-  float lampScale = lampLift / max(lampLevel, 0.000001);
-  float lampTarget = level + lampLift;
-  float reflectedLevel = luminance(reflected);
-  // Match dim reflected color to the already-lit bevel without adding its brightness.
-  float tintScale = clamp(lampTarget / max(reflectedLevel, 0.000001), 1.0, 8.0);
-  float3 reflectedChroma = (reflected - reflectedLevel) * tintScale;
-  float3 chroma = mix(original - level, reflectedChroma, tint);
-  chroma += (lamps - lampLevel) * lampScale;
-  float peak = max(basePeak, level + max(added - 1.0, 0.0));
-  float headroom = max(peak - lampTarget, 0.0);
-  // Spend part of the remaining headroom on the positive channels of the reflected hue.
-  float chromaReserve = alpha * clamp(maxChannel(chroma), 0.0, headroom * 0.85);
-  float reflectionBudget = min(maximumLuminanceGain - lampLift, headroom - chromaReserve);
-  float reflectedLift = softLimitGain(energy, max(reflectionBudget, 0.0));
-  float target = lampTarget + reflectedLift;
-  float scale = clamp(min(gamutScale(chroma.r, target, peak),
-      min(gamutScale(chroma.g, target, peak), gamutScale(chroma.b, target, peak))), 0.0, 1.0);
-  float3 color = float3(target) + chroma * scale;
-  // A translucent surface also carries the light over its uncovered portion.
-  float3 emission = lamps * lampScale + reflectionLight * (reflectedLift / max(energy, 0.000001));
-  float glowAlpha = clamp(maxChannel(emission), 0.0, 1.0);
-  float4 result = float4(color * alpha + emission * (1.0 - alpha), alpha + glowAlpha * (1.0 - alpha));
-  return mix(base, result, opacity);
-}
-"""
+    float gamutScale(float chroma, float level, float peak) {
+      if (chroma > 0.0) return (peak - level) / chroma;
+      if (chroma < 0.0) return level / -chroma;
+      return 1.0;
+    }
+    float softLimitGain(float gain, float limit) {
+      float knee = limit * 0.5;
+      float excess = max(gain - knee, 0.0);
+      return min(gain, knee) + knee * (excess / max(knee + excess, 0.000001));
+    }
+    float4 composeBevel(
+      float4 base, float3 lamps, float3 reflected, float3 reflectionLight,
+      float energy, float tint, float opacity
+    ) {
+      float lampLevel = luminance(lamps);
+      float added = lampLevel + energy;
+      if (added <= 0.0 && tint <= 0.0) return base;
+      float alpha = base.a;
+      float3 original = base.rgb / max(alpha, 0.000001);
+      float level = max(luminance(original), 0.0);
+      float basePeak = max(1.0, maxChannel(original));
+      // Reserve more of the SDR gamut for chroma on pale materials, where headroom is tight.
+      float lampFraction = mix(0.8, 0.32, smoothstep(0.65, 0.9, level));
+      float lampHeadroom = lampFraction * (basePeak - level) + max(lampLevel - 1.0, 0.0);
+      float lampLift = softLimitGain(lampLevel * 0.65, min(maximumLuminanceGain, max(lampHeadroom, 0.0)));
+      float lampScale = lampLift / max(lampLevel, 0.000001);
+      float lampTarget = level + lampLift;
+      float reflectedLevel = luminance(reflected);
+      // Match dim reflected color to the already-lit bevel without adding its brightness.
+      float tintScale = clamp(lampTarget / max(reflectedLevel, 0.000001), 1.0, 8.0);
+      float3 reflectedChroma = (reflected - reflectedLevel) * tintScale;
+      float3 chroma = mix(original - level, reflectedChroma, tint);
+      chroma += (lamps - lampLevel) * lampScale;
+      float peak = max(basePeak, level + max(added - 1.0, 0.0));
+      float headroom = max(peak - lampTarget, 0.0);
+      // Spend part of the remaining headroom on the positive channels of the reflected hue.
+      float chromaReserve = alpha * clamp(maxChannel(chroma), 0.0, headroom * 0.85);
+      float reflectionBudget = min(maximumLuminanceGain - lampLift, headroom - chromaReserve);
+      float reflectedLift = softLimitGain(energy, max(reflectionBudget, 0.0));
+      float target = lampTarget + reflectedLift;
+      float scale = clamp(min(gamutScale(chroma.r, target, peak),
+          min(gamutScale(chroma.g, target, peak), gamutScale(chroma.b, target, peak))), 0.0, 1.0);
+      float3 color = float3(target) + chroma * scale;
+      // A translucent surface also carries the light over its uncovered portion.
+      float3 emission = lamps * lampScale + reflectionLight * (reflectedLift / max(energy, 0.000001));
+      float glowAlpha = clamp(maxChannel(emission), 0.0, 1.0);
+      float4 result = float4(color * alpha + emission * (1.0 - alpha), alpha + glowAlpha * (1.0 - alpha));
+      return mix(base, result, opacity);
+    }
+    """
+        .trimIndent()
 
 @Language("AGSL")
 private const val ContourColorSpreadShader =
     """
-uniform float contourColorSpread;
-float3 contourPlaneHit(float2 p, float4 optics) {
-  float3 ray = reflect(float3(0.0, 0.0, -1.0), optics.xyz);
-  if (optics.w <= 0.000001 || ray.z >= -0.000001) return float3(p, -1.0);
-  float2 offset = optics.w * ray.xy / -ray.z;
-  float travel = length(offset);
-  return float3(p + offset, travel < reflectionDistance ? travel : -1.0);
-}
-float4 contourSource(float2 hit, bool untagged) {
-  float2 source = hit + reflectionOrigin;
-  if (source.x < reflectionBounds.x || source.y < reflectionBounds.y ||
-      source.x >= reflectionBounds.z || source.y >= reflectionBounds.w) return float4(0.0);
-  if (hit.x >= edgeBounds.x && hit.x <= edgeBounds.z &&
-      hit.y >= edgeBounds.y && hit.y <= edgeBounds.w && containsPoint(hit)) return float4(0.0);
-  return environmentLinear(source, untagged);
-}
-float3 contourColor(float4 sample, float3 fallback) {
-  return sample.a > 0.000001 ? sample.rgb / sample.a : fallback;
-}
-float4 finishContourColorSpread(float2 p, float2 outward, float4 optics, float depth, float reflectance,
-    float4 base, float4 result, float lampLevel, float resolved, float integratedWeight,
-    float coverage, bool untagged, float opacity) {
-  float3 hit = contourPlaneHit(p, optics);
-  if (hit.z < 0.0) {
-    return resolved > 0.0
-        ? mix(result, composeBevel(base, sampleBevelLamps(optics.xyz, reflectance), float3(0.0),
-            float3(0.0), 0.0, 0.0, opacity), resolved)
-        : result;
-  }
-  float4 center = contourSource(hit.xy, untagged);
-  float fresnel = 0.04 + 0.96 * pow(1.0 - clamp(optics.z, 0.0, 1.0), 5.0);
-  float tail = 1.0 - smoothstep(reflectionDistance * 0.75, reflectionDistance, hit.z);
-  float weight = reflectance * tail;
-  if (resolved > 0.0) {
-    float3 average = center.rgb * weight;
-    float energy = luminance(average);
-    float tint = reflectionTint * sqrt(clamp(maxChannel(average), 0.0, 1.0));
-    float4 sharp = composeBevel(base, sampleBevelLamps(optics.xyz, reflectance),
-        average / max(energy, 0.000001), average * (environmentGain * fresnel),
-        energy * environmentGain * fresnel, tint, opacity);
-    result = mix(result, sharp, resolved);
-  }
-  if (result.a <= 0.000001) return result;
-  float2 reach = float2(-outward.y, outward.x) * contourColorSpread;
-  float3 core = contourColor(center, float3(0.0));
-  float3 farLeft = contourColor(contourSource(hit.xy - 2.0 * reach, untagged), core);
-  float3 farRight = contourColor(contourSource(hit.xy + 2.0 * reach, untagged), core);
-  // The median rejects one endpoint on a neighboring object without needing a reference image.
-  float leftLevel = luminance(farLeft);
-  float rightLevel = luminance(farRight);
-  float coreLevel = luminance(core);
-  float3 reference = core;
-  if (coreLevel < min(leftLevel, rightLevel)) reference = leftLevel <= rightLevel ? farLeft : farRight;
-  if (coreLevel > max(leftLevel, rightLevel)) reference = leftLevel >= rightLevel ? farLeft : farRight;
-  float3 contrast = (core - reference) * center.a;
-  float3 upper = max(contrast, 0.0);
-  float3 lower = min(contrast, 0.0);
-  for (int i = 1; i <= 2; ++i) {
-    float t = float(i) / 3.0;
-    float falloff = (1.0 - t * t) * (1.0 - t * t);
-    float4 left = contourSource(hit.xy - reach * t, untagged);
-    float4 right = contourSource(hit.xy + reach * t, untagged);
-    float3 a = (left.rgb - reference * left.a) * falloff;
-    float3 b = (right.rgb - reference * right.a) * falloff;
-    upper = max(upper, max(a, b));
-    lower = min(lower, min(a, b));
-  }
-  float3 shoulder = upper + lower - contrast;
-  if (maxChannel(abs(shoulder)) <= 0.000001) return result;
-  float shoulderLevel = luminance(shoulder);
-  float referenceLevel = max(luminance(reference), 0.25);
-  float lightScale = softLimitGain(referenceLevel * environmentGain * fresnel,
-      maximumLuminanceGain) / referenceLevel;
-  float3 chroma = shoulder - shoulderLevel;
-  float3 spread = float3(shoulderLevel * lightScale) + chroma * (0.15 * reflectionTint);
-  // The projected footprint already includes coverage and the travel falloff.
-  float influence = integratedWeight + coverage * weight;
-  // Keep the outermost silhouette from carrying a full-strength color shoulder.
-  float strength = mix(influence, weight, resolved) * smoothstep(0.12, 0.45, depth) *
-      opacity * base.a;
-  float3 delta = spread * strength;
-  float darkening = -luminance(delta);
-  if (darkening > 0.000001) {
-    // A dark reflection can replace existing reflected light while retaining the lamp-only floor.
-    float available = max(luminance(result.rgb) - lampLevel, 0.0);
-    delta *= min(1.0, available / darkening);
-  }
-  float3 color = max(result.rgb + delta, float3(0.0));
-  float limit = max(luminance(base.rgb), 0.0) + maximumLuminanceGain * opacity;
-  float level = luminance(color);
-  if (level > limit + 0.000001) {
-    float3 chroma = color - level;
-    float peak = max(maxChannel(color), result.a);
-    float scale = clamp(min(gamutScale(chroma.r, limit, peak),
-        min(gamutScale(chroma.g, limit, peak), gamutScale(chroma.b, limit, peak))), 0.0, 1.0);
-    color = float3(limit) + chroma * scale;
-  }
-  return float4(color, result.a);
-}
-"""
+    uniform float contourColorSpread;
+    float3 contourPlaneHit(float2 p, float4 optics) {
+      float3 ray = reflect(float3(0.0, 0.0, -1.0), optics.xyz);
+      if (optics.w <= 0.000001 || ray.z >= -0.000001) return float3(p, -1.0);
+      float2 offset = optics.w * ray.xy / -ray.z;
+      float travel = length(offset);
+      return float3(p + offset, travel < reflectionDistance ? travel : -1.0);
+    }
+    float4 contourSource(float2 hit, bool untagged) {
+      float2 source = hit + reflectionOrigin;
+      if (source.x < reflectionBounds.x || source.y < reflectionBounds.y ||
+          source.x >= reflectionBounds.z || source.y >= reflectionBounds.w) return float4(0.0);
+      if (hit.x >= edgeBounds.x && hit.x <= edgeBounds.z &&
+          hit.y >= edgeBounds.y && hit.y <= edgeBounds.w && containsPoint(hit)) return float4(0.0);
+      return environmentLinear(source, untagged);
+    }
+    float3 contourColor(float4 sampleColor, float3 fallback) {
+      return sampleColor.a > 0.000001 ? sampleColor.rgb / sampleColor.a : fallback;
+    }
+    float4 finishContourColorSpread(float2 p, float2 outward, float4 optics, float depth, float reflectance,
+        float4 base, float4 result, float lampLevel, float resolved, float integratedWeight,
+        float coverage, bool untagged, float opacity) {
+      float3 hit = contourPlaneHit(p, optics);
+      if (hit.z < 0.0) {
+        return resolved > 0.0
+            ? mix(result, composeBevel(base, sampleBevelLamps(optics.xyz, reflectance), float3(0.0),
+                float3(0.0), 0.0, 0.0, opacity), resolved)
+            : result;
+      }
+      float4 center = contourSource(hit.xy, untagged);
+      float fresnel = 0.04 + 0.96 * pow(1.0 - clamp(optics.z, 0.0, 1.0), 5.0);
+      float tail = 1.0 - smoothstep(reflectionDistance * 0.75, reflectionDistance, hit.z);
+      float weight = reflectance * tail;
+      if (resolved > 0.0) {
+        float3 average = center.rgb * weight;
+        float energy = luminance(average);
+        float tint = reflectionTint * sqrt(clamp(maxChannel(average), 0.0, 1.0));
+        float4 sharp = composeBevel(base, sampleBevelLamps(optics.xyz, reflectance),
+            average / max(energy, 0.000001), average * (environmentGain * fresnel),
+            energy * environmentGain * fresnel, tint, opacity);
+        result = mix(result, sharp, resolved);
+      }
+      if (result.a <= 0.000001) return result;
+      float2 reach = float2(-outward.y, outward.x) * contourColorSpread;
+      float3 core = contourColor(center, float3(0.0));
+      float3 farLeft = contourColor(contourSource(hit.xy - 2.0 * reach, untagged), core);
+      float3 farRight = contourColor(contourSource(hit.xy + 2.0 * reach, untagged), core);
+      // The median rejects one endpoint on a neighboring object without needing a reference image.
+      float leftLevel = luminance(farLeft);
+      float rightLevel = luminance(farRight);
+      float coreLevel = luminance(core);
+      float3 reference = core;
+      if (coreLevel < min(leftLevel, rightLevel)) reference = leftLevel <= rightLevel ? farLeft : farRight;
+      if (coreLevel > max(leftLevel, rightLevel)) reference = leftLevel >= rightLevel ? farLeft : farRight;
+      float3 contrast = (core - reference) * center.a;
+      float3 upper = max(contrast, 0.0);
+      float3 lower = min(contrast, 0.0);
+      for (int i = 1; i <= 2; ++i) {
+        float t = float(i) / 3.0;
+        float falloff = (1.0 - t * t) * (1.0 - t * t);
+        float4 left = contourSource(hit.xy - reach * t, untagged);
+        float4 right = contourSource(hit.xy + reach * t, untagged);
+        float3 a = (left.rgb - reference * left.a) * falloff;
+        float3 b = (right.rgb - reference * right.a) * falloff;
+        upper = max(upper, max(a, b));
+        lower = min(lower, min(a, b));
+      }
+      float3 shoulder = upper + lower - contrast;
+      if (maxChannel(abs(shoulder)) <= 0.000001) return result;
+      float shoulderLevel = luminance(shoulder);
+      float referenceLevel = max(luminance(reference), 0.25);
+      float lightScale = softLimitGain(referenceLevel * environmentGain * fresnel,
+          maximumLuminanceGain) / referenceLevel;
+      float3 chroma = shoulder - shoulderLevel;
+      float3 spread = float3(shoulderLevel * lightScale) + chroma * (0.15 * reflectionTint);
+      // The projected footprint already includes coverage and the travel falloff.
+      float influence = integratedWeight + coverage * weight;
+      // Keep the outermost silhouette from carrying a full-strength color shoulder.
+      float strength = mix(influence, weight, resolved) * smoothstep(0.12, 0.45, depth) *
+          opacity * base.a;
+      float3 delta = spread * strength;
+      float darkening = -luminance(delta);
+      if (darkening > 0.000001) {
+        // A dark reflection can replace existing reflected light while retaining the lamp-only floor.
+        float available = max(luminance(result.rgb) - lampLevel, 0.0);
+        delta *= min(1.0, available / darkening);
+      }
+      float3 color = max(result.rgb + delta, float3(0.0));
+      float limit = max(luminance(base.rgb), 0.0) + maximumLuminanceGain * opacity;
+      float level = luminance(color);
+      if (level > limit + 0.000001) {
+        float3 chroma = color - level;
+        float peak = max(maxChannel(color), result.a);
+        float scale = clamp(min(gamutScale(chroma.r, limit, peak),
+            min(gamutScale(chroma.g, limit, peak), gamutScale(chroma.b, limit, peak))), 0.0, 1.0);
+        color = float3(limit) + chroma * scale;
+      }
+      return float4(color, result.a);
+    }
+    """
+        .trimIndent()

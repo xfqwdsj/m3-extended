@@ -17,7 +17,11 @@ import top.ltfan.math.radians
 
 /** One or more ordered closed loops, filled using the non-zero winding rule. */
 @Immutable
-public class Contour(vararg loops: PathSegments) {
+public class Contour(
+    vararg loops: PathSegments,
+    /** Optional construction data describing this exact loop for direct distance evaluation. */
+    public val continuousBoundary: ContinuousBoundary? = null,
+) {
     public val loops: List<PathSegments> = loops.map { it.toList() }
 
     /** A conservative bounding box, including the control points of cubic segments. */
@@ -25,6 +29,7 @@ public class Contour(vararg loops: PathSegments) {
         lazy(LazyThreadSafetyMode.PUBLICATION) { calculateConservativeBounds(this.loops) }
 
     init {
+        require(continuousBoundary == null || loops.size == 1)
         require(this.loops.isNotEmpty()) { "A contour must contain at least one closed loop" }
         for (loop in this.loops) {
             require(loop.isNotEmpty()) { "A contour loop must contain at least one segment" }
@@ -68,18 +73,18 @@ public fun Contour.toPath(): Path =
     }
 
 private fun PathSegment.joins(next: PathSegment): Boolean {
-    val previousEnd = end
-    val start = next.start
+    (val previousEndX = x, val previousEndY = y) = end
+    (val startX = x, val startY = y) = next.start
     // The absolute floor and relative tolerance account for float inputs from Compose.
     val arcRadius =
         maxOf(
             (this as? PathSegment.Circular)?.radius ?: 0.0,
             (next as? PathSegment.Circular)?.radius ?: 0.0,
         )
-    val scale = maxOf(abs(previousEnd.x), abs(previousEnd.y), abs(start.x), abs(start.y), arcRadius)
+    val scale = maxOf(abs(previousEndX), abs(previousEndY), abs(startX), abs(startY), arcRadius)
     if (!scale.fastIsFinite()) return false
     val tolerance = maxOf(0.001, scale * RelativeJoinTolerance)
-    return abs(previousEnd.x - start.x) <= tolerance && abs(previousEnd.y - start.y) <= tolerance
+    return abs(previousEndX - startX) <= tolerance && abs(previousEndY - startY) <= tolerance
 }
 
 private const val RelativeJoinTolerance = 4f * 1.1920929e-7f

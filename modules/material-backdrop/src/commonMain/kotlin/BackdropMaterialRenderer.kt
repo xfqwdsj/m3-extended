@@ -1,16 +1,21 @@
 package top.ltfan.m3x.material.backdrop
 
 import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
 import top.ltfan.m3x.backdrop.BackdropEffectScope
 import top.ltfan.m3x.backdrop.BackdropLayerHandle
 import top.ltfan.m3x.backdrop.LocalBackdrop
+import top.ltfan.m3x.backdrop.isRuntimeShaderSupported
 import top.ltfan.m3x.backdrop.rememberBackdropLayer
+import top.ltfan.m3x.compose.ui.accessibility.BackgroundTransparencyEnabled
+import top.ltfan.m3x.compose.ui.visual.BackdropBlurEnabled
 import top.ltfan.m3x.material.MaterialSurfaceAppearance
 import top.ltfan.m3x.material.MaterialSurfaceEdge
 import top.ltfan.m3x.material.MaterialSurfaceEffects
@@ -20,6 +25,8 @@ import top.ltfan.m3x.material.MaterialSurfaceRole
 import top.ltfan.m3x.material.MaterialSurfaceStyle
 import top.ltfan.m3x.material.backdrop.theme.LocalM3xBackdropTheme
 import top.ltfan.m3x.material.backdrop.theme.M3xBackdropMaterial
+import top.ltfan.m3x.material.backdrop.theme.backdrop
+import top.ltfan.m3x.material.theme.extended
 
 /** Backdrop effects supplied to renderer-independent components. */
 public class BackdropSurfaceEffects(public val block: BackdropEffectScope.() -> Unit) :
@@ -40,6 +47,21 @@ private class BackdropMaterialLayer(val handle: BackdropLayerHandle) : MaterialS
 
 /** Uses M3X Backdrop roles for ordinary components without owning their layout or state. */
 public object BackdropMaterialRenderer : MaterialSurfaceRenderer {
+    @Composable
+    override fun dialogScrimColor(fallback: Color): Color {
+        (val render, val dialogScrim) = MaterialTheme.extended.backdrop.panel
+        if (
+            LocalBackdrop.current == null ||
+                !BackgroundTransparencyEnabled ||
+                !BackdropBlurEnabled ||
+                !isRuntimeShaderSupported() ||
+                render != null
+        )
+            return fallback
+        val dark = MaterialTheme.colorScheme.background.luminance() < .5f
+        return dialogScrim?.invoke(dark) ?: fallback
+    }
+
     @Composable
     override fun captureEnvironment(): @Composable (@Composable () -> Unit) -> Unit {
         val theme = LocalM3xBackdropTheme.current

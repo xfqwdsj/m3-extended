@@ -108,6 +108,21 @@ class RuntimeShaderCacheTest : PlatformGraphicsTest() {
     }
 
     @Test
+    fun sourceTilesReuseRecentProgramsWithoutAliasingBuilders() {
+        val cache = BuiltinShaderProgramCache<Int>(2)
+        fun program(key: Int) = cache.obtain(key) { "half4 main(float2 p) { return half4(1.0); }" }
+        val first = program(1)
+        val second = program(2)
+        assertSame(first, program(1))
+        assertNotSame(first.create(), first.create())
+        program(3)
+        assertSame(first, program(1))
+        assertNotSame(second, program(2))
+        cache.clear()
+        assertNotSame(first, program(1))
+    }
+
+    @Test
     fun builtinsReuseSourcesWithinAnOwnerAndCreateSeparateShaderInstances() {
         val cache = RuntimeShaderCacheImpl()
         val source = "uniform float gain; half4 main(float2 p) { return half4(gain); }"

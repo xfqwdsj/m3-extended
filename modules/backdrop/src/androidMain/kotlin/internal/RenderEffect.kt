@@ -15,6 +15,8 @@ import top.ltfan.m3x.backdrop.asAndroidRuntimeShader
 // executor records sampled predecessors as GPU images instead of composing their native filters.
 internal actual val requiresSampledEffectInputImage: Boolean = true
 
+internal actual val nestedRenderEffectsMaterialize: Boolean = true
+
 @RequiresApi(Build.VERSION_CODES.S)
 internal actual fun RenderEffect?.chain(other: RenderEffect): RenderEffect {
     return if (this != null) {
@@ -34,6 +36,7 @@ internal actual fun createRuntimeShaderEffect(
     uniformShaderName: String,
     inputBounds: Rect?,
     outputBounds: Rect?,
+    exactBounds: Boolean,
 ): RenderEffect {
     // Stage bounds are enforced by the executor's pixel-aligned input recording. This native
     // factory only binds that recording; its API accepts neither input nor output bounds.

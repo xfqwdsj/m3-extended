@@ -14,6 +14,8 @@ internal fun highlightExclusionShader(exclusionCount: Int): String {
     return """
 uniform float2 exclusions[$exclusionCount];
 float exclusionWeight(float2 normal) {
+  // Arc starts are normalized. A negative start marks an unused single slot.
+  ${if (exclusionCount == 1) "if (exclusions[0].x < 0.0) return 1.0;" else ""}
   float angle = angleFromNormal(normal);
   for (int i = 0; i < $exclusionCount; ++i) {
     if (angleInRange(angle, exclusions[i])) return 0.0;

@@ -42,6 +42,8 @@ public fun ProvideBackdropMaterial(
         when (role) {
             MaterialSurfaceRole.Control -> parent.copy(control = material)
             MaterialSurfaceRole.Panel -> parent.copy(panel = material)
+            MaterialSurfaceRole.Menu -> parent.copy(menu = material)
+            MaterialSurfaceRole.LargePanel -> parent.copy(largePanel = material)
             MaterialSurfaceRole.Surface -> parent.copy(surface = material)
             MaterialSurfaceRole.InversePanel -> parent.copy(inversePanel = material)
             MaterialSurfaceRole.ScrollEdge -> parent.copy(scrollEdge = material)
@@ -54,22 +56,22 @@ public fun ProvideBackdropMaterial(
  */
 @Composable
 public fun ProvideBackdropTheme(theme: M3xBackdropTheme, content: @Composable () -> Unit) {
-    val material = theme.control
+    (val controlStyle = style, val interactiveLighting, val render) = theme.control
     val transparent = BackgroundTransparencyEnabled
     val blurEnabled = BackdropBlurEnabled
-    val resolved = material.style.resolveAgainst(LocalBackdropStyle.current)
+    val resolved = controlStyle.resolveAgainst(LocalBackdropStyle.current)
     val style =
         if (!transparent) BackdropStyle.NoEffects { insets = resolved.insets }
         else
             resolved {
                 if (!blurEnabled) blur = { BackdropBlur.None }
-                if (!theme.lighting.enabled || !material.interactiveLighting)
+                if (!theme.lighting.enabled || !interactiveLighting)
                     interactionLighting = { InteractionLighting.None }
             }
     CompositionLocalProvider(LocalM3xBackdropTheme provides theme) {
         ProvideBackdropStyle(style) {
             ProvideBackdropRenderStyle(
-                render = material.render ?: { styledSurface() },
+                render = render ?: { styledSurface() },
                 insets = style.insets!!,
                 content = content,
             )

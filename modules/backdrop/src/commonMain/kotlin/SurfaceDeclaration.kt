@@ -31,36 +31,54 @@ public fun BackdropImageScope.surface(block: BackdropSurfaceScope.() -> Unit = {
     if (this is BackdropRenderScope) styleInsets = style::insets
     config.finishDeclaration()
     val original = current
+    var completed = false
     val optics = image {
         replace(original)
         if (config.explicitEffects) {
             effects { config.effectBlocks.fastForEach { it(this) } }
             if (inheritedFill != null) fillCoverage(inheritedFill)
-        } else styleEffects(style, inheritedFill)
+        } else
+            completed =
+                styleEffects(style, inheritedFill) {
+                    if (
+                        inheritedFill != null &&
+                            config.behindDrawings.isEmpty() &&
+                            config.paints.isEmpty() &&
+                            config.surfaceDrawings.isEmpty() &&
+                            config.foregroundDrawings.isEmpty()
+                    )
+                        style.glassFinish(contour, outer, lighting)
+                    else null
+                }
     }
-    val material = image {
-        replace(optics)
-        clipSurface()
-    }
-    group {
-        config.behindDrawings.fastForEach { decoration(it.value, material) }
-        shadow(outer)
-        draw(material)
-        paintSurface(Auto) { room ->
-            val bounds =
-                Rect(
-                    room.extension.originInNode,
-                    room.drawingSize,
-                )
-            val explicitFill = config.fill
-            if (explicitFill != null) explicitFill(this, bounds)
-            else drawStyledFill(checkNotNull(inheritedFill).invoke(), room, fillCache)
-            config.paints.fastForEach { it(this, room) }
+    val material =
+        if (completed) optics
+        else
+            image {
+                replace(optics)
+                clipSurface()
+            }
+    if (completed) replace(optics)
+    else
+        group {
+            config.behindDrawings.fastForEach { decoration(it.value, material) }
+            shadow(outer)
+            draw(material)
+            paintSurface(Auto) { room ->
+                val bounds =
+                    Rect(
+                        room.extension.originInNode,
+                        room.drawingSize,
+                    )
+                val explicitFill = config.fill
+                if (explicitFill != null) explicitFill(this, bounds)
+                else drawStyledFill(checkNotNull(inheritedFill).invoke(), room, fillCache)
+                config.paints.fastForEach { it(this, room) }
+            }
+            config.surfaceDrawings.fastForEach { decoration(it.value, material) }
+            if (lighting is InteractionLighting.Config) interactionLight(lighting)
+            highlightWithConfig(contour, original)
         }
-        config.surfaceDrawings.fastForEach { decoration(it.value, material) }
-        if (lighting is InteractionLighting.Config) interactionLight(lighting)
-        highlightWithConfig(contour, original)
-    }
     val front: BackdropImageScope.() -> Unit = {
         innerShadow(inner)
         config.foregroundDrawings.fastForEach { decoration(it.value, material) }

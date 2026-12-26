@@ -28,6 +28,11 @@ public interface BackdropStyleDsl {
     public var blur: (() -> BackdropBlur)?
     public var vibrancy: (() -> Float)?
     public var lens: (() -> BackdropLens)?
+    public var blurFill: (() -> BackdropBlurFill)?
+    public var edgeBleed: (() -> BackdropEdgeBleed)?
+    public var face: (() -> BackdropFace)?
+    public var appearanceDark: (() -> Boolean)?
+    public var darkOptics: (() -> BackdropDarkOptics)?
     public var fill: (() -> BackdropFill)?
     public var highlight: (() -> Highlight)?
     public var shadow: (() -> Shadow)?
@@ -38,7 +43,9 @@ public interface BackdropStyleDsl {
 
 /**
  * Immutable appearance overrides for a fixed-order styled surface. Construction and derivation only
- * copy producer references. Unspecified fields resolve at the receiving position.
+ * copy producer references. Unspecified fields resolve at the receiving position. [blurFill],
+ * [edgeBleed] and [face] participate in the fused mip optical path when [blur] is uniform.
+ * [appearanceDark] selects the corresponding fields from [darkOptics].
  */
 @Immutable
 public class BackdropStyle
@@ -47,6 +54,11 @@ private constructor(
     public val blur: (() -> BackdropBlur)?,
     public val vibrancy: (() -> Float)?,
     public val lens: (() -> BackdropLens)?,
+    public val blurFill: (() -> BackdropBlurFill)?,
+    public val edgeBleed: (() -> BackdropEdgeBleed)?,
+    public val face: (() -> BackdropFace)?,
+    public val appearanceDark: (() -> Boolean)?,
+    public val darkOptics: (() -> BackdropDarkOptics)?,
     public val fill: (() -> BackdropFill)?,
     public val highlight: (() -> Highlight)?,
     public val shadow: (() -> Shadow)?,
@@ -66,6 +78,11 @@ private constructor(
                 blur != null &&
                 vibrancy != null &&
                 lens != null &&
+                blurFill != null &&
+                edgeBleed != null &&
+                face != null &&
+                appearanceDark != null &&
+                darkOptics != null &&
                 fill != null &&
                 highlight != null &&
                 shadow != null &&
@@ -79,6 +96,11 @@ private constructor(
                 blur ?: parent.blur,
                 vibrancy ?: parent.vibrancy,
                 lens ?: parent.lens,
+                blurFill ?: parent.blurFill,
+                edgeBleed ?: parent.edgeBleed,
+                face ?: parent.face,
+                appearanceDark ?: parent.appearanceDark,
+                darkOptics ?: parent.darkOptics,
                 fill ?: parent.fill,
                 highlight ?: parent.highlight,
                 shadow ?: parent.shadow,
@@ -95,6 +117,11 @@ private constructor(
             blur == other.blur &&
             vibrancy == other.vibrancy &&
             lens == other.lens &&
+            blurFill == other.blurFill &&
+            edgeBleed == other.edgeBleed &&
+            face == other.face &&
+            appearanceDark == other.appearanceDark &&
+            darkOptics == other.darkOptics &&
             fill == other.fill &&
             highlight == other.highlight &&
             shadow == other.shadow &&
@@ -108,6 +135,11 @@ private constructor(
         result = 31 * result + blur.hashCode()
         result = 31 * result + vibrancy.hashCode()
         result = 31 * result + lens.hashCode()
+        result = 31 * result + blurFill.hashCode()
+        result = 31 * result + edgeBleed.hashCode()
+        result = 31 * result + face.hashCode()
+        result = 31 * result + appearanceDark.hashCode()
+        result = 31 * result + darkOptics.hashCode()
         result = 31 * result + fill.hashCode()
         result = 31 * result + highlight.hashCode()
         result = 31 * result + shadow.hashCode()
@@ -119,7 +151,23 @@ private constructor(
 
     public companion object {
         private val Empty =
-            BackdropStyle(null, null, null, null, null, null, null, null, null, null)
+            BackdropStyle(
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+            )
 
         /** Creates overrides without reading theme defaults or executing producers. */
         public operator fun invoke(block: BackdropStyleDsl.() -> Unit): BackdropStyle = Empty(block)
@@ -132,6 +180,11 @@ private constructor(
                 blur = { BackdropBlur.None },
                 vibrancy = { 1f },
                 lens = { BackdropLens.None },
+                blurFill = { BackdropBlurFill.None },
+                edgeBleed = { BackdropEdgeBleed.None },
+                face = { BackdropFace.None },
+                appearanceDark = { false },
+                darkOptics = { BackdropDarkOptics.None },
                 fill = { BackdropFill.None },
                 highlight = { Highlight.Default },
                 shadow = { Shadow.Default },
@@ -153,6 +206,11 @@ private constructor(
         override var blur = style.blur
         override var vibrancy = style.vibrancy
         override var lens = style.lens
+        override var blurFill = style.blurFill
+        override var edgeBleed = style.edgeBleed
+        override var face = style.face
+        override var appearanceDark = style.appearanceDark
+        override var darkOptics = style.darkOptics
         override var fill = style.fill
         override var highlight = style.highlight
         override var shadow = style.shadow
@@ -166,6 +224,11 @@ private constructor(
                     blur == original.blur &&
                     vibrancy == original.vibrancy &&
                     lens == original.lens &&
+                    blurFill == original.blurFill &&
+                    edgeBleed == original.edgeBleed &&
+                    face == original.face &&
+                    appearanceDark == original.appearanceDark &&
+                    darkOptics == original.darkOptics &&
                     fill == original.fill &&
                     highlight == original.highlight &&
                     shadow == original.shadow &&
@@ -179,6 +242,11 @@ private constructor(
                 blur,
                 vibrancy,
                 lens,
+                blurFill,
+                edgeBleed,
+                face,
+                appearanceDark,
+                darkOptics,
                 fill,
                 highlight,
                 shadow,
@@ -218,6 +286,24 @@ internal class BackdropStyleResolver(
 
     fun lens(): BackdropLens =
         (explicit?.lens ?: theme().lens ?: BackdropStyle.Default.lens!!).invoke()
+
+    fun blurFill(): BackdropBlurFill =
+        (explicit?.blurFill ?: theme().blurFill ?: BackdropStyle.Default.blurFill!!).invoke()
+
+    fun edgeBleed(): BackdropEdgeBleed =
+        (explicit?.edgeBleed ?: theme().edgeBleed ?: BackdropStyle.Default.edgeBleed!!).invoke()
+
+    fun face(): BackdropFace =
+        (explicit?.face ?: theme().face ?: BackdropStyle.Default.face!!).invoke()
+
+    fun appearanceDark(): Boolean =
+        (explicit?.appearanceDark
+                ?: theme().appearanceDark
+                ?: BackdropStyle.Default.appearanceDark!!)
+            .invoke()
+
+    fun darkOptics(): BackdropDarkOptics =
+        (explicit?.darkOptics ?: theme().darkOptics ?: BackdropStyle.Default.darkOptics!!).invoke()
 
     fun fill(): BackdropFill =
         (explicit?.fill ?: theme().fill ?: BackdropStyle.Default.fill!!).invoke()

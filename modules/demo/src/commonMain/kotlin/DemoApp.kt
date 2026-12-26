@@ -93,6 +93,8 @@ import top.ltfan.m3x.material.backdrop.BackdropLargeFlexibleTopAppBar
 import top.ltfan.m3x.material.backdrop.BackdropMediumFlexibleTopAppBar
 import top.ltfan.m3x.material.backdrop.BackdropTopAppBar
 import top.ltfan.m3x.material.backdrop.BackdropTopAppBarControl
+import top.ltfan.m3x.material.backdrop.GlassPreload
+import top.ltfan.m3x.material.backdrop.PreloadGlass
 import top.ltfan.m3x.material.backdrop.backdropIndicatorEffects
 import top.ltfan.m3x.material.bundle.M3xMaterialTheme
 import top.ltfan.m3x.material.item
@@ -106,13 +108,13 @@ import top.ltfan.m3x.overlay.OverlayHostState
 
 /** Complete shared demo with platform-backed persisted application settings. */
 @Composable
-fun DemoApp() {
+fun DemoApp(glassPreload: GlassPreload = GlassPreload.Render) {
     val storeFile = rememberDemoStoreFile()
-    ProvidePrivateCornerRadii { DemoAppContent(storeFile) }
+    ProvidePrivateCornerRadii { DemoAppContent(storeFile, glassPreload) }
 }
 
 @Composable
-private fun DemoAppContent(storeFile: StoreFile) {
+private fun DemoAppContent(storeFile: StoreFile, glassPreload: GlassPreload) {
     val scope = rememberCoroutineScope()
     val host = remember(scope, storeFile) { storeHost(scope, storeFile) }
     DisposableEffect(host) { onDispose { host.close() } }
@@ -120,6 +122,7 @@ private fun DemoAppContent(storeFile: StoreFile) {
     val features = remember(host) { host.mutable(FeatureSettingsStore) }
     val lab = remember(host) { host.mutable(LabParametersStore) }
     val prefs = preferences.value
+    val glass = prefs.appearance.preset != MaterialPreset.Blur && prefs.effects.blur
     val density = LocalDensity.current
     val dark =
         when (prefs.appearance.theme) {
@@ -158,12 +161,14 @@ private fun DemoAppContent(storeFile: StoreFile) {
                 colorScheme = scheme,
                 shapes = shapes,
                 backdrop =
-                    prefs.themeBackdrop(
-                        interactionHdr =
-                            prefs.effects.hdrOutput &&
-                                prefs.effects.interactionHdr &&
-                                hdrHeadroomAvailable,
-                    ),
+                    remember(prefs.appearance, prefs.effects, hdrHeadroomAvailable) {
+                        prefs.themeBackdrop(
+                            interactionHdr =
+                                prefs.effects.hdrOutput &&
+                                    prefs.effects.interactionHdr &&
+                                    hdrHeadroomAvailable,
+                        )
+                    },
                 accessibility = prefs.themeAccessibility(),
             ) {
                 Surface(
@@ -212,6 +217,7 @@ private fun DemoAppContent(storeFile: StoreFile) {
                     BoxWithConstraints(Modifier.fillMaxSize()) {
                         val scrollBehavior =
                             rememberDemoScrollBehavior(current, prefs.appearance.bar, maxWidth)
+                        if (glass) PreloadGlass(glassPreload)
                         BackdropHost(page) {
                             OverlayHost(overlay) {
                                 Scaffold(

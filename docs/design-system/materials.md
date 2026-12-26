@@ -9,8 +9,10 @@ baseline behavior below belongs to that adapter.
 
 | Role | Purpose and baseline behavior |
 | --- | --- |
-| `Control` | Compact interactive glass; vibrancy, a lens along the silhouette, and exterior shadow |
-| `Panel` | Larger containers; stronger blur and a depth lens along the silhouette |
+| `Control` | Compact interactive glass using `GlassMaterials.RegularSmall` |
+| `Panel` | Dialogs and other panels using `GlassMaterials.RegularMedium` when the renderer draws the container |
+| `Menu` | Popup menus inherit `Panel` unless the theme supplies a menu override |
+| `LargePanel` | Bottom sheets use `GlassMaterials.RegularLarge` in Regular and inherit `Panel` when the override is null |
 | `Surface` | Explicit decorative content backing; vibrancy without its own highlight/shadow/inner shadow, leaving elevation to the consuming component |
 | `InversePanel` | Transient feedback using the inverse Material container/foreground pair and fixed supplied colors |
 | `ScrollEdge` | Progressive separation over scrolling content, with a shared blur/fill profile and interaction lighting disabled by default |
@@ -33,8 +35,16 @@ Appearance resolves in this order:
 2. Reduced transparency selects an empty optical chain and opaque tint.
 3. Otherwise, explicit component `effects` replaces the entire optical chain, including built-in
    adaptation color controls and the style's optical fields.
-4. Without explicit effects, optional background adaptation and style color controls precede blur,
-   vibrancy, and lens. `BackdropBlurEnabled` gates the style blur.
+4. Without explicit effects, optional background adaptation and style color controls precede the
+   fused optical fields: blur, inner/outer refraction, blur fill, face color, and edge bleed.
+   `BackdropBlurEnabled` gates the style blur and its source pyramid.
+
+Uniform mip optics with a solid fill, zero insets, no adaptation or color controls and either
+KeyFill or no highlight can complete the background in the optical shader. The outer shadow,
+tint, dimming and interaction lights share that pass. Inner shadow follows child content.
+Ramps, custom drawing and other highlight models retain the corresponding graph operations.
+See [effects and sampling](../backdrop/effects-and-sampling.md) for atlas and backend behavior.
+Backends without runtime shaders retain the blur-only optical fallback.
 
 Component APIs expose renderer-neutral `MaterialSurfaceStyle` for a surface baseline and
 `MaterialSurfaceEffects` for an explicit replacement chain. `M3xBackdropMaterial` and
@@ -171,10 +181,39 @@ Regressions: [public surfaces and algorithms](../../modules/material-backdrop/sr
 
 ## M7. Presets select optics independently of theme content
 
-`BackdropPresets.GlassRegular` supplies the baseline role set. `GlassClear` lowers control/panel blur
-and tint opacity. `MaterialBlur` uses quieter decoration and stronger tinting. Presets retain fixed
-adaptation and stable theme foregrounds. Customize with `copy` from the selected preset so roles
-that the application does not override retain that preset's values.
+`BackdropPresets.liquidGlass(diffusion = .5f)` accepts a value from 0 (most transparent) to
+1 (most tinted). Controls, dialogs, menus and sheets keep their Regular 5 dp frost and 8 dp
+fill radius. Diffusion adjusts the fill weights, face color and dark luminance response.
+The independent `panelNormalMix` parameter defaults to `.5f` for dialogs, menus, sheets, tooltips
+and snackbars. It steers refraction from the boundary normal (`0f`) toward the aspect-corrected
+radial direction (`1f`) while preserving displacement magnitude. Controls use the boundary normal.
+The floating bottom bar uses the large face response with the compact control shadow.
+`GlassMaterials.Clear` is a separate component recipe with a 0.75 dp frost and a single inner ray.
+Sourced controls and panels use the face without an extra
+Material tint by default. Set `tintAlpha` to blend a container color over the face. Inverse panels
+keep the inverse container tint for their foreground. `MaterialBlur` uses the blur-only Material
+treatment. Customize with `copy` from the selected preset to retain untouched roles. The floating
+bar uses the control material, with `indicatorEffects` for the lens over the exported tab image.
+An explicit indicator effect replaces that preset. Dialogs with `Color.Unspecified` retain
+content-owned backgrounds. A sourced liquid glass dialog uses a black scrim at 8% in light
+appearance and 20% in dark appearance. Explicit dialog scrim colors take precedence. Plain
+and blur-only panels retain the Material scrim.
+
+Regular appearance selects the light or dark face and blur fill. Fixed adaptation follows the
+Material environment, while `BackdropAdaptation.Background` uses the batched luminance sample with
+hysteresis. At default diffusion, dark Regular uses saturation `1.3`, black/white `.125/1.125`, no face fill and
+darken-side blur fill. Its luminance roll-off is `.4` for Small and `.65` for Medium and
+Large. Medium and Large share optical values. Clear keeps one recipe across appearances.
+
+Use `PreloadGlass()` once inside the window's root `Box` to prepare the shared preset programs.
+The [demo](../../modules/demo/src/commonMain/kotlin/DemoApp.kt) enables this for glass by default.
+`GlassPreload.Shaders` prepares shared programs on a worker. Skiko compiles immutable effects,
+while Android prepares source strings and compiles each runtime shader when it is created.
+`GlassPreload.Render` also schedules a temporary isolated draw on the window target.
+`GlassPreload.Disabled` skips both steps. The render pass can move
+driver compilation into an early frame. Select a suitable time to mount the preloader, and keep
+it mounted across navigation. Nested themes and surface hosts do not schedule extra draws.
+Inspection, reduced transparency, disabled blur and missing runtime shaders skip preparation.
 
 The exact optical tuning is owned by
 [BackdropPresets](../../modules/material-backdrop/src/commonMain/kotlin/BackdropPresets.kt) and the

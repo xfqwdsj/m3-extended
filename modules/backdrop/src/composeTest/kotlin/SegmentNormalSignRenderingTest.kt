@@ -226,19 +226,18 @@ class SegmentNormalSignRenderingTest : PlatformGraphicsTest() {
                     .trimIndent()
         return RuntimeShader(
             """
-            ${genericBoundaryShaderFunctions(geometry.segmentCount, capacity, groupSize)}
-            uniform float2 probePoints[$probeCount];
-            uniform float outputScale;
-            float2 probePoint(int index) {
-              ${ (0 until probeCount).joinToString("\n") { "if (index == $it) return probePoints[$it];" } }
-              return float2(0.0);
-            }
-            half4 main(float2 coord) {
-              int index = int(floor(coord.x));
-              $probeResult
-            }
-            """
-                .trimIndent(),
+${genericBoundaryShaderFunctions(geometry.segmentCount, capacity, groupSize)}
+uniform float2 probePoints[$probeCount];
+uniform float outputScale;
+float2 probePoint(int index) {
+  ${ (0 until probeCount).joinToString("\n") { "if (index == $it) return probePoints[$it];" } }
+  return float2(0.0);
+}
+half4 main(float2 coord) {
+  int index = int(floor(coord.x));
+  $probeResult
+}
+""",
         )
     }
 

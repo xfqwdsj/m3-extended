@@ -42,6 +42,7 @@ import top.ltfan.m3x.overlay.LocalSharedTransitionScope
  * @param contentAlignment the alignment of the content inside the surface
  * @param effects optional renderer-specific effects
  * @param contentColor the supplied foreground color, resolved by the selected renderer
+ * @param role the theme role used for this panel
  * @param excludedEdges physical edges excluded from the renderer's surface treatment
  * @param content the content of the panel
  */
@@ -54,6 +55,7 @@ public fun MaterialPanelSurface(
     contentAlignment: Alignment = Alignment.Center,
     effects: MaterialSurfaceEffects? = null,
     contentColor: Color = LocalContentColor.current,
+    role: MaterialSurfaceRole = MaterialSurfaceRole.Panel,
     excludedEdges: Set<MaterialSurfaceEdge> = emptySet(),
     content: @Composable () -> Unit,
 ) {
@@ -61,7 +63,7 @@ public fun MaterialPanelSurface(
     val appearance =
         if (drawsBackdrop)
             rememberSurfaceAppearance(
-                MaterialSurfaceRole.Panel,
+                role,
                 containerColor = containerColor,
                 contentColor = contentColor,
                 effects = effects,

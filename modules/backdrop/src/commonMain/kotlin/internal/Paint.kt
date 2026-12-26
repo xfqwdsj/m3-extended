@@ -6,6 +6,8 @@ import top.ltfan.m3x.backdrop.RuntimeShader
 
 internal expect fun Paint.blur(radius: Float)
 
+internal expect fun maskBlurSigma(radius: Float): Float
+
 /** Per-side support for the mask blur configured by [Paint.blur]. */
 internal expect fun maskBlurSupport(radius: Float): Float
 

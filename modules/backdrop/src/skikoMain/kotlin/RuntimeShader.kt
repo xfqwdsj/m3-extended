@@ -16,8 +16,12 @@ public actual fun RuntimeShader(@Language("AGSL") shaderString: String): Runtime
 }
 
 internal actual class BuiltinRuntimeShader
-actual constructor(@Language("AGSL") actual val source: String) {
+actual constructor(@param:Language("AGSL") @get:Language("AGSL") actual val source: String) {
     private val effect by lazy { RuntimeEffect.makeForShader(source) }
+
+    actual fun prepare() {
+        effect
+    }
 
     actual fun create(): RuntimeShader = SkikoRuntimeShader(RuntimeShaderBuilder(effect))
 }

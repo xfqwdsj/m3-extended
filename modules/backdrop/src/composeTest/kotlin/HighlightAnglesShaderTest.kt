@@ -28,17 +28,16 @@ class HighlightAnglesShaderTest : PlatformGraphicsTest() {
             val shader =
                 RuntimeShader(
                     """
-                    ${backdropCurveShader()}
-                    $AngleShader
-                    ${angleProfileShader(profile.capacity)}
-                    half4 main(float2 p) {
-                      float angle = radians(floor(p.x) * 0.25);
-                      float2 normal = float2(-cos(angle), -sin(angle));
-                      float value = angleProfileValue(angleFromNormal(normal));
-                      return half4(value, 0.0, 0.0, 1.0);
-                    }
-                    """
-                        .trimIndent(),
+${backdropCurveShader()}
+$AngleShader
+${angleProfileShader(profile.capacity)}
+half4 main(float2 p) {
+  float angle = radians(floor(p.x) * 0.25);
+  float2 normal = float2(-cos(angle), -sin(angle));
+  float value = angleProfileValue(angleFromNormal(normal));
+  return half4(value, 0.0, 0.0, 1.0);
+}
+""",
                 )
             profile.upload(shader)
             val pixels = renderTestShader(shader, count, 1)

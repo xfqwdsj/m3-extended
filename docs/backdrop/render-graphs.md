@@ -30,7 +30,11 @@ Modifier.drawBackdrop(backdrop, shape = { shape }) {
 }
 ```
 
-The root `BackdropRenderScope` selects the background, `foreground { }`, and `export(image)`.
+The root `BackdropRenderScope` selects the background, `foreground { }`, and exported images.
+Use `export(image)` to select the modifier's default export. Use `export(target, image)` for each
+additional remembered `LayerBackdrop`. Each target has one producer. Keep the dependency graph
+acyclic and place producers before receivers that need the current recording. A graph can publish
+the same image to several consumers while continuing to build the visible surface.
 `foreground { }` replaces the selected foreground. `appendForeground { }` builds an additional image
 from transparent pixels and composites it above the retained foreground. Root `styledSurface(style)` owns its fixed foreground
 and rejects replacement or another surface owner. Its independent style-construction DSL and fixed
@@ -93,6 +97,45 @@ clipSurface()
 paintSurface { drawRect(tint) }
 ```
 
+### Share a destination or a shader
+
+A chain of paints, composites and masks can share one isolated destination. Each intermediate
+must have one reader and the same requested bounds. The renderer follows the destination edge
+from a transparent recording, preserving each blend in order. A clear followed by SrcIn works
+because both see the accumulated destination. A source with group alpha or a special blend
+still gets its own compositing step. Exporting an intermediate or reusing it on another branch
+retains its image. Use `layer { }` to keep an explicit image boundary.
+
+For pixel operations, build a reusable program with `backdropShader` and register it with
+`fusedShader` inside `effects`. Both functions are in `top.ltfan.m3x.backdrop.effects`.
+
+```kotlin
+val program = backdropShader("uniform float strength;") {
+    val swap = stage(input, body = "return c0.bgra;")
+    val shifted = sample(swap, "p + float2(2.0, 0.0)")
+    val tint = stage(input, shifted, body = "return mix(c0, c1, strength);")
+    blend(input, tint, BlendMode.Screen)
+}
+
+Modifier.drawBackdrop(backdrop, shape = { shape }) {
+    effects {
+        fusedShader("shift", program, BackdropSampling.outsets(0f, 0f, 2f, 0f)) {
+            setFloatUniform("strength", .25f)
+        }
+    }
+}
+```
+
+Each stage receives storage coordinate `p` and its ordered float4 inputs `c0`, `c1`, and so on.
+The returned value selects the output. Keep colors premultiplied. Shared values are computed once
+per evaluation. `sample` evaluates its entire upstream branch at a new coordinate. Include all
+reachable raw reads and interpolation margins in the sampling declaration. Use separate effects
+when the next operation needs a filtered intermediate texture or repeated evaluation costs more
+than storage. One program retains shader precision between stages, so rounding can differ from
+separate buffers. The built-in blends use the tint equations for Porter-Duff modes, Plus, Modulate,
+Multiply and Screen. Custom stage bodies can combine any number of values from the same input
+image. Runtime shader support and uniform updates follow `runtimeShaderEffect`.
+
 `clip(shape)`, `clip(path)` and `transform(matrix)` transform current. `clipSurface()` uses the
 receiver shape extended by visible insets and effect coverage. `drawWithContent { drawContent,
 room -> }` controls whether and how to include its input. Declare its complete sampling footprint
@@ -140,14 +183,16 @@ image before applying a custom shader.
 ## Primitives and presentation
 
 `highlight`, `shadow`, `innerShadow`, and `interactionLight` append primitives at their declaration
-position. They can coexist inside one image or occupy separate captured images. Primitive
+position. They can coexist inside one image or occupy separate captured images. `Highlight.KeyFill`
+reads the current post-material destination, while Contour reflection and FixedBand source shading
+receive their source image separately. Primitive
 configuration controls its response. Statement `alpha` scales the decoration. Primitives that
 accept `blendMode` use it to select their external blend operation.
 Interior interaction light defaults to additive `BlendMode.Plus`. A decoration's `None` omits its
 node and resources; a zero-alpha configuration has transparent output.
 
 Pass a source image to `highlight(config, environment)` for a bevel with environment reflection or
-a classic highlight with `environmentEnabled = true`. The image stays in surface coordinates and
+a fixed-band highlight with `environmentEnabled = true`. The image stays in surface coordinates and
 the graph requests the pixels needed by the effect separately from the destination being shaded.
 
 ```kotlin
@@ -196,7 +241,8 @@ The renderer owns its native layers and primitive resources. Keep its graphics c
 use it on that context's drawing thread. Call `beginFrame` after resolution or `refresh`, and when
 source or drawing inputs change. `prepare` records a selected output without presenting it;
 `draw` presents it. Repeated draws in the same frame reuse recordings. Both accept the background
-by default, or the handles selected as `foregroundImage` and `exportedImage`. Use `outputBounds`
+by default, or any image selected by `foreground` or either `export` overload. An independent
+renderer leaves target-layer recording and placement to its caller. Use `outputBounds`
 to inspect a reachable image's visible bounds. Image handles belong to their declaration.
 
 ```kotlin

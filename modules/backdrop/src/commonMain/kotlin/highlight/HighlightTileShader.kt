@@ -41,15 +41,15 @@ internal fun physicalHighlightTileShader(
             boundary.isAnalytic ->
                 """
                 float2 closest;
-                float3 sample = nearestBoundaryWithPosition(p, closest);
-                return float4(sample.x, sample.yz, 1.0);
+                float3 boundarySample = nearestBoundaryWithPosition(p, closest);
+                return float4(boundarySample.x, boundarySample.yz, 1.0);
                 """
                     .trimIndent()
             else ->
                 """
                 float2 closest;
-                float3 sample = nearestBoundaryWithPosition(p, maximumBandWidth + 1.5, closest);
-                return float4(sample.x, sample.yz, 1.0);
+                float3 boundarySample = nearestBoundaryWithPosition(p, maximumBandWidth + 1.5, closest);
+                return float4(boundarySample.x, boundarySample.yz, 1.0);
                 """
                     .trimIndent()
         }
@@ -61,23 +61,23 @@ internal fun physicalHighlightTileShader(
                 """
                     .trimIndent() +
                 if (boundary.isAnalytic) {
-                    "float3 sample = nearestBoundaryWithPosition(p, closest);"
+                    "float3 boundarySample = nearestBoundaryWithPosition(p, closest);"
                 } else {
-                    "float3 sample = nearestBoundaryWithPosition(p, maximumBandWidth + 1.5, closest);"
+                    "float3 boundarySample = nearestBoundaryWithPosition(p, maximumBandWidth + 1.5, closest);"
                 } +
                 """
-                float normalOffset = dot(p - closest, sample.yz);
+                float normalOffset = dot(p - closest, boundarySample.yz);
                 float tolerance = 0.0000038146973 * max(geometryScale, max(abs(p.x), abs(p.y))) + 0.00001;
                 // Beyond a segment endpoint, its normal alone cannot determine the point's side.
-                bool perpendicular = sample.x > tolerance && abs(abs(normalOffset) - sample.x) < tolerance;
+                bool perpendicular = boundarySample.x > tolerance && abs(abs(normalOffset) - boundarySample.x) < tolerance;
                 bool inside = perpendicular ? normalOffset < 0.0 : containsPoint(p);
-                return float4(inside ? sample.x : -sample.x, sample.yz, 1.0);
+                return float4(inside ? boundarySample.x : -boundarySample.x, boundarySample.yz, 1.0);
                 """
                     .trimIndent()
         } else {
             """
-            float4 sample = nearestBoundaryForHighlight(p);
-            return float4(containsPoint(p) ? sample.x : -sample.x, sample.yzw);
+            float4 boundarySample = nearestBoundaryForHighlight(p);
+            return float4(containsPoint(p) ? boundarySample.x : -boundarySample.x, boundarySample.yzw);
             """
                 .trimIndent()
         }
@@ -364,45 +364,47 @@ half4 main(float2 coord) {
 @Language("AGSL")
 private const val DestinationUniformsShader =
     """
-uniform shader destination;
-uniform float highlightOpacity;
-"""
+    uniform shader destination;
+    uniform float highlightOpacity;
+    """
+        .trimIndent()
 
 @Language("AGSL")
 private const val DestinationCompositionShader =
     """
-float gamutScale(float chroma, float level, float peak) {
-  if (chroma > 0.0) return (peak - level) / chroma;
-  if (chroma < 0.0) return level / -chroma;
-  return 1.0;
-}
-float softLimitGain(float gain, float limit) {
-  float knee = limit * 0.5;
-  float excess = max(gain - knee, 0.0);
-  return min(gain, knee) + knee * (excess / max(knee + excess, 0.000001));
-}
-float4 composeBevel(float4 base, float3 lamps, float opacity) {
-  float lampLevel = luminance(lamps);
-  if (lampLevel <= 0.0) return base;
-  float alpha = base.a;
-  float3 original = base.rgb / max(alpha, 0.000001);
-  float level = max(luminance(original), 0.0);
-  float basePeak = max(1.0, maxChannel(original));
-  // Reserve more of the SDR gamut for chroma on pale materials, where headroom is tight.
-  float lampFraction = mix(0.8, 0.32, smoothstep(0.65, 0.9, level));
-  float lampHeadroom = lampFraction * (basePeak - level) + max(lampLevel - 1.0, 0.0);
-  float lampLift = softLimitGain(lampLevel * 0.65, min(maximumLuminanceGain, max(lampHeadroom, 0.0)));
-  float lampScale = lampLift / max(lampLevel, 0.000001);
-  float target = level + lampLift;
-  float3 chroma = original - level + (lamps - lampLevel) * lampScale;
-  float peak = max(basePeak, level + max(lampLevel - 1.0, 0.0));
-  float scale = clamp(min(gamutScale(chroma.r, target, peak),
-      min(gamutScale(chroma.g, target, peak), gamutScale(chroma.b, target, peak))), 0.0, 1.0);
-  float3 color = float3(target) + chroma * scale;
-  // A translucent surface also carries the light over its uncovered portion.
-  float3 emission = lamps * lampScale;
-  float glowAlpha = clamp(maxChannel(emission), 0.0, 1.0);
-  float4 result = float4(color * alpha + emission * (1.0 - alpha), alpha + glowAlpha * (1.0 - alpha));
-  return mix(base, result, opacity);
-}
-"""
+    float gamutScale(float chroma, float level, float peak) {
+      if (chroma > 0.0) return (peak - level) / chroma;
+      if (chroma < 0.0) return level / -chroma;
+      return 1.0;
+    }
+    float softLimitGain(float gain, float limit) {
+      float knee = limit * 0.5;
+      float excess = max(gain - knee, 0.0);
+      return min(gain, knee) + knee * (excess / max(knee + excess, 0.000001));
+    }
+    float4 composeBevel(float4 base, float3 lamps, float opacity) {
+      float lampLevel = luminance(lamps);
+      if (lampLevel <= 0.0) return base;
+      float alpha = base.a;
+      float3 original = base.rgb / max(alpha, 0.000001);
+      float level = max(luminance(original), 0.0);
+      float basePeak = max(1.0, maxChannel(original));
+      // Reserve more of the SDR gamut for chroma on pale materials, where headroom is tight.
+      float lampFraction = mix(0.8, 0.32, smoothstep(0.65, 0.9, level));
+      float lampHeadroom = lampFraction * (basePeak - level) + max(lampLevel - 1.0, 0.0);
+      float lampLift = softLimitGain(lampLevel * 0.65, min(maximumLuminanceGain, max(lampHeadroom, 0.0)));
+      float lampScale = lampLift / max(lampLevel, 0.000001);
+      float target = level + lampLift;
+      float3 chroma = original - level + (lamps - lampLevel) * lampScale;
+      float peak = max(basePeak, level + max(lampLevel - 1.0, 0.0));
+      float scale = clamp(min(gamutScale(chroma.r, target, peak),
+          min(gamutScale(chroma.g, target, peak), gamutScale(chroma.b, target, peak))), 0.0, 1.0);
+      float3 color = float3(target) + chroma * scale;
+      // A translucent surface also carries the light over its uncovered portion.
+      float3 emission = lamps * lampScale;
+      float glowAlpha = clamp(maxChannel(emission), 0.0, 1.0);
+      float4 result = float4(color * alpha + emission * (1.0 - alpha), alpha + glowAlpha * (1.0 - alpha));
+      return mix(base, result, opacity);
+    }
+    """
+        .trimIndent()

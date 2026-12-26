@@ -16,6 +16,7 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 import org.intellij.lang.annotations.Language
 import top.ltfan.m3x.backdrop.RuntimeShader
+import top.ltfan.m3x.compose.shape.ContinuousBoundary
 import top.ltfan.m3x.compose.shape.Contour
 import top.ltfan.m3x.compose.shape.ContourShape
 import top.ltfan.m3x.compose.shape.toPath
@@ -107,7 +108,7 @@ internal enum class BoundaryShaderKind {
 internal class BoundaryGeometry
 private constructor(
     private val outline: Outline?,
-    contour: Contour?,
+    private val contour: Contour?,
     private val flatness: Float,
 ) {
     internal constructor(
@@ -120,10 +121,12 @@ private constructor(
         flatness: Float = BoundaryFlatness,
     ) : this(null, contour, flatness)
 
-    private val directGeometry = contour?.let {
-        FlattenedBoundaryGeometry.fromContour(it, flatness)
-    }
-    internal val bounds: Rect = outline?.bounds ?: requireNotNull(directGeometry).bounds
+    internal val continuousBoundary = contour?.continuousBoundary
+    private var flattened: FlattenedBoundaryGeometry? = null
+    internal val bounds: Rect =
+        outline?.bounds
+            ?: continuousBoundary?.let { Rect(Offset.Zero, it.size) }
+            ?: cpuGeometry().bounds
     private val analyticRadii: FloatArray? =
         when (outline) {
             is Rectangle -> FloatArray(4)
@@ -131,7 +134,6 @@ private constructor(
             is Generic,
             null -> null
         }
-    private var flattened: FlattenedBoundaryGeometry? = null
     private var cachedSegmentCapacity: Int = 0
     private var cachedPaddedSegments: FloatArray? = null
     private var cachedPaddedNormalSigns: FloatArray? = null
@@ -142,8 +144,23 @@ private constructor(
     internal val contourFreeBounds: Rect by
         lazy(NONE) {
             val radii = analyticRadii
+            val continuous = continuousBoundary
             val inset =
-                if (radii != null) {
+                if (continuous != null) {
+                    // Every half corner meets the diagonal at (1 - 1/sqrt(2)) times its radius.
+                    val radius =
+                        when (continuous) {
+                            is ContinuousBoundary.Capsule -> continuous.size.minDimension * .5f
+                            is ContinuousBoundary.Rectangle ->
+                                maxOf(
+                                    continuous.topLeft.radius,
+                                    continuous.topRight.radius,
+                                    continuous.bottomLeft.radius,
+                                    continuous.bottomRight.radius,
+                                )
+                        }
+                    radius * .293f
+                } else if (radii != null) {
                     // At 45 degrees a circular corner is deepest along the diagonal of its square.
                     radii.max() * (1f - .70710677f)
                 } else {
@@ -199,14 +216,16 @@ private constructor(
         get() = !isAnalytic && cpuGeometry().convexSupportLines != null
 
     internal val isEmpty: Boolean
-        get() = if (isAnalytic) bounds.isEmpty else cpuGeometry().segmentCount == 0
+        get() =
+            if (isAnalytic || continuousBoundary != null) bounds.isEmpty
+            else cpuGeometry().segmentCount == 0
 
     internal val segmentCount: Int
         get() = if (isAnalytic) 0 else cpuGeometry().segmentCount
 
     internal val coordinateScale: Float
         get() =
-            if (isAnalytic) {
+            if (isAnalytic || continuousBoundary != null) {
                 maxOf(1f, abs(bounds.left), abs(bounds.top), abs(bounds.right), abs(bounds.bottom))
             } else {
                 cpuGeometry().coordinateScale
@@ -265,11 +284,10 @@ private constructor(
     }
 
     internal fun cpuGeometry(): FlattenedBoundaryGeometry =
-        directGeometry
-            ?: flattened
-            ?: FlattenedBoundaryGeometry.fromPath(requireNotNull(outline).toPath(), flatness).also {
-                flattened = it
-            }
+        flattened
+            ?: (if (contour != null) FlattenedBoundaryGeometry.fromContour(contour, flatness)
+                else FlattenedBoundaryGeometry.fromPath(requireNotNull(outline).toPath(), flatness))
+                .also { flattened = it }
 
     internal fun contains(point: Offset): Boolean {
         val radii = analyticRadii ?: return cpuGeometry().contains(point)
@@ -282,7 +300,7 @@ private constructor(
             return false
         val x = point.x
         val y = point.y
-        val (topLeft, topRight, bottomRight, bottomLeft) = radii
+        val [topLeft, topRight, bottomRight, bottomLeft] = radii
         if (topLeft > 0f && x < bounds.left + topLeft && y < bounds.top + topLeft) {
             val dx = x - (bounds.left + topLeft)
             val dy = y - (bounds.top + topLeft)
@@ -308,12 +326,13 @@ private constructor(
 
     internal fun nearestBoundary(point: Offset): Boundary =
         if (analyticRadii == null) {
-            val boundary = cpuGeometry().nearestBoundary(point)
+            (val distance, val outwardNormal, val position, val signedDistance) =
+                cpuGeometry().nearestBoundary(point)
             Boundary(
-                boundary.distance,
-                boundary.outwardNormal,
-                boundary.position,
-                boundary.signedDistance,
+                distance,
+                outwardNormal,
+                position,
+                signedDistance,
             )
         } else {
             nearestAnalyticBoundary(point, analyticRadii)
@@ -363,7 +382,7 @@ private constructor(
         }
 
     private fun nearestAnalyticBoundary(point: Offset, radii: FloatArray): Boundary {
-        val (topLeft, topRight, bottomRight, bottomLeft) = radii
+        val [topLeft, topRight, bottomRight, bottomLeft] = radii
         var bestDistance = Float.POSITIVE_INFINITY
         var bestPosition = Offset.Zero
         var bestNormal = Offset(0f, -1f)
@@ -462,13 +481,18 @@ private constructor(
     }
 
     private fun circularRadii(outline: Outline.Rounded): FloatArray? {
-        val roundRect = outline.roundRect
+        (
+            val topLeftCornerRadius,
+            val topRightCornerRadius,
+            val bottomRightCornerRadius,
+            val bottomLeftCornerRadius) =
+            outline.roundRect
         val corners =
             listOf(
-                roundRect.topLeftCornerRadius,
-                roundRect.topRightCornerRadius,
-                roundRect.bottomRightCornerRadius,
-                roundRect.bottomLeftCornerRadius,
+                topLeftCornerRadius,
+                topRightCornerRadius,
+                bottomRightCornerRadius,
+                bottomLeftCornerRadius,
             )
         if (
             corners.fastAny {
@@ -484,7 +508,7 @@ private constructor(
     }
 
     private fun validRadii(bounds: Rect, radii: FloatArray): Boolean {
-        val (topLeft, topRight, bottomRight, bottomLeft) = radii
+        val [topLeft, topRight, bottomRight, bottomLeft] = radii
         return topLeft + topRight <= bounds.width &&
             bottomLeft + bottomRight <= bounds.width &&
             topLeft + bottomLeft <= bounds.height &&

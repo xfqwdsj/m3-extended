@@ -21,72 +21,33 @@ internal fun DemoPreferences.themeBackdrop(
 ): M3xBackdropTheme {
     val base =
         when (appearance.preset) {
-            MaterialPreset.Regular -> BackdropPresets.GlassRegular
+            MaterialPreset.LiquidGlass -> BackdropPresets.liquidGlass(appearance.glassDiffusion)
             MaterialPreset.Blur -> BackdropPresets.MaterialBlur
-            MaterialPreset.Clear -> BackdropPresets.GlassClear
         }
     val backdrop =
         if (effects == DemoPreferences.Effects() && !interactionHdr) base
         else
             base.copy(
                 control =
-                    base.control.copy(
-                        style =
-                            base.control.style {
-                                vibrancy = {
-                                    if (
-                                        effects.vibrancy && appearance.preset != MaterialPreset.Blur
-                                    )
-                                        1.5f
-                                    else 1f
-                                }
-                                lens = {
-                                    if (effects.lens && appearance.preset != MaterialPreset.Blur)
-                                        BackdropLens(12.dp, 24.dp)
-                                    else BackdropLens.None
-                                }
-
-                                blur = {
-                                    BackdropBlur.Uniform(
-                                        if (effects.customBlurRadii) effects.controlBlurRadiusDp.dp
-                                        else base.control.style.blur!!.invoke().radius,
-                                    )
-                                }
-                                highlight = {
-                                    effects.backdropHighlight()
-                                }
-                                shadow = {
-                                    if (effects.shadow) base.control.style.shadow!!.invoke()
-                                    else Shadow.None
-                                }
-                                innerShadow = {
-                                    if (effects.innerShadow)
-                                        base.control.style.innerShadow!!.invoke()
-                                    else InnerShadow.None
-                                }
-                            },
-                        adaptiveContentColor = effects.adaptation && effects.adaptiveContentColor,
-                        adaptation =
-                            if (effects.adaptation) BackdropAdaptation.Background
-                            else BackdropAdaptation.Fixed,
-                    ),
-                panel =
-                    base.panel
-                        .configuredPanel(effects, appearance.preset)
+                    base.control
+                        .configuredGlass(effects)
                         .withBlur(
                             effects.customBlurRadii,
-                            effects.panelBlurRadiusDp.dp,
+                            effects.controlBlurRadiusDp.dp,
                         )
                         .copy(
+                            adaptiveContentColor =
+                                effects.adaptation && effects.adaptiveContentColor,
                             adaptation =
                                 if (effects.adaptation) BackdropAdaptation.Background
                                 else BackdropAdaptation.Fixed,
-                            adaptiveContentColor =
-                                effects.adaptation && effects.adaptiveContentColor,
                         ),
+                panel = base.panel.configuredPanel(effects),
+                menu = base.menu?.configuredPanel(effects),
+                largePanel = base.largePanel?.configuredPanel(effects),
                 inversePanel =
                     base.inversePanel
-                        .configuredPanel(effects, appearance.preset)
+                        .configuredGlass(effects)
                         .withBlur(
                             effects.customBlurRadii,
                             effects.panelBlurRadiusDp.dp,
@@ -150,41 +111,46 @@ private fun M3xBackdropMaterial.withBlur(
         style =
             style {
                 blur = {
-                    BackdropBlur.Uniform(
-                        if (customBlur) radius else style.blur!!.invoke().radius,
-                    )
+                    val original = style.blur!!.invoke() as BackdropBlur.Uniform
+                    if (customBlur) original.copy(radius = radius) else original
                 }
             },
     )
 
-private fun M3xBackdropMaterial.configuredPanel(
+private fun M3xBackdropMaterial.configuredGlass(
     settings: DemoPreferences.Effects,
-    preset: MaterialPreset,
 ): M3xBackdropMaterial =
     copy(
         style =
             style {
-                vibrancy = { if (settings.vibrancy && preset != MaterialPreset.Blur) 1.5f else 1f }
-                lens = {
-                    if (settings.lens && preset != MaterialPreset.Blur)
-                        BackdropLens(24.dp, 24.dp, depthEffect = true)
-                    else BackdropLens.None
+                if (!settings.vibrancy) {
+                    vibrancy = { 1f }
+                    face = { style.face!!.invoke().copy(saturation = 1f) }
+                    darkOptics = {
+                        val dark = style.darkOptics!!.invoke()
+                        dark.copy(face = dark.face.copy(saturation = 1f))
+                    }
                 }
-
-                highlight = {
-                    settings.backdropHighlight()
-                }
-                shadow = { if (settings.shadow) style.shadow!!.invoke() else Shadow.None }
-                innerShadow = {
-                    if (settings.innerShadow) style.innerShadow!!.invoke() else InnerShadow.None
-                }
+                if (!settings.lens) lens = { BackdropLens.None }
+                if (!settings.highlight) highlight = { Highlight.None }
+                else
+                    when (settings.highlightType) {
+                        DemoMaterialHighlightType.Auto -> Unit
+                        DemoMaterialHighlightType.Basic -> highlight = { Highlight.Basic() }
+                        DemoMaterialHighlightType.Contour -> highlight = { Highlight.Default }
+                    }
+                if (!settings.shadow) shadow = { Shadow.None }
+                if (!settings.innerShadow) innerShadow = { InnerShadow.None }
             },
     )
 
-private fun DemoPreferences.Effects.backdropHighlight(): Highlight =
-    if (!highlight) Highlight.None
-    else
-        when (highlightType) {
-            DemoHighlightType.Basic -> Highlight.Basic()
-            DemoHighlightType.Contour -> Highlight.Default
-        }
+private fun M3xBackdropMaterial.configuredPanel(
+    effects: DemoPreferences.Effects,
+): M3xBackdropMaterial =
+    configuredGlass(effects)
+        .withBlur(effects.customBlurRadii, effects.panelBlurRadiusDp.dp)
+        .copy(
+            adaptation =
+                if (effects.adaptation) BackdropAdaptation.Background else BackdropAdaptation.Fixed,
+            adaptiveContentColor = effects.adaptation && effects.adaptiveContentColor,
+        )

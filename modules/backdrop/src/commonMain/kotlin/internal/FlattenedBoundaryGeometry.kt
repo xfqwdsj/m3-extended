@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastIsFinite
 import kotlin.math.abs
+import kotlin.math.sign
 import kotlin.math.sqrt
 import top.ltfan.m3x.compose.shape.Contour
 import top.ltfan.m3x.compose.shape.PathSegment
@@ -238,11 +239,14 @@ private constructor(
         return crossings % 2 != 0
     }
 
-    internal fun nearestBoundary(point: Offset): Boundary {
-        convexSupportLines?.let {
-            return nearestConvexBoundary(point, it)
-        }
+    internal fun nearestBoundary(point: Offset, blendNormals: Boolean = false): Boundary {
+        if (!blendNormals)
+            convexSupportLines?.let {
+                return nearestConvexBoundary(point, it)
+            }
         var bestDistance = Float.POSITIVE_INFINITY
+        var secondDistance = Float.POSITIVE_INFINITY
+        var bestSign = 0f
         var bestNormal = Offset.Zero
         var bestPosition = Offset.Zero
         val coordinateScale = maxOf(coordinateScale, abs(point.x), abs(point.y))
@@ -261,13 +265,39 @@ private constructor(
             val distanceSquared = delta.x * delta.x + delta.y * delta.y
             val distance = sqrt(distanceSquared)
             if (distance < bestDistance - tolerance) {
+                secondDistance = bestDistance
+                if (blendNormals) bestSign = normalSigns[index / 4]
                 bestDistance = distance
                 bestNormal = Offset(edge.y, -edge.x) / sqrt(lengthSquared)
                 bestPosition = closest
-            }
+            } else if (distance < secondDistance) secondDistance = distance
         }
         val probeDistance = maxOf(0.0001f, tolerance * 4f)
-        if (contains(bestPosition + bestNormal * probeDistance)) bestNormal = -bestNormal
+        if (bestSign != 0f && coordinateScale <= this.coordinateScale) bestNormal *= bestSign
+        else if (contains(bestPosition + bestNormal * probeDistance)) bestNormal = -bestNormal
+        if (blendNormals && secondDistance - bestDistance < 1f) {
+            var sum = Offset.Zero
+            var total = 0f
+            for (index in segments.indices step 4) {
+                val a = Offset(segments[index], segments[index + 1])
+                val ab = Offset(segments[index + 2], segments[index + 3]) - a
+                val length = ab.getDistanceSquared()
+                if (length == 0f) continue
+                val delta = point - a
+                val t = ((delta.x * ab.x + delta.y * ab.y) / length).fastCoerceIn(0f, 1f)
+                val distance = (a + ab * t - point).getDistance()
+                val u = (1f - (distance - bestDistance)).fastCoerceIn(0f, 1f)
+                if (u == 0f) continue
+                val weight = u * u * (3f - 2f * u)
+                val candidate = Offset(ab.y, -ab.x) / sqrt(length)
+                val direction =
+                    normalSigns[index / 4].takeUnless { it == 0f }
+                        ?: sign(candidate.x * bestNormal.x + candidate.y * bestNormal.y)
+                sum += candidate * (direction * weight)
+                total += weight
+            }
+            if (total > 0f) bestNormal = sum / total
+        }
         return Boundary(
             bestDistance,
             bestNormal,

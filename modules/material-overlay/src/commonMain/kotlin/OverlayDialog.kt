@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.offset
 import kotlin.math.min
 import top.ltfan.m3x.compose.foundation.keepSizeWhenLookingAhead
 import top.ltfan.m3x.compose.ui.accessibility.SpatialMotionEnabled
+import top.ltfan.m3x.material.LocalMaterialSurfaceRenderer
 import top.ltfan.m3x.material.MaterialSurfaceEffects
 import top.ltfan.m3x.material.MaterialSurfaceLayer
 import top.ltfan.m3x.material.rememberMaterialSurfaceLayer
@@ -79,7 +80,7 @@ import top.ltfan.m3x.overlay.rememberOverlayFocusRequester
  * @property useSoftwareKeyboardInset whether the dialog's content is measured outside the software
  *   keyboard
  * @property scrimColor color of the scrim that obscures the content under the dialog, or
- *   [Color.Unspecified] to use [ScrimDefaults.color]
+ *   [Color.Unspecified] to use the panel renderer default, falling back to [ScrimDefaults.color]
  * @property animateTransition whether to animate the ordinary panel and scrim. Shared bounds retain
  *   their own geometry and crossfade and use this flag for foreground blur.
  */
@@ -207,6 +208,8 @@ public fun OverlayDialog(
                 onDismissRequest = { currentOnDismissRequest() },
                 scrimColor =
                     if (currentProperties.scrimColor.isSpecified) currentProperties.scrimColor
+                    else if (containerColor.isSpecified && effects == null)
+                        LocalMaterialSurfaceRenderer.current.dialogScrimColor(ScrimDefaults.color)
                     else ScrimDefaults.color,
                 animateScrim = currentProperties.animateTransition,
             ),

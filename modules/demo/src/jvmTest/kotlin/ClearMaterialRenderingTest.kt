@@ -29,8 +29,7 @@ import top.ltfan.m3x.material.bundle.M3xMaterialTheme
 
 class ClearMaterialRenderingTest {
     @Test
-    fun clearPreservesLightBackgroundAndAddsOnlyThemeTint() =
-        verifyClear(reduceTransparency = false)
+    fun clearPreservesWhiteWithoutAnExtraMaterialTint() = verifyClear(reduceTransparency = false)
 
     @Test fun reducedTransparencyUsesOpaqueThemeTint() = verifyClear(reduceTransparency = true)
 
@@ -38,7 +37,7 @@ class ClearMaterialRenderingTest {
         setContent {
             M3xMaterialTheme(
                 colorScheme = lightColorScheme(surface = Color(0.9f, 0.96f, 1f)),
-                backdrop = BackdropPresets.GlassClear,
+                backdrop = BackdropPresets.liquidGlass(0f),
                 accessibility =
                     AccessibilityPreferences(
                         reduceTransparency =
@@ -69,10 +68,8 @@ class ClearMaterialRenderingTest {
             assertEquals(1f, color.blue, 1f / 255f, "Opaque theme blue: $color")
         } else {
             assertTrue(color.red > 0.95f, "Clear must preserve a light background: $color")
-            assertTrue(
-                color.blue > color.red,
-                "Clear adds the supplied light blue theme tint: $color",
-            )
+            assertEquals(color.blue, color.red, 1f / 255f)
+            assertEquals(color.blue, color.green, 1f / 255f)
         }
     }
 }

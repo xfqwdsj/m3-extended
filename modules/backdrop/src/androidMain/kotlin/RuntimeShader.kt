@@ -15,7 +15,10 @@ public actual fun RuntimeShader(@Language("AGSL") shaderString: String): Runtime
 }
 
 internal actual class BuiltinRuntimeShader
-actual constructor(@Language("AGSL") actual val source: String) {
+actual constructor(@param:Language("AGSL") @get:Language("AGSL") actual val source: String) {
+    // Android owns compilation and uniforms together in each mutable RuntimeShader.
+    actual fun prepare() = Unit
+
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     actual fun create(): RuntimeShader = RuntimeShader(source)
 }

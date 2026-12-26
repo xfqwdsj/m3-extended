@@ -32,6 +32,23 @@ import top.ltfan.math.degrees
 @OptIn(ExperimentalCoroutinesApi::class)
 class DemoConfigurationTest {
     @Test
+    fun diffusionRoundTripsAndOnlyAffectsGlass() {
+        val codec = DemoJsonCodec.create(DemoPreferences.serializer())
+        val prefs = DemoPreferences()
+        assertEquals(.5f, prefs.appearance.glassDiffusion)
+        val custom = prefs.copy(appearance = prefs.appearance.copy(glassDiffusion = .23f))
+        val restored = codec.decode(codec.encode(custom))
+        assertEquals(custom, restored)
+        assertEquals(.23f, restored.themeBackdrop().panel.style.blurFill!!.invoke().normal)
+        assertSame(
+            BackdropPresets.MaterialBlur,
+            custom
+                .copy(appearance = custom.appearance.copy(preset = MaterialPreset.Blur))
+                .themeBackdrop(),
+        )
+    }
+
+    @Test
     fun progressiveSettingsPreserveLegacyPreferencesAndRoundTripThroughTheExistingCodec() {
         val codec = DemoJsonCodec.create(DemoPreferences.serializer())
         val old = codec.decode("""{"effects":{"blur":false}}""".encodeToByteArray())
@@ -114,7 +131,7 @@ class DemoConfigurationTest {
                 "effects.highlightSdfMode" to DemoHighlightSdfMode.Progressive,
                 "effects.highlightSdfBackend" to DemoHighlightSdfBackend.Gpu,
             )
-        for ((id, value) in selections) {
+        for ([id, value] in selections) {
             val setting = category.children.first { it.id == id } as SettingsItem.Item.Selector<*>
             assertEquals(
                 SettingsCommitResult.AcceptedLocally,
@@ -159,7 +176,7 @@ class DemoConfigurationTest {
             ),
             prefs.themeAccessibility(),
         )
-        assertSame(BackdropPresets.GlassRegular, prefs.themeBackdrop())
+        assertSame(BackdropPresets.liquidGlass(), prefs.themeBackdrop())
         for (mode in AccessibilityMode.entries) {
             assertEquals(mode, Json.decodeFromString(Json.encodeToString(mode)))
         }
@@ -181,11 +198,15 @@ class DemoConfigurationTest {
     }
 
     @Test
-    fun themeUsesDefaultHighlightsWithHdrInteractionLighting() {
-        val theme = DemoPreferences().themeBackdrop(interactionHdr = true)
-        assertEquals(demoHdrWhite(DemoBackdropDefaults.HDR_WHITE_INTENSITY), theme.lighting.color)
-        for (material in listOf(theme.control, theme.panel, theme.inversePanel)) {
-            assertEquals(Highlight.Default, material.style.highlight!!.invoke())
+    fun themePreservesPresetHighlightsWithHdrInteractionLighting() {
+        (val control, val panel, val inversePanel, val lighting) =
+            DemoPreferences().themeBackdrop(interactionHdr = true)
+        assertEquals(demoHdrWhite(DemoBackdropDefaults.HDR_WHITE_INTENSITY), lighting.color)
+        for (material in listOf(control, panel, inversePanel)) {
+            assertEquals(
+                Highlight.KeyFill(includeDiffuse = true),
+                material.style.highlight!!.invoke(),
+            )
         }
     }
 
@@ -211,14 +232,14 @@ class DemoConfigurationTest {
         val old = codec.decode("""{"edge":{"highlightHeight":3.0}}""".encodeToByteArray())
         assertEquals(DemoHighlightEnvironment.None, old.edge.highlightEnvironment)
         assertEquals(DemoHighlightReflectionSampling.Projected, old.edge.highlightSampling)
-        for ((environment, expectedEnvironment) in
+        for ([environment, expectedEnvironment] in
             listOf(
                 DemoHighlightEnvironment.None to HighlightEnvironment.None,
                 DemoHighlightEnvironment.Plane to HighlightEnvironment.Plane,
                 DemoHighlightEnvironment.ParallelLightBand to
                     HighlightEnvironment.ParallelLightBand,
             )) {
-            for ((sampling, expectedSampling) in
+            for ([sampling, expectedSampling] in
                 listOf(
                     DemoHighlightReflectionSampling.Projected to
                         HighlightReflectionSampling.Projected,
@@ -245,7 +266,7 @@ class DemoConfigurationTest {
     @Test
     fun defaultAppearancePreservesPresetAndAllEffectSwitches() {
         val prefs = DemoPreferences()
-        assertSame(BackdropPresets.GlassRegular, prefs.themeBackdrop())
+        assertSame(BackdropPresets.liquidGlass(), prefs.themeBackdrop())
         assertTrue(prefs.effects.blur && prefs.effects.lens && prefs.effects.vibrancy)
         assertTrue(prefs.effects.highlight && prefs.effects.shadow && prefs.effects.innerShadow)
         assertFalse(prefs.effects.adaptation)
@@ -254,10 +275,9 @@ class DemoConfigurationTest {
             DefaultSharedElementTransitionsEnabled,
             prefs.effects.sharedElementTransitions,
         )
-        for ((preset, theme) in
+        for ([preset, theme] in
             listOf(
                 MaterialPreset.Blur to BackdropPresets.MaterialBlur,
-                MaterialPreset.Clear to BackdropPresets.GlassClear,
             )) {
             assertSame(
                 theme,
@@ -279,20 +299,29 @@ class DemoConfigurationTest {
     @Test
     fun explicitAdaptationUsesBackgroundSampling() {
         val prefs = DemoPreferences()
-        val adapted = prefs.copy(effects = prefs.effects.copy(adaptation = true)).themeBackdrop()
-        assertEquals(BackdropAdaptation.Background, adapted.control.adaptation)
-        assertEquals(BackdropAdaptation.Background, adapted.panel.adaptation)
-        assertEquals(BackdropAdaptation.Fixed, adapted.surface.adaptation)
-        assertEquals(BackdropAdaptation.Fixed, adapted.inversePanel.adaptation)
-        assertFalse(adapted.control.adaptiveContentColor)
-        val adaptiveForeground =
+        (
+            val adaptedControl = control,
+            val adaptedPanel = panel,
+            val adaptedSurface = surface,
+            val adaptedInversePanel = inversePanel) =
+            prefs.copy(effects = prefs.effects.copy(adaptation = true)).themeBackdrop()
+        assertEquals(BackdropAdaptation.Background, adaptedControl.adaptation)
+        assertEquals(BackdropAdaptation.Background, adaptedPanel.adaptation)
+        assertEquals(BackdropAdaptation.Fixed, adaptedSurface.adaptation)
+        assertEquals(BackdropAdaptation.Fixed, adaptedInversePanel.adaptation)
+        assertFalse(adaptedControl.adaptiveContentColor)
+        (
+            val foregroundControl = control,
+            val foregroundPanel = panel,
+            val foregroundSurface = surface,
+            val foregroundInversePanel = inversePanel) =
             prefs
                 .copy(effects = prefs.effects.copy(adaptation = true, adaptiveContentColor = true))
                 .themeBackdrop()
-        assertTrue(adaptiveForeground.control.adaptiveContentColor)
-        assertTrue(adaptiveForeground.panel.adaptiveContentColor)
-        assertFalse(adaptiveForeground.surface.adaptiveContentColor)
-        assertFalse(adaptiveForeground.inversePanel.adaptiveContentColor)
+        assertTrue(foregroundControl.adaptiveContentColor)
+        assertTrue(foregroundPanel.adaptiveContentColor)
+        assertFalse(foregroundSurface.adaptiveContentColor)
+        assertFalse(foregroundInversePanel.adaptiveContentColor)
         val gated =
             prefs.copy(effects = prefs.effects.copy(adaptiveContentColor = true)).themeBackdrop()
         assertFalse(gated.control.adaptiveContentColor)
@@ -301,34 +330,46 @@ class DemoConfigurationTest {
     @Test
     fun customBlurRadiiAreOptInAndOverrideThemeRoles() {
         val prefs = DemoPreferences()
-        for ((preset, theme) in
+        for ([preset, theme] in
             listOf(
-                MaterialPreset.Regular to BackdropPresets.GlassRegular,
-                MaterialPreset.Clear to BackdropPresets.GlassClear,
+                MaterialPreset.LiquidGlass to BackdropPresets.liquidGlass(),
                 MaterialPreset.Blur to BackdropPresets.MaterialBlur,
             )) {
             val selected = prefs.copy(appearance = prefs.appearance.copy(preset = preset))
             assertSame(theme, selected.themeBackdrop())
-            val changedOtherSetting =
+            (val control, val panel, val surface, val inversePanel, val scrollEdge) =
                 selected.copy(effects = selected.effects.copy(interaction = false)).themeBackdrop()
+            for ([original, changed] in
+                listOf(
+                    theme.panel to panel,
+                    theme.control to control,
+                    theme.inversePanel to inversePanel,
+                )) {
+                assertEquals(original.style.lens!!.invoke(), changed.style.lens!!.invoke())
+                assertEquals(
+                    original.style.highlight!!.invoke(),
+                    changed.style.highlight!!.invoke(),
+                )
+                assertEquals(original.style.vibrancy!!.invoke(), changed.style.vibrancy!!.invoke())
+            }
             assertEquals(
                 theme.control.style.blur!!.invoke().radius,
-                changedOtherSetting.control.style.blur!!.invoke().radius,
+                control.style.blur!!.invoke().radius,
             )
             assertEquals(
                 theme.panel.style.blur!!.invoke().radius,
-                changedOtherSetting.panel.style.blur!!.invoke().radius,
+                panel.style.blur!!.invoke().radius,
             )
             assertEquals(
                 theme.surface.style.blur!!.invoke().radius,
-                changedOtherSetting.surface.style.blur!!.invoke().radius,
+                surface.style.blur!!.invoke().radius,
             )
             assertEquals(
                 theme.scrollEdge.style.blur!!.invoke().radius,
-                changedOtherSetting.scrollEdge.style.blur!!.invoke().radius,
+                scrollEdge.style.blur!!.invoke().radius,
             )
         }
-        val custom =
+        (val control, val panel, val inversePanel, val scrollEdge) =
             prefs
                 .copy(
                     effects =
@@ -340,10 +381,10 @@ class DemoConfigurationTest {
                         ),
                 )
                 .themeBackdrop()
-        assertEquals(7.dp, custom.control.style.blur!!.invoke().radius)
-        assertEquals(21.dp, custom.panel.style.blur!!.invoke().radius)
-        assertEquals(21.dp, custom.inversePanel.style.blur!!.invoke().radius)
-        assertEquals(11.dp, custom.scrollEdge.style.blur!!.invoke().radius)
+        assertEquals(7.dp, control.style.blur!!.invoke().radius)
+        assertEquals(21.dp, panel.style.blur!!.invoke().radius)
+        assertEquals(21.dp, inversePanel.style.blur!!.invoke().radius)
+        assertEquals(11.dp, scrollEdge.style.blur!!.invoke().radius)
     }
 
     @Test
@@ -392,13 +433,18 @@ class DemoConfigurationTest {
         SettingsCommit.tryCommitDraft(panelBlurRadius, 21f)
         SettingsCommit.tryCommitDraft(scrollEdgeBlurRadius, 11f)
         runCurrent()
-        val committedTheme = appearance.value.themeBackdrop()
-        assertEquals(BackdropAdaptation.Background, committedTheme.control.adaptation)
-        assertTrue(committedTheme.control.adaptiveContentColor)
-        assertEquals(7.dp, committedTheme.control.style.blur!!.invoke().radius)
-        assertEquals(21.dp, committedTheme.panel.style.blur!!.invoke().radius)
-        assertEquals(21.dp, committedTheme.inversePanel.style.blur!!.invoke().radius)
-        assertEquals(11.dp, committedTheme.scrollEdge.style.blur!!.invoke().radius)
+        (
+            val committedControl = control,
+            val committedPanel = panel,
+            val committedInversePanel = inversePanel,
+            val committedScrollEdge = scrollEdge) =
+            appearance.value.themeBackdrop()
+        assertEquals(BackdropAdaptation.Background, committedControl.adaptation)
+        assertTrue(committedControl.adaptiveContentColor)
+        assertEquals(7.dp, committedControl.style.blur!!.invoke().radius)
+        assertEquals(21.dp, committedPanel.style.blur!!.invoke().radius)
+        assertEquals(21.dp, committedInversePanel.style.blur!!.invoke().radius)
+        assertEquals(11.dp, committedScrollEdge.style.blur!!.invoke().radius)
         val interaction =
             category.children.first { it.id == "effects.interaction" } as SettingsItem.Item.Switch
         SettingsCommit.tryCommit(interaction, false)
@@ -418,7 +464,7 @@ class DemoConfigurationTest {
             DemoBackdropDefaults.highlight.environmentGain,
             lab.value.edge.highlightEnvironmentGain,
         )
-        assertEquals(DemoHighlightType.Contour, appearance.value.effects.highlightType)
+        assertEquals(DemoMaterialHighlightType.Auto, appearance.value.effects.highlightType)
         assertEquals(DemoHighlightType.Contour, lab.value.edge.highlightType)
         assertEquals(1f, lab.value.edge.highlightWidthFrom)
         assertEquals(1f, lab.value.edge.highlightWidthTo)
@@ -459,13 +505,18 @@ class DemoConfigurationTest {
         restored.awaitInitialized()
         restoredLab.awaitInitialized()
         assertFalse(restored.value.effects.interaction)
-        val restoredTheme = restored.value.themeBackdrop()
-        assertEquals(BackdropAdaptation.Background, restoredTheme.control.adaptation)
-        assertTrue(restoredTheme.control.adaptiveContentColor)
-        assertEquals(7.dp, restoredTheme.control.style.blur!!.invoke().radius)
-        assertEquals(21.dp, restoredTheme.panel.style.blur!!.invoke().radius)
-        assertEquals(21.dp, restoredTheme.inversePanel.style.blur!!.invoke().radius)
-        assertEquals(11.dp, restoredTheme.scrollEdge.style.blur!!.invoke().radius)
+        (
+            val restoredControl = control,
+            val restoredPanel = panel,
+            val restoredInversePanel = inversePanel,
+            val restoredScrollEdge = scrollEdge) =
+            restored.value.themeBackdrop()
+        assertEquals(BackdropAdaptation.Background, restoredControl.adaptation)
+        assertTrue(restoredControl.adaptiveContentColor)
+        assertEquals(7.dp, restoredControl.style.blur!!.invoke().radius)
+        assertEquals(21.dp, restoredPanel.style.blur!!.invoke().radius)
+        assertEquals(21.dp, restoredInversePanel.style.blur!!.invoke().radius)
+        assertEquals(11.dp, restoredScrollEdge.style.blur!!.invoke().radius)
         assertEquals(32f, restoredLab.value.optics.blurRadius)
         assertEquals(
             SettingsCommitResult.AcceptedLocally,
@@ -479,7 +530,7 @@ class DemoConfigurationTest {
             ),
         )
         runCurrent()
-        assertEquals(4.dp, restored.value.themeBackdrop().control.style.blur!!.invoke().radius)
+        assertEquals(5.dp, restored.value.themeBackdrop().control.style.blur!!.invoke().radius)
         val restoredAdaptation =
             (restored.settingsDescriber().items.first { it.id == "effects" }
                     as SettingsItem.Category)

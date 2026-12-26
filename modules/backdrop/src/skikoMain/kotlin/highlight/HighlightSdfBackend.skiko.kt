@@ -39,19 +39,36 @@ internal actual fun uploadHighlightSdf(
         bytes[i + 2] = pixel.toByte()
         bytes[i + 3] = (pixel ushr 24).toByte()
     }
+    return rasterField(layout, bytes, ColorType.RGBA_8888, 4)
+}
+
+// Picture-backed fields are replay filters and cannot be bound as nested shader children.
+internal actual val supportsOpticalGpuField: Boolean = false
+
+internal actual fun uploadOpticalSdf(
+    layout: HighlightSdfLayout,
+    pixels: ByteArray,
+): HighlightSdfField = rasterField(layout, pixels, ColorType.RGBA_F16, 8)
+
+private fun rasterField(
+    layout: HighlightSdfLayout,
+    bytes: ByteArray,
+    type: ColorType,
+    stride: Int,
+): HighlightSdfField {
     val info =
         ImageInfo(
-            ColorInfo(ColorType.RGBA_8888, ColorAlphaType.PREMUL, null),
+            ColorInfo(type, ColorAlphaType.PREMUL, null),
             layout.size.width,
             layout.size.height,
         )
     val texture =
-        Image.makeRaster(info, bytes, layout.size.width * 4).use {
+        Image.makeRaster(info, bytes, layout.size.width * stride).use {
             it.makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, SamplingMode.LINEAR, null)
         }
     return object : HighlightSdfField {
         override val layout = layout
-        override val usesValidityMask = true
+        override val usesValidityMask = !layout.optics
 
         override fun bind(
             shader: RuntimeShader,
@@ -68,11 +85,14 @@ internal actual fun uploadHighlightSdf(
     }
 }
 
+internal actual fun RuntimeShader.releaseSdfBakeShader() = asSkikoRuntimeShader().close()
+
 internal actual suspend fun bakeHighlightGpuSdf(
     layout: HighlightSdfLayout,
     geometry: BoundaryGeometry,
+    cache: HighlightSdfBakeShaderCache?,
 ): HighlightSdfField? {
-    val shader = geometry.createSdfBakeShader()
+    val shader = cache?.obtain(geometry) ?: geometry.createSdfBakeShader()
     val filters = mutableListOf<ImageFilter>()
     try {
         shader.setFloatUniform("sdfStep", layout.divisor.toFloat())
@@ -89,7 +109,7 @@ internal actual suspend fun bakeHighlightGpuSdf(
         filters.forEach { it.close() }
         throw failure
     } finally {
-        shader.asSkikoRuntimeShader().close()
+        if (cache == null) shader.releaseSdfBakeShader()
     }
     return ReplayHighlightSdf(layout, filters)
 }

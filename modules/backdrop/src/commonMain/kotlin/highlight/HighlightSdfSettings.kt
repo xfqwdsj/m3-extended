@@ -4,7 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.compositionLocalOf
 
-/** Controls when a contour highlight prepares a reusable signed distance field. */
+/** Controls when a contour highlight or glass surface prepares a reusable signed distance field. */
 public enum class HighlightSdfMode {
     /** Evaluate the contour on each draw. */
     Off,
@@ -13,7 +13,8 @@ public enum class HighlightSdfMode {
     On,
 
     /**
-     * Prepare a field at the configured resolution when a complex contour has demonstrated reuse.
+     * Prepare a field when a complex contour has demonstrated reuse. Glass optics may use full
+     * resolution.
      */
     Auto,
 
@@ -33,7 +34,9 @@ public enum class HighlightSdfBackend {
     Gpu,
 }
 
-/** Signed distance field policy for contour highlights in this Compose subtree. */
+/**
+ * Signed distance field policy for contour highlights and freeform glass in this Compose subtree.
+ */
 @Immutable
 public data class HighlightSdfSettings(
     public val mode: HighlightSdfMode = Auto,

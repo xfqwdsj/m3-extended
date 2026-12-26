@@ -23,15 +23,14 @@ class BackdropCurveShaderParityTest : PlatformGraphicsTest() {
             val shader =
                 RuntimeShader(
                     """
-                uniform float x;
-                uniform float4 controls;
-                ${backdropCurveShader()}
-                half4 main(float2 p) {
-                    float value = backdropCurve(x, controls);
-                    return half4(value, value, value, 1.0);
-                }
-                """
-                        .trimIndent(),
+uniform float x;
+uniform float4 controls;
+${backdropCurveShader()}
+half4 main(float2 p) {
+  float value = backdropCurve(x, controls);
+  return half4(value, value, value, 1.0);
+}
+""",
                 )
             shader.setFloatUniform("controls", curve.shaderControls())
             for (sample in samples) {

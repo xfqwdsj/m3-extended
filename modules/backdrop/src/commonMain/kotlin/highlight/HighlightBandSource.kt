@@ -12,6 +12,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import top.ltfan.m3x.backdrop.BackdropImageInput
 import top.ltfan.m3x.backdrop.BackdropRenderResources
+import top.ltfan.m3x.backdrop.BuiltinShaderProgramCache
 import top.ltfan.m3x.backdrop.RuntimeShader
 import top.ltfan.m3x.backdrop.internal.BoundaryGeometry
 import top.ltfan.m3x.backdrop.internal.BoundaryShaderKind
@@ -19,8 +20,11 @@ import top.ltfan.m3x.backdrop.internal.bindBoundary
 import top.ltfan.m3x.backdrop.internal.createRuntimeShaderEffect
 import top.ltfan.m3x.backdrop.internal.shaderUniformCapacity
 
-internal class HighlightBandSource(private val resources: BackdropRenderResources) {
-    private data class Signature(
+internal class HighlightBandSource(
+    private val resources: BackdropRenderResources,
+    private val programs: BuiltinShaderProgramCache<Signature>,
+) {
+    internal data class Signature(
         val kind: BoundaryShaderKind,
         val segments: Int,
         val group: Int,
@@ -63,15 +67,17 @@ internal class HighlightBandSource(private val resources: BackdropRenderResource
         if (signature != next) {
             val cached =
                 shaderCache.remove(next)
-                    ?: RuntimeShader(
-                        parallelLightBandSourceShader(
-                            geometry,
-                            segmentCapacity,
-                            groupSize,
-                            sampleCapacity = capacity,
-                            cullEnabled = culls,
-                        ),
-                    )
+                    ?: programs
+                        .obtain(next) {
+                            parallelLightBandSourceShader(
+                                geometry,
+                                segmentCapacity,
+                                groupSize,
+                                sampleCapacity = capacity,
+                                cullEnabled = culls,
+                            )
+                        }
+                        .create()
             shaderCache[next] = cached
             while (shaderCache.size > 2) shaderCache.remove(shaderCache.keys.first())
             shader = cached

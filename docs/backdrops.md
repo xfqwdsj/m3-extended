@@ -68,8 +68,8 @@ changing blur radius or tint opacity.
 
 ## Configure contour highlight preparation
 
-`LocalHighlightSdfSettings` controls contour highlight acceleration in a Compose subtree.
-Automatic mode prepares a half-resolution distance and normal field for a complex, stable
+`LocalHighlightSdfSettings` controls contour highlight and freeform glass acceleration in a Compose subtree.
+For contour highlights, automatic mode prepares a half-resolution distance and normal field for a complex, stable
 contour. `On` prepares half resolution after the first contour frame. `Progressive` presents
 a complete quarter-resolution field before refining to half resolution. `Off` uses the
 contour directly. CPU and GPU selection can be overridden independently. Forced GPU uses
@@ -81,6 +81,14 @@ geometry for reuse in subsequent frames. Skia composites cropped SDF tiles over 
 environment recording. CPU preparation uses expanded segment bounds to mark distant texels
 invalid without evaluating their distance. The field retains the neighboring samples
 needed for interpolation.
+
+Freeform glass uses a signed floating-point field covering the lens and the displaced highlight
+ring. Automatic mode evaluates default G2 corners and capsules directly from the curves supplied
+by the shape. For other freeform paths at the default precision, automatic mode prefers full resolution when the texture and
+preparation budgets allow it, then tries the configured resolution. Android can bake the field
+into a hardware buffer from API 34. Skiko prepares a texture on the CPU because its replay
+filters cannot serve as nested shader inputs. Glass evaluates the contour directly while a
+field is pending or unavailable, including when GPU preparation is forced on Skiko.
 
 ## Separate output capability from theme appearance
 

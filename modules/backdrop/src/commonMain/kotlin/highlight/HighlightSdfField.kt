@@ -13,6 +13,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import top.ltfan.m3x.backdrop.RuntimeShader
 import top.ltfan.m3x.backdrop.internal.BoundaryGeometry
+import top.ltfan.m3x.backdrop.internal.writeHalf
 
 // Keep the storage, subpixel and gradient probes inside each tile's bilinear footprint.
 private const val SdfBaseProbeOutset = 1f + .5f
@@ -30,6 +31,7 @@ internal class HighlightSdfLayout(
     val divisor: Int,
     maximumWidth: Float,
     variableWidth: Boolean = true,
+    val optics: Boolean = false,
 ) {
     private val probeOutset = SdfBaseProbeOutset + if (variableWidth) SdfGradientProbeOutset else 0f
 
@@ -52,7 +54,8 @@ internal class HighlightSdfLayout(
             )
     }
 
-    val range = maximumWidth + 2f * divisor
+    // EXTENDED_SRGB hardware targets support negative channels down to -0.5.
+    val range = if (optics) 32768f else maximumWidth + 2f * divisor
     val tiles: List<Tile>
     val size: IntSize
     val bandTexels: Long
@@ -129,6 +132,7 @@ internal expect fun uploadHighlightSdf(
 internal expect suspend fun bakeHighlightGpuSdf(
     layout: HighlightSdfLayout,
     geometry: BoundaryGeometry,
+    cache: HighlightSdfBakeShaderCache? = null,
 ): HighlightSdfField?
 
 internal suspend fun bakeHighlightCpuSdf(
@@ -154,10 +158,10 @@ internal suspend fun bakeHighlightCpuSdf(
                     continue
                 }
                 val px = tile.origin.x + (x + .5f) * layout.divisor
-                val sample = geometry.nearestBoundary(Offset(px, py))
-                val r = encodeSdfChannel(sample.signedDistance / layout.range)
-                val g = encodeSdfChannel(sample.outwardNormal.x)
-                val b = encodeSdfChannel(sample.outwardNormal.y)
+                (val outwardNormal, val signedDistance) = geometry.nearestBoundary(Offset(px, py))
+                val r = encodeSdfChannel(signedDistance / layout.range)
+                val g = encodeSdfChannel(outwardNormal.x)
+                val b = encodeSdfChannel(outwardNormal.y)
                 pixels[i++] = 0xff000000.toInt() or (r shl 16) or (g shl 8) or b
             }
         }
@@ -223,4 +227,38 @@ private fun candidateTexels(
         }
     }
     return counts
+}
+
+internal expect val supportsOpticalGpuField: Boolean
+
+internal expect fun uploadOpticalSdf(
+    layout: HighlightSdfLayout,
+    pixels: ByteArray,
+): HighlightSdfField
+
+/** The lens and the displaced ring need a signed sample even away from the contour band. */
+internal suspend fun bakeOpticalCpuSdf(
+    layout: HighlightSdfLayout,
+    geometry: BoundaryGeometry,
+): ByteArray {
+    val tile = layout.tiles.single()
+    val pixels = ByteArray(tile.size.width * tile.size.height * 8)
+    val coroutine = currentCoroutineContext()
+    val path = geometry.cpuGeometry()
+    var i = 0
+    for (y in 0 until tile.size.height) {
+        coroutine.ensureActive()
+        val py = tile.origin.y + (y + .5f) * layout.divisor
+        for (x in 0 until tile.size.width) {
+            val px = tile.origin.x + (x + .5f) * layout.divisor
+            (val outwardNormal, val signedDistance) =
+                path.nearestBoundary(Offset(px, py), blendNormals = true)
+            pixels.writeHalf(i, signedDistance / layout.range)
+            pixels.writeHalf(i + 2, outwardNormal.x * .5f)
+            pixels.writeHalf(i + 4, outwardNormal.y * .5f)
+            pixels.writeHalf(i + 6, 1f)
+            i += 8
+        }
+    }
+    return pixels
 }

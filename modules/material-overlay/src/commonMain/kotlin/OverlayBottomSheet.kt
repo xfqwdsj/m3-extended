@@ -91,6 +91,7 @@ import top.ltfan.m3x.compose.foundation.keepSizeWhenLookingAhead
 import top.ltfan.m3x.compose.ui.accessibility.SpatialMotionEnabled
 import top.ltfan.m3x.material.MaterialSurfaceEdge
 import top.ltfan.m3x.material.MaterialSurfaceEffects
+import top.ltfan.m3x.material.MaterialSurfaceRole
 import top.ltfan.m3x.material.overlay.internal.AnchoredDraggableState
 import top.ltfan.m3x.material.overlay.internal.DraggableAnchors
 import top.ltfan.m3x.material.rememberMaterialSurfaceLayer
@@ -272,7 +273,7 @@ public fun OverlayBottomSheet(
             )
         try {
             snapshotFlow { backGesture.progress to backGesture.result }
-                .collectLatest { (progress, result) ->
+                .collectLatest { [progress, result] ->
                     when (result) {
                         // The gesture owns the position until it is committed or canceled.
                         null -> timeline.seek(progress)
@@ -823,6 +824,7 @@ private fun BoxScope.OverlayBottomSheetContent(
                 // content is centered and keeps its own layout, so the animation reveals the panel
                 // instead of reflowing its content.
                 MaterialPanelSurface(
+                    role = MaterialSurfaceRole.LargePanel,
                     shape = shape,
                     containerColor = containerColor,
                     exportedBackdrop = panelBackdrop,
@@ -929,9 +931,9 @@ private fun <T> Modifier.sheetAnchors(
 ): Modifier = layout { measurable, constraints ->
     val placeable = measurable.measure(constraints)
     val measuredSize = IntSize(placeable.width, placeable.height)
-    val newAnchors = anchors(measuredSize, constraints)
+    val [newAnchors, newTarget] = anchors(measuredSize, constraints)
     if (!isLookingAhead) {
-        state.updateAnchors(newAnchors.first, newAnchors.second)
+        state.updateAnchors(newAnchors, newTarget)
     }
     layout(placeable.width, placeable.height) { placeable.place(0, 0) }
 }

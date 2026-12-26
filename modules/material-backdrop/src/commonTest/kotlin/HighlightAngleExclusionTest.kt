@@ -44,11 +44,11 @@ class HighlightAngleExclusionTest {
         val expected = ranges + AngleArc.positiveBetween(ScreenAngle.Bottom, ScreenAngle.Bottom)
         val contour =
             Highlight(disabledNormalAngles = ranges).excludeEdges(edges) as Highlight.Contour
-        val classic =
-            Highlight.Classic(disabledNormalAngles = ranges).excludeEdges(edges)
-                as Highlight.Classic
+        val fixedBand =
+            Highlight.FixedBand(disabledNormalAngles = ranges).excludeEdges(edges)
+                as Highlight.FixedBand
         assertEquals(expected, contour.disabledNormalAngles)
-        assertEquals(expected, classic.disabledNormalAngles)
+        assertEquals(expected, fixedBand.disabledNormalAngles)
     }
 
     @Test
