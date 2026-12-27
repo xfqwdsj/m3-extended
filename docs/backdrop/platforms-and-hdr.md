@@ -27,6 +27,12 @@ fallback according to their component requirements.
 Without runtime shaders, finite source boundaries use transparent exterior pixels. Contour
 highlights draw as an inner stroke, and interior interaction lighting uses an SDR vertex mesh.
 
+Android can discard display lists when the app goes into the background. After a
+[UI-hidden or stronger memory trim](../../modules/backdrop/src/androidMain/kotlin/LayerLoss.android.kt),
+attached Backdrop modifiers refresh their recorded layers and primitive resources on the next
+draw. Multiple notifications before that draw share one refresh. This works independently of
+HDR and keeps the current composition and layout.
+
 ## Preserve extended-range color
 
 Backdrop preserves extended-range values in its shader color uniforms, paint colors, supported tint

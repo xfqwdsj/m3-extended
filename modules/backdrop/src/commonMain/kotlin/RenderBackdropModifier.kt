@@ -121,6 +121,10 @@ private data class RenderBackdropElement(
     }
 }
 
+internal expect fun CompositionLocalConsumerModifierNode.observeLayerLoss(
+    onLoss: () -> Unit,
+): (() -> Unit)?
+
 private class RenderBackdropNode(var parameters: RenderBackdropElement) :
     DelegatingNode(),
     DrawModifierNode,
@@ -257,7 +261,16 @@ private class RenderBackdropNode(var parameters: RenderBackdropElement) :
         }
     }
 
+    private var stopObserving: (() -> Unit)? = null
+    private var layersLost = false
+
     override fun onAttach() {
+        stopObserving = observeLayerLoss {
+            if (!layersLost) {
+                layersLost = true
+                invalidateDraw()
+            }
+        }
         epoch = currentValueOf(LocalBackdropRenderEpoch)
         markAllNodesDirty()
     }
@@ -410,7 +423,8 @@ private class RenderBackdropNode(var parameters: RenderBackdropElement) :
 
     override fun ContentDrawScope.draw() {
         val newEpoch = currentValueOf(LocalBackdropRenderEpoch)
-        if (epoch != newEpoch) {
+        if (layersLost || epoch != newEpoch) {
+            layersLost = false
             renderer.refresh()
             releasePresentationLayers()
             sourceRenderer.release()
@@ -587,6 +601,8 @@ private class RenderBackdropNode(var parameters: RenderBackdropElement) :
     }
 
     override fun onDetach() {
+        stopObserving?.invoke()
+        stopObserving = null
         releasePresentationLayers()
         renderer.close()
         sourceRenderer.release()
