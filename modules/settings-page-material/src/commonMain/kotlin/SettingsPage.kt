@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -1279,7 +1278,7 @@ private fun SharedTransitionScope.SettingsEditorDialog(
         navigationTransition = context.navigationTransition,
         navigationContentKey = "setting:${active.id}",
         onDismissRequest = onDismiss,
-        modifier = Modifier.imePadding().widthIn(min = 280.dp, max = 560.dp).fillMaxWidth(),
+        modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).fillMaxWidth(),
         visible = { state.activeItem?.id == active.id },
         sharedContentState = sharedState,
         sharedClipShape = sharedShape ?: editorShape,
