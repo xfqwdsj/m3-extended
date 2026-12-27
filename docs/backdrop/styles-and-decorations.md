@@ -39,16 +39,36 @@ decorations. An empty style overrides nothing. Construction reads no Composition
 Only inherited fields read theme defaults. Drawing and effect parameters stay observed in their
 consuming phases, so fill-color and blur-radius animations do not rebuild the graph.
 
-`appearanceDark` selects an optional `BackdropDarkOptics` variant for the fused face, blur-fill and
-edge-bleed fields. The light fields remain the fallback when a dark field is `None`. Material
-appearance installs this selector from the effective theme and, when background adaptation is
-enabled, from the batched luminance sample with hysteresis. Standalone styles can provide their own
-selector without introducing a new surface type.
+Reading `style.blur()` directly uses `BackdropStyle.Default` for an absent field.
+Use `style.resolveAgainst(parent)` to supply a parent without evaluating producers.
+Inside the builder the same fields are nullable overrides, so deriving a style preserves inheritance.
+
+`optics` receives the selected `appearanceDark` value and returns the complete
+`BackdropOptics` for that appearance. Material supplies the selector from the theme and optional
+background adaptation. Returning `BackdropOptics.None` selects the serial filter path. The configured lens still applies.
+
+```kotlin
+val panel = BackdropStyle.Default {
+    blur = { BackdropBlur.Uniform(5.dp) }
+    lens = { BackdropLens.Regular }
+    optics = { dark ->
+        BackdropOptics(
+            face = BackdropFace(saturation = if (dark) 1.3f else 1.2f),
+            blurFill = BackdropBlurFill(8.dp, normal = .5f),
+        )
+    }
+}
+```
+
+Uniform blur with active optics on a runtime-shader backend uses
+[ordered glass optics](effects-and-sampling.md#declare-ordered-glass-optics).
+Use `BackdropFace.saturation` for this path. The serial filter path uses `vibrancy`.
+Style assignments configure fixed slots. Use the image receiver's `optics { }` to specify order.
 
 `styledSurface` belongs only to the root `BackdropRenderScope`. It owns one background and one
 foreground with this fixed order:
 
-1. Color controls, the selected blur algorithm, vibrancy, lens, then shape clipping.
+1. Optical processing through the glass or serial filter path, then shape clipping.
 2. Background: outer shadow, processed source, fill, additive interior interaction light, then the
    contour highlight.
 3. Compose child content.
@@ -104,7 +124,7 @@ current destination. Use an explicit `layer { }` when drawing requires an indepe
 Stateful extensions use `BackdropDecoration`, with `drawBehind`, `drawSurface` or `drawForeground`;
 see [custom rendering](custom-primitives.md#surface-decorations).
 
-`BackdropRenderStyle` separately supplies `render` and `insets` to graph receivers. Its `NoEffects`
+`BackdropRenderDefaults` separately supplies `render` and `insets` to graph receivers. Its `SourceOnly`
 is an empty render declaration. See [Render graphs](render-graphs.md) for composition and export.
 
 ## Shape the contour response

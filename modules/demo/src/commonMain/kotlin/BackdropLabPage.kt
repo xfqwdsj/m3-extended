@@ -93,22 +93,37 @@ internal fun LabParameters.material(): M3xBackdropMaterial =
             if (optics.adaptive) BackdropAdaptation.Background else BackdropAdaptation.Fixed,
         style =
             BackdropStyle.Default {
-                vibrancy = { if (optics.vibrancy) 1.5f else 1f }
+                (
+                    val blurRadius,
+                    val refractionHeight,
+                    val refractionAmount,
+                    val brightness,
+                    val contrast,
+                    val saturation,
+                    val depthEffect,
+                    val chromaticAberration,
+                    val enableVibrancy = vibrancy) =
+                    this@material.optics
+                vibrancy = { if (enableVibrancy) 1.5f else 1f }
                 colorControls = {
-                    BackdropColorControls(optics.brightness, optics.contrast, optics.saturation)
+                    BackdropColorControls(
+                        brightness,
+                        contrast,
+                        saturation,
+                    )
                 }
                 lens = {
                     BackdropLens(
-                        optics.refractionHeight.dp,
-                        optics.refractionAmount.dp,
-                        optics.depthEffect,
-                        optics.chromaticAberration,
+                        refractionHeight.dp,
+                        refractionAmount.dp,
+                        depthEffect,
+                        chromaticAberration,
                     )
                 }
 
                 fill = { BackdropFill(Color.Unspecified) }
                 interactionLighting = { InteractionLighting.Config(lighting.interiorAlpha) }
-                blur = { BackdropBlur.Uniform(optics.blurRadius.dp) }
+                blur = { BackdropBlur.Uniform(blurRadius.dp) }
                 highlight = {
                     if (!edge.highlight) Highlight.None
                     else

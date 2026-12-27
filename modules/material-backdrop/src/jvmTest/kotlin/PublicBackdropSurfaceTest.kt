@@ -100,8 +100,8 @@ class PublicBackdropSurfaceTest {
                     )
             }
         }
-        assertTrue(appearance.style.appearanceDark!!.invoke())
-        (val face, val blurFill, val edgeBleed) = appearance.style.darkOptics!!.invoke()
+        assertTrue(appearance.style.appearanceDark())
+        (val face, val blurFill, val edgeBleed) = appearance.style.optics(true)
         assertEquals(1.3f, face.saturation)
         assertEquals(.125f, face.black)
         assertEquals(1.125f, face.white)

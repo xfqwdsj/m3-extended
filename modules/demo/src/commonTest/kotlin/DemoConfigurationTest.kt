@@ -39,7 +39,10 @@ class DemoConfigurationTest {
         val custom = prefs.copy(appearance = prefs.appearance.copy(glassDiffusion = .23f))
         val restored = codec.decode(codec.encode(custom))
         assertEquals(custom, restored)
-        assertEquals(.23f, restored.themeBackdrop().panel.style.blurFill!!.invoke().normal)
+        assertEquals(
+            .23f,
+            restored.themeBackdrop().panel.style.optics(false).blurFill.normal,
+        )
         assertSame(
             BackdropPresets.MaterialBlur,
             custom
@@ -205,7 +208,7 @@ class DemoConfigurationTest {
         for (material in listOf(control, panel, inversePanel)) {
             assertEquals(
                 Highlight.KeyFill(includeDiffuse = true),
-                material.style.highlight!!.invoke(),
+                material.style.highlight(),
             )
         }
     }
@@ -214,15 +217,13 @@ class DemoConfigurationTest {
     fun labHighlightUsesTheConfiguredLight() {
         val gain = .2f
         val edge = LabParameters.Edge(highlightLightIntensity = gain)
-        val contour =
-            LabParameters(edge = edge).material().style.highlight!!.invoke() as Highlight.Contour
+        val contour = LabParameters(edge = edge).material().style.highlight() as Highlight.Contour
         assertEquals(gain, contour.lights.first().color.alpha, .002f)
         val basic =
             LabParameters(edge = edge.copy(highlightType = DemoHighlightType.Basic))
                 .material()
                 .style
-                .highlight!!
-                .invoke() as Highlight.Basic
+                .highlight() as Highlight.Basic
         assertEquals(gain, basic.colorGain)
     }
 
@@ -256,7 +257,7 @@ class DemoConfigurationTest {
                     )
                 val restored = codec.decode(codec.encode(configured))
                 assertEquals(configured, restored)
-                val highlight = restored.material().style.highlight!!.invoke() as Highlight.Contour
+                val highlight = restored.material().style.highlight() as Highlight.Contour
                 assertEquals(expectedEnvironment, highlight.environment)
                 assertEquals(expectedSampling, highlight.sampling)
             }
@@ -345,28 +346,28 @@ class DemoConfigurationTest {
                     theme.control to control,
                     theme.inversePanel to inversePanel,
                 )) {
-                assertEquals(original.style.lens!!.invoke(), changed.style.lens!!.invoke())
+                assertEquals(original.style.lens(), changed.style.lens())
                 assertEquals(
-                    original.style.highlight!!.invoke(),
-                    changed.style.highlight!!.invoke(),
+                    original.style.highlight(),
+                    changed.style.highlight(),
                 )
-                assertEquals(original.style.vibrancy!!.invoke(), changed.style.vibrancy!!.invoke())
+                assertEquals(original.style.vibrancy(), changed.style.vibrancy())
             }
             assertEquals(
-                theme.control.style.blur!!.invoke().radius,
-                control.style.blur!!.invoke().radius,
+                theme.control.style.blur().radius,
+                control.style.blur().radius,
             )
             assertEquals(
-                theme.panel.style.blur!!.invoke().radius,
-                panel.style.blur!!.invoke().radius,
+                theme.panel.style.blur().radius,
+                panel.style.blur().radius,
             )
             assertEquals(
-                theme.surface.style.blur!!.invoke().radius,
-                surface.style.blur!!.invoke().radius,
+                theme.surface.style.blur().radius,
+                surface.style.blur().radius,
             )
             assertEquals(
-                theme.scrollEdge.style.blur!!.invoke().radius,
-                scrollEdge.style.blur!!.invoke().radius,
+                theme.scrollEdge.style.blur().radius,
+                scrollEdge.style.blur().radius,
             )
         }
         (val control, val panel, val inversePanel, val scrollEdge) =
@@ -381,10 +382,10 @@ class DemoConfigurationTest {
                         ),
                 )
                 .themeBackdrop()
-        assertEquals(7.dp, control.style.blur!!.invoke().radius)
-        assertEquals(21.dp, panel.style.blur!!.invoke().radius)
-        assertEquals(21.dp, inversePanel.style.blur!!.invoke().radius)
-        assertEquals(11.dp, scrollEdge.style.blur!!.invoke().radius)
+        assertEquals(7.dp, control.style.blur().radius)
+        assertEquals(21.dp, panel.style.blur().radius)
+        assertEquals(21.dp, inversePanel.style.blur().radius)
+        assertEquals(11.dp, scrollEdge.style.blur().radius)
     }
 
     @Test
@@ -441,10 +442,10 @@ class DemoConfigurationTest {
             appearance.value.themeBackdrop()
         assertEquals(BackdropAdaptation.Background, committedControl.adaptation)
         assertTrue(committedControl.adaptiveContentColor)
-        assertEquals(7.dp, committedControl.style.blur!!.invoke().radius)
-        assertEquals(21.dp, committedPanel.style.blur!!.invoke().radius)
-        assertEquals(21.dp, committedInversePanel.style.blur!!.invoke().radius)
-        assertEquals(11.dp, committedScrollEdge.style.blur!!.invoke().radius)
+        assertEquals(7.dp, committedControl.style.blur().radius)
+        assertEquals(21.dp, committedPanel.style.blur().radius)
+        assertEquals(21.dp, committedInversePanel.style.blur().radius)
+        assertEquals(11.dp, committedScrollEdge.style.blur().radius)
         val interaction =
             category.children.first { it.id == "effects.interaction" } as SettingsItem.Item.Switch
         SettingsCommit.tryCommit(interaction, false)
@@ -469,7 +470,7 @@ class DemoConfigurationTest {
         assertEquals(1f, lab.value.edge.highlightWidthFrom)
         assertEquals(1f, lab.value.edge.highlightWidthTo)
         assertFalse(lab.value.edge.customHighlightWidthCurve)
-        val defaultHighlight = lab.value.material().style.highlight!!.invoke() as Highlight.Contour
+        val defaultHighlight = lab.value.material().style.highlight() as Highlight.Contour
         assertEquals(AngleProfile.constant(1f), defaultHighlight.widthProfile)
         assertEquals(HighlightEnvironment.None, defaultHighlight.environment)
         assertEquals(HighlightReflectionSampling.Projected, defaultHighlight.sampling)
@@ -513,10 +514,10 @@ class DemoConfigurationTest {
             restored.value.themeBackdrop()
         assertEquals(BackdropAdaptation.Background, restoredControl.adaptation)
         assertTrue(restoredControl.adaptiveContentColor)
-        assertEquals(7.dp, restoredControl.style.blur!!.invoke().radius)
-        assertEquals(21.dp, restoredPanel.style.blur!!.invoke().radius)
-        assertEquals(21.dp, restoredInversePanel.style.blur!!.invoke().radius)
-        assertEquals(11.dp, restoredScrollEdge.style.blur!!.invoke().radius)
+        assertEquals(7.dp, restoredControl.style.blur().radius)
+        assertEquals(21.dp, restoredPanel.style.blur().radius)
+        assertEquals(21.dp, restoredInversePanel.style.blur().radius)
+        assertEquals(11.dp, restoredScrollEdge.style.blur().radius)
         assertEquals(32f, restoredLab.value.optics.blurRadius)
         assertEquals(
             SettingsCommitResult.AcceptedLocally,
@@ -530,7 +531,7 @@ class DemoConfigurationTest {
             ),
         )
         runCurrent()
-        assertEquals(5.dp, restored.value.themeBackdrop().control.style.blur!!.invoke().radius)
+        assertEquals(5.dp, restored.value.themeBackdrop().control.style.blur().radius)
         val restoredAdaptation =
             (restored.settingsDescriber().items.first { it.id == "effects" }
                     as SettingsItem.Category)
@@ -544,7 +545,7 @@ class DemoConfigurationTest {
         )
         runCurrent()
         assertEquals(BackdropAdaptation.Fixed, restored.value.themeBackdrop().control.adaptation)
-        val highlight = restoredLab.value.material().style.highlight!!.invoke() as Highlight.Contour
+        val highlight = restoredLab.value.material().style.highlight() as Highlight.Contour
         assertEquals(18.dp, highlight.reflectionDistance)
         assertEquals(3.dp, highlight.height)
         assertEquals(.18f, highlight.lights.first().color.alpha, .002f)

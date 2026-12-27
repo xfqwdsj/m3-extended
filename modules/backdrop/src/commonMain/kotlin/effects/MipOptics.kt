@@ -106,47 +106,6 @@ private const val Mip13TapOuterWeight = 0.05633545f
 private const val GlassAberrationAngle = .7f
 
 /**
- * Adds the larger-radius source fill without a material face or edge transfer.
- *
- * Without runtime shader support this resolves as a uniform blur at the configured fill radius.
- */
-public fun BackdropImageScope.blurFill(
-    input: BackdropImage,
-    config: BackdropBlurFill,
-) {
-    if (!isRuntimeShaderSupported()) {
-        effects { blur(config.radius.value * density) }
-        return
-    }
-    mipOptics(
-        input = input,
-        blurRadius = 0f,
-        lens = BackdropLens.None,
-        blurFill = config,
-        edgeBleed = BackdropEdgeBleed.None,
-        face = BackdropFace.None,
-    )
-}
-
-/**
- * Adds the source-edge bleed color and luminance transfer without inner refraction.
- *
- * Without runtime shader support this adds no edge transfer.
- */
-public fun BackdropImageScope.edgeBleed(
-    input: BackdropImage,
-    config: BackdropEdgeBleed,
-): Unit =
-    mipOptics(
-        input = input,
-        blurRadius = 0f,
-        lens = BackdropLens.None,
-        blurFill = BackdropBlurFill.None,
-        edgeBleed = config,
-        face = BackdropFace.None,
-    )
-
-/**
  * Applies the optical sequence.
  *
  * Runtime-shader backends use one fused pass backed by a 13-tap source-coordinate pyramid whose
@@ -154,7 +113,7 @@ public fun BackdropImageScope.edgeBleed(
  * level. A [finish] replaces the current image with the completed surface, including its shadow.
  * Without runtime shader support the default operation resolves only [blurRadius].
  */
-public fun BackdropImageScope.mipOptics(
+internal fun BackdropImageScope.mipOptics(
     input: BackdropImage,
     blurRadius: Float,
     edgeTreatment: TileMode = TileMode.Clamp,

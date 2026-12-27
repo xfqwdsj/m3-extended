@@ -9,7 +9,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import top.ltfan.m3x.backdrop.BackdropBlur
 import top.ltfan.m3x.backdrop.BackdropStyle
 import top.ltfan.m3x.backdrop.LocalBackdropStyle
-import top.ltfan.m3x.backdrop.ProvideBackdropRenderStyle
+import top.ltfan.m3x.backdrop.ProvideBackdropRenderDefaults
 import top.ltfan.m3x.backdrop.ProvideBackdropStyle
 import top.ltfan.m3x.backdrop.interaction.InteractionLighting
 import top.ltfan.m3x.backdrop.styledSurface
@@ -70,9 +70,9 @@ public fun ProvideBackdropTheme(theme: M3xBackdropTheme, content: @Composable ()
             }
     CompositionLocalProvider(LocalM3xBackdropTheme provides theme) {
         ProvideBackdropStyle(style) {
-            ProvideBackdropRenderStyle(
+            ProvideBackdropRenderDefaults(
                 render = render ?: { styledSurface() },
-                insets = style.insets!!,
+                insets = style.insets,
                 content = content,
             )
         }

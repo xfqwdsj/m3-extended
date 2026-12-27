@@ -32,6 +32,7 @@ import top.ltfan.m3x.backdrop.BackdropDrawScope
 import top.ltfan.m3x.backdrop.BackdropEdgeBleed
 import top.ltfan.m3x.backdrop.BackdropFace
 import top.ltfan.m3x.backdrop.BackdropLens
+import top.ltfan.m3x.backdrop.BackdropOptics
 import top.ltfan.m3x.backdrop.BackdropStyle
 import top.ltfan.m3x.backdrop.drawBackdrop
 import top.ltfan.m3x.backdrop.highlight.Highlight
@@ -104,30 +105,22 @@ open class PixelOpticsBenchmark {
                 blur = { BackdropBlur.Uniform(if (l0) 0.dp else 5.dp) }
                 vibrancy = { 1f }
                 lens = {
-                    BackdropLens(
-                        0.dp,
-                        0.dp,
+                    BackdropLens.Regular.copy(
                         chromaticAberration = strategy == "mip-chromatic",
                         chromaticAberrationAmount = 4.dp,
-                        profile = BackdropLens.Profile.Regular,
                     )
                 }
-                blurFill = {
-                    if (l0) BackdropBlurFill.None
-                    else BackdropBlurFill(8.dp, lighten = .9f, normal = .5f)
+                optics = {
+                    BackdropOptics(
+                        face = regularFace,
+                        blurFill =
+                            if (l0) BackdropBlurFill.None
+                            else BackdropBlurFill(8.dp, lighten = .9f, normal = .5f),
+                        edgeBleed =
+                            if (l0) BackdropEdgeBleed.None
+                            else BackdropEdgeBleed.Regular.copy(face = regularFace),
+                    )
                 }
-                edgeBleed = {
-                    if (l0) BackdropEdgeBleed.None
-                    else
-                        BackdropEdgeBleed(
-                            0.dp,
-                            0.dp,
-                            0.dp,
-                            face = regularFace,
-                            profile = BackdropEdgeBleed.Profile.Regular,
-                        )
-                }
-                face = { regularFace }
                 highlight = { Highlight.KeyFill(includeDiffuse = true) }
             }
         }

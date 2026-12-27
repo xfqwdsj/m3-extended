@@ -11,7 +11,7 @@ import androidx.compose.ui.graphics.isSpecified
 import top.ltfan.m3x.backdrop.effects.BackdropGlassFinish
 import top.ltfan.m3x.backdrop.effects.colorControls
 import top.ltfan.m3x.backdrop.effects.lens
-import top.ltfan.m3x.backdrop.effects.mipOptics
+import top.ltfan.m3x.backdrop.effects.optics
 import top.ltfan.m3x.backdrop.effects.progressiveBlurGeometry
 import top.ltfan.m3x.backdrop.effects.vibrancy
 import top.ltfan.m3x.backdrop.highlight.Highlight
@@ -105,44 +105,26 @@ internal fun BackdropImageScope.styleEffects(
     val layered = blurTopology(blur)
     val ramp = fill?.let(::fillRamp)
     val boundaries = boundaryGeometryCache
-    val optics =
+    val selected = derivedStateOf(structuralEqualityPolicy()) { style.optics() }
+    val usesGlass =
         derivedStateOf(structuralEqualityPolicy()) {
-            val dark = style.appearanceDark()
-            (val face, val blurFill, val edgeBleed) =
-                if (dark) style.darkOptics() else BackdropDarkOptics.None
-            ResolvedMipOptics(
-                blurFill = blurFill.takeUnless { it == BackdropBlurFill.None } ?: style.blurFill(),
-                edgeBleed =
-                    edgeBleed.takeUnless { it == BackdropEdgeBleed.None } ?: style.edgeBleed(),
-                face = face.takeUnless { it == BackdropFace.None } ?: style.face(),
-            )
-        }
-    val usesFusedOptics =
-        derivedStateOf(structuralEqualityPolicy()) {
-            val configured = blur()
-            (val blurFill, val edgeBleed, val face) = optics.value
             isRuntimeShaderSupported() &&
-                configured is BackdropBlur.Uniform &&
-                (face != BackdropFace.None ||
-                    blurFill != BackdropBlurFill.None ||
-                    edgeBleed != BackdropEdgeBleed.None)
+                blur() is BackdropBlur.Uniform &&
+                selected.value != BackdropOptics.None
         }
-    if (!layered.value && usesFusedOptics.value) {
-        (val radius, val edgeTreatment, val downsample) = blur() as BackdropBlur.Uniform
-        (val blurFill, val edgeBleed, val face) = optics.value
+    if (!layered.value && usesGlass.value) {
+        val configured = blur() as BackdropBlur.Uniform
+        (val face, val blurFill, val edgeBleed) = selected.value
         val completion = finish?.invoke()
         if (completion == null) effects { colorControls(style.colorControls()) }
-        mipOptics(
-            input = original,
-            blurRadius = radius.value * density.density,
-            edgeTreatment = edgeTreatment,
-            downsample = downsample,
-            lens = style.lens(),
-            blurFill = blurFill,
-            edgeBleed = edgeBleed,
-            face = face,
-            finish = completion,
-        )
+        val refraction = style.lens()
+        optics(original, completion) {
+            blur(configured)
+            lens(refraction)
+            blurFill(blurFill)
+            face(face)
+            edgeBleed(edgeBleed)
+        }
         if (completion == null) effects { fillCoverage(ramp) }
         return completion != null
     }
@@ -165,12 +147,6 @@ internal fun BackdropImageScope.styleEffects(
         }
     return false
 }
-
-private data class ResolvedMipOptics(
-    val blurFill: BackdropBlurFill,
-    val edgeBleed: BackdropEdgeBleed,
-    val face: BackdropFace,
-)
 
 /** Appends a delayed fill in surface coordinates; ramp coverage remains independent of blur. */
 public fun BackdropImageScope.fill(config: () -> BackdropFill) {

@@ -9,7 +9,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import top.ltfan.m3x.backdrop.BackdropBlur
 import top.ltfan.m3x.backdrop.BackdropBlurFill
-import top.ltfan.m3x.backdrop.BackdropDarkOptics
 import top.ltfan.m3x.backdrop.BackdropDownsample
 import top.ltfan.m3x.backdrop.BackdropEdgeBleed
 import top.ltfan.m3x.backdrop.BackdropLens
@@ -34,11 +33,11 @@ class BackdropPresetTest {
             )
         fun verify(theme: M3xBackdropTheme, expected: Float) {
             for (role in panels) {
-                (val depthEffect, val normalMix) = theme.material(role).style.lens!!.invoke()
+                (val depthEffect, val normalMix) = theme.material(role).style.lens()
                 assertEquals(expected, normalMix, role.toString())
                 assertFalse(depthEffect)
             }
-            assertEquals(0f, theme.control.style.lens!!.invoke().normalMix)
+            assertEquals(0f, theme.control.style.lens().normalMix)
         }
         verify(M3xBackdropTheme(), .5f)
         for (d in listOf(0f, .25f, .5f, .75f, 1f)) {
@@ -50,7 +49,7 @@ class BackdropPresetTest {
         for (role in panels) {
             assertEquals(
                 BackdropLens.None,
-                BackdropPresets.MaterialBlur.material(role).style.lens!!.invoke(),
+                BackdropPresets.MaterialBlur.material(role).style.lens(),
             )
         }
         for (mix in listOf(-.1f, 1.1f, Float.NaN)) {
@@ -66,10 +65,10 @@ class BackdropPresetTest {
             val theme = BackdropPresets.liquidGlass(d)
             assertEquals(
                 .012f,
-                (theme.control.style.shadow!!.invoke() as Shadow.Config).alpha,
+                (theme.control.style.shadow() as Shadow.Config).alpha,
                 .0001f,
             )
-            assertEquals(.18f, (theme.panel.style.shadow!!.invoke() as Shadow.Config).alpha, .0001f)
+            assertEquals(.18f, (theme.panel.style.shadow() as Shadow.Config).alpha, .0001f)
             assertEquals(Color.Black.copy(alpha = .08f), theme.panel.dialogScrim!!(false))
             assertEquals(Color.Black.copy(alpha = .2f), theme.panel.dialogScrim!!(true))
             assertEquals(null, BackdropPresets.MaterialBlur.panel.dialogScrim)
@@ -79,13 +78,13 @@ class BackdropPresetTest {
             assertEquals(.55f + .2f * minOf(d, .5f), theme.floatingBarRollOff, .0001f)
             for (material in listOf(theme.control, theme.panel, theme.inversePanel)) {
                 val style = material.style
-                assertEquals(5.dp, (style.blur!!.invoke() as BackdropBlur.Uniform).radius)
-                assertEquals(BackdropLens.Profile.Regular, style.lens!!.invoke().profile)
-                (val radius, val lighten, val normal) = style.blurFill!!.invoke()
+                assertEquals(5.dp, (style.blur() as BackdropBlur.Uniform).radius)
+                assertEquals(BackdropLens.Profile.Regular, style.lens().profile)
+                (val radius, val lighten, val normal) = style.optics(false).blurFill
                 assertEquals(8.dp, radius)
                 assertEquals(weight, lighten, .0001f)
                 assertEquals(d, normal)
-                (val face, val blurFill) = style.darkOptics!!.invoke()
+                (val face, val blurFill) = style.optics(true)
                 assertEquals(weight, blurFill.darken, .0001f)
                 assertEquals(d, blurFill.normal)
                 assertEquals(maxOf(0f, d - .5f), face.fill.alpha, .003f)
@@ -168,7 +167,7 @@ class BackdropPresetTest {
             custom.material(MaterialSurfaceRole.Menu),
         )
         assertEquals(regular.panel, custom.material(MaterialSurfaceRole.Panel))
-        assertFalse(regular.material(MaterialSurfaceRole.Panel).style.lens!!.invoke().depthEffect)
+        assertFalse(regular.material(MaterialSurfaceRole.Panel).style.lens().depthEffect)
         assertEquals(regular.panel, regular.material(MaterialSurfaceRole.LargePanel))
         for (theme in listOf(BackdropPresets.liquidGlass(0f), BackdropPresets.MaterialBlur)) {
             assertEquals(theme.panel, theme.material(MaterialSurfaceRole.Menu))
@@ -181,20 +180,20 @@ class BackdropPresetTest {
         (val style, val tintAlpha) = BackdropPresets.liquidGlass().control
         assertEquals(
             BackdropBlur.Uniform(5.dp, downsample = BackdropDownsample.Adaptive),
-            style.blur!!.invoke(),
+            style.blur(),
         )
-        assertEquals(BackdropLens.Profile.Regular, style.lens!!.invoke().profile)
-        assertFalse(style.lens!!.invoke().depthEffect)
-        assertFalse(BackdropPresets.liquidGlass().panel.style.lens!!.invoke().depthEffect)
-        assertFalse(BackdropPresets.liquidGlass().inversePanel.style.lens!!.invoke().depthEffect)
-        (val radius, val lighten, val normal) = style.blurFill!!.invoke()
+        assertEquals(BackdropLens.Profile.Regular, style.lens().profile)
+        assertFalse(style.lens().depthEffect)
+        assertFalse(BackdropPresets.liquidGlass().panel.style.lens().depthEffect)
+        assertFalse(BackdropPresets.liquidGlass().inversePanel.style.lens().depthEffect)
+        (val radius, val lighten, val normal) = style.optics(false).blurFill
         assertEquals(8.dp, radius)
         assertEquals(.9f, lighten)
         assertEquals(.5f, normal)
-        assertEquals(BackdropEdgeBleed.None, style.edgeBleed!!.invoke())
+        assertEquals(BackdropEdgeBleed.None, style.optics(false).edgeBleed)
         assertEquals(0f, tintAlpha)
         assertEquals(0f, BackdropPresets.liquidGlass().panel.tintAlpha)
-        (val face, val blurFill, val edgeBleed) = style.darkOptics!!.invoke()
+        (val face, val blurFill, val edgeBleed) = style.optics(true)
         assertEquals(1.3f, face.saturation)
         assertEquals(.125f, face.black)
         assertEquals(1.125f, face.white)
@@ -202,22 +201,22 @@ class BackdropPresetTest {
         assertEquals(null, face.largeLuminanceRollOff)
         assertEquals(
             .65f,
-            BackdropPresets.liquidGlass().panel.style.darkOptics!!.invoke().face.luminanceRollOff,
+            BackdropPresets.liquidGlass().panel.style.optics(true).face.luminanceRollOff,
         )
         assertEquals(.9f, blurFill.darken)
         assertEquals(.5f, blurFill.normal)
         assertEquals(BackdropEdgeBleed.None, edgeBleed)
-        assertTrue(style.highlight!!.invoke() is Highlight.KeyFill)
+        assertTrue(style.highlight() is Highlight.KeyFill)
 
         val clear = GlassMaterials.Clear
         assertEquals(
             BackdropBlur.Uniform(.75.dp, downsample = BackdropDownsample.Adaptive),
-            clear.style.blur!!.invoke(),
+            clear.style.blur(),
         )
-        assertEquals(BackdropLens.Profile.Clear, clear.style.lens!!.invoke().profile)
-        assertEquals(BackdropBlurFill.None, clear.style.blurFill!!.invoke())
-        assertEquals(BackdropEdgeBleed.None, clear.style.edgeBleed!!.invoke())
-        assertEquals(BackdropDarkOptics.None, clear.style.darkOptics!!.invoke())
-        assertTrue((clear.style.highlight!!.invoke() as Highlight.KeyFill).clear)
+        assertEquals(BackdropLens.Profile.Clear, clear.style.lens().profile)
+        assertEquals(BackdropBlurFill.None, clear.style.optics(false).blurFill)
+        assertEquals(BackdropEdgeBleed.None, clear.style.optics(false).edgeBleed)
+        assertEquals(clear.style.optics(false), clear.style.optics(true))
+        assertTrue((clear.style.highlight() as Highlight.KeyFill).clear)
     }
 }

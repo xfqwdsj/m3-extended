@@ -32,26 +32,26 @@ import top.ltfan.m3x.backdrop.shadow.Shadow
 import top.ltfan.m3x.backdrop.shadow.innerShadow
 import top.ltfan.m3x.backdrop.shadow.shadow
 
-class BackdropRenderStyleTest {
+class BackdropRenderDefaultsTest {
     @Test
     fun rootDefaultsAndNestedProvidersKeepOmittedProducers() = runRenderTest {
-        lateinit var root: BackdropRenderStyle
-        lateinit var child: BackdropRenderStyle
+        lateinit var root: BackdropRenderDefaults
+        lateinit var child: BackdropRenderDefaults
         val render: BackdropRenderScope.() -> Unit = { effects { blur(2f) } }
-        val parent = BackdropRenderStyle(render = render)
+        val parent = BackdropRenderDefaults(render = render)
         val insets: () -> BackdropInsets = { BackdropInsets.None }
         setContent {
-            root = LocalBackdropRenderStyle.current
-            ProvideBackdropRenderStyle(parent) {
-                ProvideBackdropRenderStyle(insets = insets) {
-                    child = LocalBackdropRenderStyle.current
+            root = LocalBackdropRenderDefaults.current
+            ProvideBackdropRenderDefaults(parent) {
+                ProvideBackdropRenderDefaults(insets = insets) {
+                    child = LocalBackdropRenderDefaults.current
                     Panel("panel")
                 }
             }
         }
         waitForIdle()
-        assertSame(BackdropRenderStyle.Default, root)
-        assertSame(BackdropRenderStyle.NoEffects, root.render)
+        assertSame(BackdropRenderDefaults.Default, root)
+        assertSame(BackdropRenderDefaults.SourceOnly, root.render)
         assertEquals(BackdropInsets.None, root.insets())
         assertSame(parent.render, child.render)
         assertSame(insets, child.insets)
@@ -62,17 +62,17 @@ class BackdropRenderStyleTest {
         val shared = Modifier.drawBackdrop(TestBackdrop, { RectangleShape })
         setContent {
             Column {
-                ProvideBackdropRenderStyle(render = { highlight(solidHighlight()) }) {
+                ProvideBackdropRenderDefaults(render = { highlight(solidHighlight()) }) {
                     Panel("red", shared)
                 }
-                ProvideBackdropRenderStyle(render = { highlight(Highlight.None) }) {
+                ProvideBackdropRenderDefaults(render = { highlight(Highlight.None) }) {
                     Panel("green", shared)
                     Panel(
                         "plain",
                         Modifier.drawBackdrop(
                             TestBackdrop,
                             { RectangleShape },
-                            render = BackdropRenderStyle.NoEffects,
+                            render = BackdropRenderDefaults.SourceOnly,
                         ),
                     )
                 }
@@ -87,15 +87,16 @@ class BackdropRenderStyleTest {
 
     @Test
     fun explicitOverridesDoNotInvokeDefaultsOrAppendEffects() = runRenderTest {
-        val unused = BackdropRenderStyle(render = { error("Inherited rendering must be replaced") })
+        val unused =
+            BackdropRenderDefaults(render = { error("Inherited rendering must be replaced") })
         setContent {
-            ProvideBackdropRenderStyle(unused) {
+            ProvideBackdropRenderDefaults(unused) {
                 Panel(
                     "panel",
                     Modifier.drawBackdrop(
                         TestBackdrop,
                         { RectangleShape },
-                        render = BackdropRenderStyle.NoEffects,
+                        render = BackdropRenderDefaults.SourceOnly,
                     ),
                 )
             }
@@ -109,7 +110,7 @@ class BackdropRenderStyleTest {
         val highlight = mutableStateOf<Highlight?>(null)
         var compositions = 0
         setContent {
-            ProvideBackdropRenderStyle(
+            ProvideBackdropRenderDefaults(
                 render = { highlight.value?.let { highlight(it) } },
             ) {
                 Panel("panel", onComposition = { compositions++ })
@@ -133,10 +134,10 @@ class BackdropRenderStyleTest {
         val config = InnerShadow(radius = 3.dp, offset = DpOffset(0.dp, 5.dp), color = Color.Red)
         val style =
             mutableStateOf(
-                BackdropRenderStyle(),
+                BackdropRenderDefaults(),
             )
         setContent {
-            ProvideBackdropRenderStyle(style.value) { Panel("panel") }
+            ProvideBackdropRenderDefaults(style.value) { Panel("panel") }
         }
         waitForIdle()
         val blank = onNodeWithTag("panel").captureToImage().toPixelMap()[20, 1]
@@ -149,7 +150,7 @@ class BackdropRenderStyleTest {
             assertTrue(pixel.red > blank.red + 0.1f)
             enabled?.let { assertColor(it, pixel) }
             enabled = pixel
-            style.value = style.value.copy(render = BackdropRenderStyle.NoEffects)
+            style.value = style.value.copy(render = BackdropRenderDefaults.SourceOnly)
             waitForIdle()
             assertColor(blank, onNodeWithTag("panel").captureToImage().toPixelMap()[20, 1])
         }
@@ -162,7 +163,7 @@ class BackdropRenderStyleTest {
                 uniformHighlight(width = 20.dp, intensity = .2f),
             )
         setContent {
-            ProvideBackdropRenderStyle(
+            ProvideBackdropRenderDefaults(
                 render = { highlight(highlight.value) },
             ) {
                 Panel("panel")
@@ -182,7 +183,7 @@ class BackdropRenderStyleTest {
         val innerShadow = mutableStateOf<InnerShadow?>(null)
         var compositions = 0
         setContent {
-            ProvideBackdropRenderStyle(
+            ProvideBackdropRenderDefaults(
                 render = { innerShadow.value?.let { innerShadow(it) } },
             ) {
                 Panel("panel", onComposition = { compositions++ })
@@ -213,7 +214,7 @@ class BackdropRenderStyleTest {
         val config = Shadow(radius = 2.dp, offset = DpOffset(4.dp, 0.dp), color = Color.Red)
         var compositions = 0
         setContent {
-            ProvideBackdropRenderStyle(
+            ProvideBackdropRenderDefaults(
                 render = {
                     val material = image {
                         source()
@@ -255,7 +256,7 @@ class BackdropRenderStyleTest {
         lateinit var scope: BackdropEffectScopeImpl
         var compositions = 0
         setContent {
-            ProvideBackdropRenderStyle(
+            ProvideBackdropRenderDefaults(
                 render = {
                     group {
                         source()

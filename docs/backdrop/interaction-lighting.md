@@ -36,7 +36,7 @@ ProvideInteractionLighting {
 Import the lighting APIs from `top.ltfan.m3x.backdrop.interaction`. Supply the backdrop and layout
 appropriate to your component; the source can be independent of the receiver. Put
 `interactionLightSource` before the focusable modifier to observe keyboard and focus events.
-Receiver defaults can share the same declaration through `ProvideBackdropRenderStyle(render = { ... })`.
+Receiver defaults can share the same declaration through `ProvideBackdropRenderDefaults(render = { ... })`.
 
 `InteractionLight.Config` controls color, radius, radial falloff, and release duration.
 `InteractionLighting.Config` controls interior opacity. Return

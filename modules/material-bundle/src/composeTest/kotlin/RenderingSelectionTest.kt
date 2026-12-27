@@ -4,7 +4,7 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import kotlin.test.Test
 import kotlin.test.assertSame
 import top.ltfan.m3x.backdrop.BackdropRenderScope
-import top.ltfan.m3x.backdrop.LocalBackdropRenderStyle
+import top.ltfan.m3x.backdrop.LocalBackdropRenderDefaults
 import top.ltfan.m3x.backdrop.LocalBackdropStyle
 import top.ltfan.m3x.material.LocalFloatingBottomBarRenderer
 import top.ltfan.m3x.material.LocalMaterialSurfaceRenderer
@@ -33,13 +33,13 @@ class RenderingSelectionTest {
         val child = theme.control.copy(render = childRender)
         setContent {
             ProvideBackdropTheme(theme.copy(control = parent)) {
-                assertSame(parentRender, LocalBackdropRenderStyle.current.render)
-                assertSame(parent.style.insets, LocalBackdropRenderStyle.current.insets)
+                assertSame(parentRender, LocalBackdropRenderDefaults.current.render)
+                assertSame(parent.style.insets, LocalBackdropRenderDefaults.current.insets)
                 ProvideBackdropMaterial(MaterialSurfaceRole.Control, child) {
-                    assertSame(childRender, LocalBackdropRenderStyle.current.render)
+                    assertSame(childRender, LocalBackdropRenderDefaults.current.render)
                     assertSame(child.style.insets, LocalBackdropStyle.current.insets)
                 }
-                assertSame(parentRender, LocalBackdropRenderStyle.current.render)
+                assertSame(parentRender, LocalBackdropRenderDefaults.current.render)
             }
         }
     }
@@ -88,10 +88,11 @@ class RenderingSelectionTest {
                     ProvideBackdropOverlay {
                         assertSame(BackdropOverlayDecoration, LocalOverlayHostDecoration.current)
                         ProvideBackdropMaterial(MaterialSurfaceRole.Panel, theme.control) {
-                            val configured = LocalM3xBackdropTheme.current!!
-                            assertSame(theme.control, configured.panel)
-                            assertSame(theme.surface, configured.surface)
-                            assertSame(theme.inversePanel, configured.inversePanel)
+                            (val panel, val surface, val inversePanel) =
+                                LocalM3xBackdropTheme.current!!
+                            assertSame(theme.control, panel)
+                            assertSame(theme.surface, surface)
+                            assertSame(theme.inversePanel, inversePanel)
                         }
                     }
                     assertSame(theme, LocalM3xBackdropTheme.current)

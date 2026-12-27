@@ -846,7 +846,7 @@ class SharedInteractionLightingRenderingTest {
         val press = PressInteraction.Press(Offset(20f, 20f))
         setContent {
             ProvideInteractionLighting {
-                ProvideBackdropRenderStyle(
+                ProvideBackdropRenderDefaults(
                     render = {
                         interactionLight(
                             InteractionLighting.Config(interiorOpacity = .8f),

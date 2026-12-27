@@ -61,10 +61,11 @@ Its content overload uses a Box and supplies the resolved content color; the con
 uses a Spacer. `rememberBackdropSurfaceAppearance` and `Modifier.materialBackdropSurface` expose
 the same theme resolution and drawing for caller-owned containers, including explicit presence.
 
-`ProvideBackdropTheme` supplies independent `BackdropStyle` and `BackdropRenderStyle` defaults.
+`ProvideBackdropTheme` supplies appearance through `BackdropStyle` and the graph through
+`BackdropRenderDefaults`.
 The default declaration uses `styledSurface`, which resolves optical fields at the receiving
 modifier. Low-level `Modifier.backdropSurface` inherits that declaration or the control material's
-complete custom `render`. Outside a render-style provider its default draws the unprocessed source;
+complete custom `render`. Outside a render defaults provider its default draws the unprocessed source;
 pass `render = { styledSurface() }` to select the styled phases explicitly. A nested control material
 override updates both defaults. Built-in declarations apply the transparency, blur and interaction
 light gates; a complete custom declaration owns its rendering policy. Lens processing follows the

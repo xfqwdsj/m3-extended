@@ -33,11 +33,10 @@ import top.ltfan.m3x.backdrop.backdrops.rememberCanvasBackdrop
 import top.ltfan.m3x.backdrop.effects.GlassPrograms
 import top.ltfan.m3x.backdrop.effects.LensDirectionShader
 import top.ltfan.m3x.backdrop.effects.bindMipPathField
-import top.ltfan.m3x.backdrop.effects.blurFill
 import top.ltfan.m3x.backdrop.effects.buildMipPathField
-import top.ltfan.m3x.backdrop.effects.edgeBleed
 import top.ltfan.m3x.backdrop.effects.mipAtlasSamplingShader
 import top.ltfan.m3x.backdrop.effects.mipOptics
+import top.ltfan.m3x.backdrop.effects.optics
 import top.ltfan.m3x.backdrop.highlight.Highlight
 import top.ltfan.m3x.backdrop.highlight.highlight
 import top.ltfan.m3x.backdrop.internal.BoundaryGeometry
@@ -297,39 +296,20 @@ class MipOpticsRenderingTest {
                     source,
                     { RoundedCornerShape(20.dp) },
                 ) {
-                    val original = current
-                    mipOptics(
-                        input = original,
-                        blurRadius = 5f,
-                        lens = BackdropLens(0.dp, 0.dp, profile = BackdropLens.Profile.Regular),
-                        blurFill =
-                            BackdropBlurFill(
-                                radius = 8.dp,
-                                lighten = .9f,
-                                normal = .5f,
-                            ),
-                        edgeBleed =
-                            BackdropEdgeBleed(
-                                height = 0.dp,
-                                amount = 0.dp,
-                                blurRadius = 0.dp,
-                                face =
-                                    BackdropFace(
-                                        saturation = 1.2f,
-                                        black = .4f,
-                                        white = 1.03f,
-                                        fill = Color.White.copy(alpha = .2f),
-                                    ),
-                                profile = BackdropEdgeBleed.Profile.Regular,
-                            ),
-                        face =
-                            BackdropFace(
-                                saturation = 1.2f,
-                                black = .4f,
-                                white = 1.03f,
-                                fill = Color.White.copy(alpha = .2f),
-                            ),
-                    )
+                    val response =
+                        BackdropFace(
+                            saturation = 1.2f,
+                            black = .4f,
+                            white = 1.03f,
+                            fill = Color.White.copy(alpha = .2f),
+                        )
+                    optics {
+                        blur(BackdropBlur.Uniform(5.dp))
+                        lens(BackdropLens.Regular)
+                        blurFill(BackdropBlurFill(8.dp, lighten = .9f, normal = .5f))
+                        face(response)
+                        edgeBleed(BackdropEdgeBleed.Regular.copy(face = response))
+                    }
                     clipSurface()
                 },
             )
@@ -569,7 +549,7 @@ class MipOpticsRenderingTest {
                         fillSource,
                         { RectangleShape },
                     ) {
-                        blurFill(current, BackdropBlurFill(radius = 24.dp, normal = 1f))
+                        optics { blurFill(BackdropBlurFill(radius = 24.dp, normal = 1f)) }
                         clipSurface()
                     },
                 )
@@ -586,15 +566,16 @@ class MipOpticsRenderingTest {
                         edgeSource,
                         { RectangleShape },
                     ) {
-                        edgeBleed(
-                            current,
-                            BackdropEdgeBleed(
-                                height = 12.dp,
-                                amount = 40.dp,
-                                blurRadius = 0.dp,
-                                opacity = .75f,
-                            ),
-                        )
+                        optics {
+                            edgeBleed(
+                                BackdropEdgeBleed(
+                                    height = 12.dp,
+                                    amount = 40.dp,
+                                    blurRadius = 0.dp,
+                                    opacity = .75f,
+                                ),
+                            )
+                        }
                         clipSurface()
                     },
                 )

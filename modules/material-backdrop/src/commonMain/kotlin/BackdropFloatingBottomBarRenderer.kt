@@ -89,13 +89,13 @@ public object BackdropFloatingBottomBarRenderer : FloatingBottomBarRenderer {
             MaterialTheme.extended.backdrop
         val bar =
             remember(control, floatingBarRollOff) {
-                val dark = control.style.darkOptics ?: return@remember control
                 control.copy(
                     style =
-                        control.style {
-                            darkOptics = {
-                                val optics = dark()
-                                if (optics.face.luminanceRollOff == 0f) optics
+                        control.style adjust@{
+                            val select = optics ?: return@adjust
+                            optics = { dark ->
+                                val optics = select(dark)
+                                if (!dark || optics.face.luminanceRollOff == 0f) optics
                                 else
                                     optics.copy(
                                         face =
@@ -196,9 +196,9 @@ public object BackdropFloatingBottomBarRenderer : FloatingBottomBarRenderer {
                             replace(optics)
                             clipSurface()
                         }
-                        val lighting = appearance.style.interactionLighting!!.invoke()
+                        val lighting = appearance.style.interactionLighting()
                         group {
-                            val shadowConfig = appearance.style.shadow!!.invoke()
+                            val shadowConfig = appearance.style.shadow()
                             if (shadowConfig is Shadow.Config)
                                 shadow(
                                     shadowConfig.copy(
@@ -217,13 +217,13 @@ public object BackdropFloatingBottomBarRenderer : FloatingBottomBarRenderer {
                             }
                             if (lighting is InteractionLighting.Config) interactionLight(lighting)
                             materialHighlight(
-                                appearance.style.highlight!!.invoke(),
+                                appearance.style.highlight(),
                                 input,
                                 opacityScale = pressFraction(),
                             )
                         }
                         foreground {
-                            innerShadow(appearance.style.innerShadow!!.invoke())
+                            innerShadow(appearance.style.innerShadow())
                         }
                     }
                 }
@@ -282,7 +282,7 @@ public object BackdropFloatingBottomBarRenderer : FloatingBottomBarRenderer {
                                     source()
                                     clipSurface()
                                     materialHighlight(
-                                        appearance.style.highlight!!.invoke(),
+                                        appearance.style.highlight(),
                                         opacityScale = pressFraction(),
                                     )
                                 }

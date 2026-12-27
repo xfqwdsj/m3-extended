@@ -72,7 +72,7 @@ internal fun DemoPreferences.themeBackdrop(
                                     BackdropBlur.Uniform(
                                         if (effects.customBlurRadii)
                                             effects.scrollEdgeBlurRadiusDp.dp
-                                        else base.scrollEdge.style.blur!!.invoke().radius,
+                                        else base.scrollEdge.style.blur().radius,
                                     )
                                 }
                             },
@@ -111,7 +111,7 @@ private fun M3xBackdropMaterial.withBlur(
         style =
             style {
                 blur = {
-                    val original = style.blur!!.invoke() as BackdropBlur.Uniform
+                    val original = style.blur() as BackdropBlur.Uniform
                     if (customBlur) original.copy(radius = radius) else original
                 }
             },
@@ -125,10 +125,9 @@ private fun M3xBackdropMaterial.configuredGlass(
             style {
                 if (!settings.vibrancy) {
                     vibrancy = { 1f }
-                    face = { style.face!!.invoke().copy(saturation = 1f) }
-                    darkOptics = {
-                        val dark = style.darkOptics!!.invoke()
-                        dark.copy(face = dark.face.copy(saturation = 1f))
+                    optics = { dark ->
+                        val selected = style.optics(dark)
+                        selected.copy(face = selected.face.copy(saturation = 1f))
                     }
                 }
                 if (!settings.lens) lens = { BackdropLens.None }

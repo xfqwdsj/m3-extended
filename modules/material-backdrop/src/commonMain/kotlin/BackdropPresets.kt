@@ -3,11 +3,8 @@ package top.ltfan.m3x.material.backdrop
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.unit.dp
 import top.ltfan.m3x.backdrop.BackdropBlur
-import top.ltfan.m3x.backdrop.BackdropBlurFill
-import top.ltfan.m3x.backdrop.BackdropDarkOptics
-import top.ltfan.m3x.backdrop.BackdropEdgeBleed
-import top.ltfan.m3x.backdrop.BackdropFace
 import top.ltfan.m3x.backdrop.BackdropLens
+import top.ltfan.m3x.backdrop.BackdropOptics
 import top.ltfan.m3x.backdrop.highlight.Highlight
 import top.ltfan.m3x.backdrop.shadow.Shadow
 import top.ltfan.m3x.material.backdrop.theme.DefaultPanelNormalMix
@@ -51,10 +48,7 @@ public object BackdropPresets {
                             blur = { BackdropBlur.Uniform(8.dp) }
                             vibrancy = { 1f }
                             lens = { BackdropLens.None }
-                            blurFill = { BackdropBlurFill.None }
-                            edgeBleed = { BackdropEdgeBleed.None }
-                            face = { BackdropFace.None }
-                            darkOptics = { BackdropDarkOptics.None }
+                            optics = { BackdropOptics.None }
                             highlight = { Highlight.None }
                             shadow = { Shadow(radius = 8.dp) }
                         },
@@ -67,10 +61,7 @@ public object BackdropPresets {
                         baseline.panel.style {
                             vibrancy = { 1f }
                             lens = { BackdropLens.None }
-                            blurFill = { BackdropBlurFill.None }
-                            edgeBleed = { BackdropEdgeBleed.None }
-                            face = { BackdropFace.None }
-                            darkOptics = { BackdropDarkOptics.None }
+                            optics = { BackdropOptics.None }
                             highlight = { Highlight.None }
                             shadow = { Shadow.Default }
                         },
@@ -82,10 +73,7 @@ public object BackdropPresets {
                         baseline.inversePanel.style {
                             vibrancy = { 1f }
                             lens = { BackdropLens.None }
-                            blurFill = { BackdropBlurFill.None }
-                            edgeBleed = { BackdropEdgeBleed.None }
-                            face = { BackdropFace.None }
-                            darkOptics = { BackdropDarkOptics.None }
+                            optics = { BackdropOptics.None }
                             highlight = { Highlight.None }
                             shadow = { Shadow.Default }
                         },

@@ -18,11 +18,11 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-class BackdropRenderStyleReadTrackingTest {
+class BackdropRenderDefaultsReadTrackingTest {
     @Test
     fun explicitProducersSkipStyleReadsAndNullRestoresInheritedProducers() = runRenderTest {
         val version = mutableIntStateOf(0)
-        val styleOverride = mutableStateOf<BackdropRenderStyle?>(null)
+        val styleOverride = mutableStateOf<BackdropRenderDefaults?>(null)
         val useExplicitProducers = mutableStateOf(true)
         var inheritedEffectCalls = 0
         var inheritedInsetCalls = 0
@@ -35,7 +35,7 @@ class BackdropRenderStyleReadTrackingTest {
         }
 
         val inheritedStyle =
-            BackdropRenderStyle(
+            BackdropRenderDefaults(
                 render = {
                     inheritedEffectCalls++
                     version.intValue
@@ -58,7 +58,7 @@ class BackdropRenderStyleReadTrackingTest {
 
         setContent {
             CompositionLocalProvider(
-                LocalBackdropRenderStyle provides (styleOverride.value ?: inheritedStyle),
+                LocalBackdropRenderDefaults provides (styleOverride.value ?: inheritedStyle),
             ) {
                 Box(if (useExplicitProducers.value) explicit else inherited)
             }
@@ -72,7 +72,7 @@ class BackdropRenderStyleReadTrackingTest {
 
         runOnIdle {
             styleOverride.value =
-                BackdropRenderStyle(
+                BackdropRenderDefaults(
                     render = { error("Explicit rendering must ignore the replacement style") },
                     insets = { error("Explicit insets must ignore the replacement style") },
                 )

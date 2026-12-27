@@ -11,28 +11,18 @@ import top.ltfan.m3x.backdrop.interaction.InteractionLighting
 import top.ltfan.m3x.backdrop.shadow.InnerShadow
 import top.ltfan.m3x.backdrop.shadow.Shadow
 
-/** Restricts implicit receiver lookup to the innermost style configuration. */
-@DslMarker
-@Target(AnnotationTarget.CLASS, AnnotationTarget.TYPE)
-@Retention(AnnotationRetention.BINARY)
-public annotation class BackdropStyleMarker
-
 /**
  * Delayed appearance producers. Later assignments replace earlier ones. Null clears an explicit
  * override and restores use-position inheritance; None and neutral values disable processing.
  */
-@BackdropStyleMarker
 @BackdropRenderDsl
 public interface BackdropStyleDsl {
     public var colorControls: (() -> BackdropColorControls)?
     public var blur: (() -> BackdropBlur)?
     public var vibrancy: (() -> Float)?
     public var lens: (() -> BackdropLens)?
-    public var blurFill: (() -> BackdropBlurFill)?
-    public var edgeBleed: (() -> BackdropEdgeBleed)?
-    public var face: (() -> BackdropFace)?
     public var appearanceDark: (() -> Boolean)?
-    public var darkOptics: (() -> BackdropDarkOptics)?
+    public var optics: ((dark: Boolean) -> BackdropOptics)?
     public var fill: (() -> BackdropFill)?
     public var highlight: (() -> Highlight)?
     public var shadow: (() -> Shadow)?
@@ -43,131 +33,140 @@ public interface BackdropStyleDsl {
 
 /**
  * Immutable appearance overrides for a fixed-order styled surface. Construction and derivation only
- * copy producer references. Unspecified fields resolve at the receiving position. [blurFill],
- * [edgeBleed] and [face] participate in the fused mip optical path when [blur] is uniform.
- * [appearanceDark] selects the corresponding fields from [darkOptics].
+ * copy producer references. Unspecified fields resolve at the receiving position. [optics] receives
+ * [appearanceDark] and selects the surface color response, blur fill and edge transfer for uniform
+ * blur. Reading a producer on a partial style uses [Default] for absent values. Use
+ * [resolveAgainst] to read with a specific parent. Applying the style preserves inheritance.
  */
 @Immutable
 public class BackdropStyle
 private constructor(
-    public val colorControls: (() -> BackdropColorControls)?,
-    public val blur: (() -> BackdropBlur)?,
-    public val vibrancy: (() -> Float)?,
-    public val lens: (() -> BackdropLens)?,
-    public val blurFill: (() -> BackdropBlurFill)?,
-    public val edgeBleed: (() -> BackdropEdgeBleed)?,
-    public val face: (() -> BackdropFace)?,
-    public val appearanceDark: (() -> Boolean)?,
-    public val darkOptics: (() -> BackdropDarkOptics)?,
-    public val fill: (() -> BackdropFill)?,
-    public val highlight: (() -> Highlight)?,
-    public val shadow: (() -> Shadow)?,
-    public val innerShadow: (() -> InnerShadow)?,
-    public val interactionLighting: (() -> InteractionLighting)?,
-    public val insets: (() -> BackdropInsets)?,
+    internal val colorControlsOverride: (() -> BackdropColorControls)? = null,
+    internal val blurOverride: (() -> BackdropBlur)? = null,
+    internal val vibrancyOverride: (() -> Float)? = null,
+    internal val lensOverride: (() -> BackdropLens)? = null,
+    internal val appearanceDarkOverride: (() -> Boolean)? = null,
+    internal val opticsOverride: ((dark: Boolean) -> BackdropOptics)? = null,
+    internal val fillOverride: (() -> BackdropFill)? = null,
+    internal val highlightOverride: (() -> Highlight)? = null,
+    internal val shadowOverride: (() -> Shadow)? = null,
+    internal val innerShadowOverride: (() -> InnerShadow)? = null,
+    internal val interactionLightingOverride: (() -> InteractionLighting)? = null,
+    internal val insetsOverride: (() -> BackdropInsets)? = null,
 ) {
+    public val colorControls: () -> BackdropColorControls
+        get() = colorControlsOverride ?: Default.colorControlsOverride!!
+
+    public val blur: () -> BackdropBlur
+        get() = blurOverride ?: Default.blurOverride!!
+
+    public val vibrancy: () -> Float
+        get() = vibrancyOverride ?: Default.vibrancyOverride!!
+
+    public val lens: () -> BackdropLens
+        get() = lensOverride ?: Default.lensOverride!!
+
+    public val appearanceDark: () -> Boolean
+        get() = appearanceDarkOverride ?: Default.appearanceDarkOverride!!
+
+    public val optics: (dark: Boolean) -> BackdropOptics
+        get() = opticsOverride ?: Default.opticsOverride!!
+
+    public val fill: () -> BackdropFill
+        get() = fillOverride ?: Default.fillOverride!!
+
+    public val highlight: () -> Highlight
+        get() = highlightOverride ?: Default.highlightOverride!!
+
+    public val shadow: () -> Shadow
+        get() = shadowOverride ?: Default.shadowOverride!!
+
+    public val innerShadow: () -> InnerShadow
+        get() = innerShadowOverride ?: Default.innerShadowOverride!!
+
+    public val interactionLighting: () -> InteractionLighting
+        get() = interactionLightingOverride ?: Default.interactionLightingOverride!!
+
+    public val insets: () -> BackdropInsets
+        get() = insetsOverride ?: Default.insetsOverride!!
+
     /** Derives an independent value; null clears an override rather than retaining a base link. */
     public operator fun invoke(block: BackdropStyleDsl.() -> Unit): BackdropStyle =
         Builder(this).apply(block).build(this)
+
+    /** Resolves explicit overrides, then [parent], then the built-in defaults. */
+    public fun resolveAgainst(parent: BackdropStyle = Default): BackdropStyle =
+        over(parent).over(Default)
 
     internal fun over(parent: BackdropStyle): BackdropStyle {
         if (this === parent) return this
         if (this === Empty) return parent
         if (
-            colorControls != null &&
-                blur != null &&
-                vibrancy != null &&
-                lens != null &&
-                blurFill != null &&
-                edgeBleed != null &&
-                face != null &&
-                appearanceDark != null &&
-                darkOptics != null &&
-                fill != null &&
-                highlight != null &&
-                shadow != null &&
-                innerShadow != null &&
-                interactionLighting != null &&
-                insets != null
+            colorControlsOverride != null &&
+                blurOverride != null &&
+                vibrancyOverride != null &&
+                lensOverride != null &&
+                appearanceDarkOverride != null &&
+                opticsOverride != null &&
+                fillOverride != null &&
+                highlightOverride != null &&
+                shadowOverride != null &&
+                innerShadowOverride != null &&
+                interactionLightingOverride != null &&
+                insetsOverride != null
         )
             return this
         return BackdropStyle(
-                colorControls ?: parent.colorControls,
-                blur ?: parent.blur,
-                vibrancy ?: parent.vibrancy,
-                lens ?: parent.lens,
-                blurFill ?: parent.blurFill,
-                edgeBleed ?: parent.edgeBleed,
-                face ?: parent.face,
-                appearanceDark ?: parent.appearanceDark,
-                darkOptics ?: parent.darkOptics,
-                fill ?: parent.fill,
-                highlight ?: parent.highlight,
-                shadow ?: parent.shadow,
-                innerShadow ?: parent.innerShadow,
-                interactionLighting ?: parent.interactionLighting,
-                insets ?: parent.insets,
+                colorControlsOverride ?: parent.colorControlsOverride,
+                blurOverride ?: parent.blurOverride,
+                vibrancyOverride ?: parent.vibrancyOverride,
+                lensOverride ?: parent.lensOverride,
+                appearanceDarkOverride ?: parent.appearanceDarkOverride,
+                opticsOverride ?: parent.opticsOverride,
+                fillOverride ?: parent.fillOverride,
+                highlightOverride ?: parent.highlightOverride,
+                shadowOverride ?: parent.shadowOverride,
+                innerShadowOverride ?: parent.innerShadowOverride,
+                interactionLightingOverride ?: parent.interactionLightingOverride,
+                insetsOverride ?: parent.insetsOverride,
             )
             .let { if (it == this) this else if (it == parent) parent else it }
     }
 
     override fun equals(other: Any?): Boolean =
         other is BackdropStyle &&
-            colorControls == other.colorControls &&
-            blur == other.blur &&
-            vibrancy == other.vibrancy &&
-            lens == other.lens &&
-            blurFill == other.blurFill &&
-            edgeBleed == other.edgeBleed &&
-            face == other.face &&
-            appearanceDark == other.appearanceDark &&
-            darkOptics == other.darkOptics &&
-            fill == other.fill &&
-            highlight == other.highlight &&
-            shadow == other.shadow &&
-            innerShadow == other.innerShadow &&
-            interactionLighting == other.interactionLighting &&
-            insets == other.insets
+            colorControlsOverride == other.colorControlsOverride &&
+            blurOverride == other.blurOverride &&
+            vibrancyOverride == other.vibrancyOverride &&
+            lensOverride == other.lensOverride &&
+            appearanceDarkOverride == other.appearanceDarkOverride &&
+            opticsOverride == other.opticsOverride &&
+            fillOverride == other.fillOverride &&
+            highlightOverride == other.highlightOverride &&
+            shadowOverride == other.shadowOverride &&
+            innerShadowOverride == other.innerShadowOverride &&
+            interactionLightingOverride == other.interactionLightingOverride &&
+            insetsOverride == other.insetsOverride
 
     override fun hashCode(): Int {
         var result = 1
-        result = 31 * result + colorControls.hashCode()
-        result = 31 * result + blur.hashCode()
-        result = 31 * result + vibrancy.hashCode()
-        result = 31 * result + lens.hashCode()
-        result = 31 * result + blurFill.hashCode()
-        result = 31 * result + edgeBleed.hashCode()
-        result = 31 * result + face.hashCode()
-        result = 31 * result + appearanceDark.hashCode()
-        result = 31 * result + darkOptics.hashCode()
-        result = 31 * result + fill.hashCode()
-        result = 31 * result + highlight.hashCode()
-        result = 31 * result + shadow.hashCode()
-        result = 31 * result + innerShadow.hashCode()
-        result = 31 * result + interactionLighting.hashCode()
-        result = 31 * result + insets.hashCode()
+        result = 31 * result + colorControlsOverride.hashCode()
+        result = 31 * result + blurOverride.hashCode()
+        result = 31 * result + vibrancyOverride.hashCode()
+        result = 31 * result + lensOverride.hashCode()
+        result = 31 * result + appearanceDarkOverride.hashCode()
+        result = 31 * result + opticsOverride.hashCode()
+        result = 31 * result + fillOverride.hashCode()
+        result = 31 * result + highlightOverride.hashCode()
+        result = 31 * result + shadowOverride.hashCode()
+        result = 31 * result + innerShadowOverride.hashCode()
+        result = 31 * result + interactionLightingOverride.hashCode()
+        result = 31 * result + insetsOverride.hashCode()
         return result
     }
 
     public companion object {
-        private val Empty =
-            BackdropStyle(
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-            )
+        private val Empty = BackdropStyle()
 
         /** Creates overrides without reading theme defaults or executing producers. */
         public operator fun invoke(block: BackdropStyleDsl.() -> Unit): BackdropStyle = Empty(block)
@@ -176,21 +175,18 @@ private constructor(
         @Stable
         public val Default: BackdropStyle =
             BackdropStyle(
-                colorControls = { BackdropColorControls.None },
-                blur = { BackdropBlur.None },
-                vibrancy = { 1f },
-                lens = { BackdropLens.None },
-                blurFill = { BackdropBlurFill.None },
-                edgeBleed = { BackdropEdgeBleed.None },
-                face = { BackdropFace.None },
-                appearanceDark = { false },
-                darkOptics = { BackdropDarkOptics.None },
-                fill = { BackdropFill.None },
-                highlight = { Highlight.Default },
-                shadow = { Shadow.Default },
-                innerShadow = { InnerShadow.None },
-                interactionLighting = { InteractionLighting.None },
-                insets = { BackdropInsets.None },
+                colorControlsOverride = { BackdropColorControls.None },
+                blurOverride = { BackdropBlur.None },
+                vibrancyOverride = { 1f },
+                lensOverride = { BackdropLens.None },
+                appearanceDarkOverride = { false },
+                opticsOverride = { BackdropOptics.None },
+                fillOverride = { BackdropFill.None },
+                highlightOverride = { Highlight.Default },
+                shadowOverride = { Shadow.Default },
+                innerShadowOverride = { InnerShadow.None },
+                interactionLightingOverride = { InteractionLighting.None },
+                insetsOverride = { BackdropInsets.None },
             )
 
         /** Complete neutral processing, transparent fill, and disabled decorations. */
@@ -202,39 +198,33 @@ private constructor(
     }
 
     private class Builder(style: BackdropStyle) : BackdropStyleDsl {
-        override var colorControls = style.colorControls
-        override var blur = style.blur
-        override var vibrancy = style.vibrancy
-        override var lens = style.lens
-        override var blurFill = style.blurFill
-        override var edgeBleed = style.edgeBleed
-        override var face = style.face
-        override var appearanceDark = style.appearanceDark
-        override var darkOptics = style.darkOptics
-        override var fill = style.fill
-        override var highlight = style.highlight
-        override var shadow = style.shadow
-        override var innerShadow = style.innerShadow
-        override var interactionLighting = style.interactionLighting
-        override var insets = style.insets
+        override var colorControls = style.colorControlsOverride
+        override var blur = style.blurOverride
+        override var vibrancy = style.vibrancyOverride
+        override var lens = style.lensOverride
+        override var appearanceDark = style.appearanceDarkOverride
+        override var optics = style.opticsOverride
+        override var fill = style.fillOverride
+        override var highlight = style.highlightOverride
+        override var shadow = style.shadowOverride
+        override var innerShadow = style.innerShadowOverride
+        override var interactionLighting = style.interactionLightingOverride
+        override var insets = style.insetsOverride
 
         fun build(original: BackdropStyle): BackdropStyle {
             if (
-                colorControls == original.colorControls &&
-                    blur == original.blur &&
-                    vibrancy == original.vibrancy &&
-                    lens == original.lens &&
-                    blurFill == original.blurFill &&
-                    edgeBleed == original.edgeBleed &&
-                    face == original.face &&
-                    appearanceDark == original.appearanceDark &&
-                    darkOptics == original.darkOptics &&
-                    fill == original.fill &&
-                    highlight == original.highlight &&
-                    shadow == original.shadow &&
-                    innerShadow == original.innerShadow &&
-                    interactionLighting == original.interactionLighting &&
-                    insets == original.insets
+                colorControls == original.colorControlsOverride &&
+                    blur == original.blurOverride &&
+                    vibrancy == original.vibrancyOverride &&
+                    lens == original.lensOverride &&
+                    appearanceDark == original.appearanceDarkOverride &&
+                    optics == original.opticsOverride &&
+                    fill == original.fillOverride &&
+                    highlight == original.highlightOverride &&
+                    shadow == original.shadowOverride &&
+                    innerShadow == original.innerShadowOverride &&
+                    interactionLighting == original.interactionLightingOverride &&
+                    insets == original.insetsOverride
             )
                 return original
             return BackdropStyle(
@@ -242,11 +232,8 @@ private constructor(
                 blur,
                 vibrancy,
                 lens,
-                blurFill,
-                edgeBleed,
-                face,
                 appearanceDark,
-                darkOptics,
+                optics,
                 fill,
                 highlight,
                 shadow,
@@ -275,55 +262,28 @@ internal class BackdropStyleResolver(
     private val theme: () -> BackdropStyle,
 ) {
     fun colorControls(): BackdropColorControls =
-        (explicit?.colorControls ?: theme().colorControls ?: BackdropStyle.Default.colorControls!!)
-            .invoke()
+        (explicit?.colorControlsOverride ?: theme().colorControls)()
 
-    fun blur(): BackdropBlur =
-        (explicit?.blur ?: theme().blur ?: BackdropStyle.Default.blur!!).invoke()
+    fun blur(): BackdropBlur = (explicit?.blurOverride ?: theme().blur)()
 
-    fun vibrancy(): Float =
-        (explicit?.vibrancy ?: theme().vibrancy ?: BackdropStyle.Default.vibrancy!!).invoke()
+    fun vibrancy(): Float = (explicit?.vibrancyOverride ?: theme().vibrancy)()
 
-    fun lens(): BackdropLens =
-        (explicit?.lens ?: theme().lens ?: BackdropStyle.Default.lens!!).invoke()
+    fun lens(): BackdropLens = (explicit?.lensOverride ?: theme().lens)()
 
-    fun blurFill(): BackdropBlurFill =
-        (explicit?.blurFill ?: theme().blurFill ?: BackdropStyle.Default.blurFill!!).invoke()
+    fun appearanceDark(): Boolean = (explicit?.appearanceDarkOverride ?: theme().appearanceDark)()
 
-    fun edgeBleed(): BackdropEdgeBleed =
-        (explicit?.edgeBleed ?: theme().edgeBleed ?: BackdropStyle.Default.edgeBleed!!).invoke()
+    fun optics(): BackdropOptics = (explicit?.opticsOverride ?: theme().optics)(appearanceDark())
 
-    fun face(): BackdropFace =
-        (explicit?.face ?: theme().face ?: BackdropStyle.Default.face!!).invoke()
+    fun fill(): BackdropFill = (explicit?.fillOverride ?: theme().fill)()
 
-    fun appearanceDark(): Boolean =
-        (explicit?.appearanceDark
-                ?: theme().appearanceDark
-                ?: BackdropStyle.Default.appearanceDark!!)
-            .invoke()
+    fun highlight(): Highlight = (explicit?.highlightOverride ?: theme().highlight)()
 
-    fun darkOptics(): BackdropDarkOptics =
-        (explicit?.darkOptics ?: theme().darkOptics ?: BackdropStyle.Default.darkOptics!!).invoke()
+    fun shadow(): Shadow = (explicit?.shadowOverride ?: theme().shadow)()
 
-    fun fill(): BackdropFill =
-        (explicit?.fill ?: theme().fill ?: BackdropStyle.Default.fill!!).invoke()
-
-    fun highlight(): Highlight =
-        (explicit?.highlight ?: theme().highlight ?: BackdropStyle.Default.highlight!!).invoke()
-
-    fun shadow(): Shadow =
-        (explicit?.shadow ?: theme().shadow ?: BackdropStyle.Default.shadow!!).invoke()
-
-    fun innerShadow(): InnerShadow =
-        (explicit?.innerShadow ?: theme().innerShadow ?: BackdropStyle.Default.innerShadow!!)
-            .invoke()
+    fun innerShadow(): InnerShadow = (explicit?.innerShadowOverride ?: theme().innerShadow)()
 
     fun interactionLighting(): InteractionLighting =
-        (explicit?.interactionLighting
-                ?: theme().interactionLighting
-                ?: BackdropStyle.Default.interactionLighting!!)
-            .invoke()
+        (explicit?.interactionLightingOverride ?: theme().interactionLighting)()
 
-    fun insets(): BackdropInsets =
-        (explicit?.insets ?: theme().insets ?: BackdropStyle.Default.insets!!).invoke()
+    fun insets(): BackdropInsets = (explicit?.insetsOverride ?: theme().insets)()
 }

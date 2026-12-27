@@ -56,7 +56,7 @@ class FloatingBottomBarStackRebuildRenderingTest {
     private fun createScene(epoch: MutableIntState): ImageComposeScene {
         @Suppress("UNCHECKED_CAST")
         val epochLocal =
-            Class.forName("top.ltfan.m3x.backdrop.BackdropRenderStyleKt")
+            Class.forName("top.ltfan.m3x.backdrop.BackdropRenderDefaultsKt")
                 .getDeclaredMethod("getLocalBackdropRenderEpoch")
                 .invoke(null) as ProvidableCompositionLocal<Int>
         return ImageComposeScene(
@@ -173,7 +173,8 @@ class FloatingBottomBarStackRebuildRenderingTest {
             repeat(32) { frame ->
                 if (frame < 24) scroll.dispatchRawDelta(if (frame == 0) 56f else 32f)
                 Snapshot.sendApplyNotifications()
-                (val barA, val barB, val pageAtBar) = renderPixels(scene, (15 + frame) * 16_000_000L)
+                (val barA, val barB, val pageAtBar) =
+                    renderPixels(scene, (15 + frame) * 16_000_000L)
                 val offset = 56 + minOf(frame, 23) * 32
                 val expectedRed = (205 + offset) / 64 % 2 == 0
                 assertEquals(expectedRed, redDominates(pageAtBar), "Page at frame $frame")

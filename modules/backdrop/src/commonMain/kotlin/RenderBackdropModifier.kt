@@ -337,7 +337,7 @@ private class RenderBackdropNode(var parameters: RenderBackdropElement) :
                     resolveStyle = { currentValueOf(LocalBackdropStyle) },
                     interactionLightsPresent = ::hasInteractionLights,
                 )
-            val producer = parameters.render ?: currentValueOf(LocalBackdropRenderStyle).render
+            val producer = parameters.render ?: currentValueOf(LocalBackdropRenderDefaults).render
             scope.producer()
             val next = scope.outputs.toMutableMap()
             parameters.exported?.let {
@@ -368,7 +368,7 @@ private class RenderBackdropNode(var parameters: RenderBackdropElement) :
             (val left, val top, val right, val bottom) =
                 (parameters.insets
                     ?: scope.styleInsets
-                    ?: currentValueOf(LocalBackdropRenderStyle).insets)()
+                    ?: currentValueOf(LocalBackdropRenderDefaults).insets)()
             val request =
                 with(scope.density) {
                     Rect(

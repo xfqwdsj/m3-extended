@@ -7,12 +7,12 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import top.ltfan.m3x.backdrop.BackdropBlur
 import top.ltfan.m3x.backdrop.BackdropBlurFill
-import top.ltfan.m3x.backdrop.BackdropDarkOptics
 import top.ltfan.m3x.backdrop.BackdropDownsample
 import top.ltfan.m3x.backdrop.BackdropFace
 import top.ltfan.m3x.backdrop.BackdropFill
 import top.ltfan.m3x.backdrop.BackdropHost
 import top.ltfan.m3x.backdrop.BackdropLens
+import top.ltfan.m3x.backdrop.BackdropOptics
 import top.ltfan.m3x.backdrop.BackdropRamp
 import top.ltfan.m3x.backdrop.BackdropRampAnchors
 import top.ltfan.m3x.backdrop.BackdropRenderScope
@@ -105,10 +105,8 @@ public object GlassMaterials {
                     blur = {
                         BackdropBlur.Uniform(.75.dp, downsample = BackdropDownsample.Adaptive)
                     }
-                    lens = { BackdropLens(0.dp, 0.dp, profile = BackdropLens.Profile.Clear) }
-                    blurFill = { BackdropBlurFill.None }
-                    face = { ClearFace }
-                    darkOptics = { BackdropDarkOptics.None }
+                    lens = { BackdropLens.Clear }
+                    optics = { ClearOptics }
                     highlight = { Highlight.KeyFill(includeDiffuse = true, clear = true) }
                     shadow = { Shadow.None }
                 },
@@ -188,30 +186,21 @@ private const val ExteriorShadowOpacity = .3f
 
 internal const val DefaultPanelNormalMix = .5f
 
-private fun regularLens(normalMix: Float) =
-    BackdropLens(0.dp, 0.dp, profile = BackdropLens.Profile.Regular, normalMix = normalMix)
+private fun regularLens(normalMix: Float) = BackdropLens.Regular.copy(normalMix = normalMix)
 
 private val RegularControlStyle = BackdropStyle.Default {
     fill = { BackdropFill(Color.Unspecified) }
     blur = { BackdropBlur.Uniform(5.dp, downsample = BackdropDownsample.Adaptive) }
     vibrancy = { 1f }
     lens = { regularLens(0f) }
-    blurFill = {
-        BackdropBlurFill(
-            radius = 8.dp,
-            lighten = .9f,
-            normal = .5f,
-        )
-    }
-    face = { RegularFace }
-    darkOptics = { RegularDarkOptics }
+    optics = { dark -> if (dark) RegularDarkOptics else RegularOptics }
     highlight = { Highlight.KeyFill(includeDiffuse = true) }
     interactionLighting = { InteractionLighting.Config() }
     shadow = { Shadow(4.dp, DpOffset(0.dp, 8.dp), Color.Black, .04f * ExteriorShadowOpacity) }
 }
 private val RegularPanelStyle = RegularControlStyle {
     lens = { regularLens(DefaultPanelNormalMix) }
-    darkOptics = { RegularDarkOptics.copy(face = RegularDarkFace.copy(luminanceRollOff = .65f)) }
+    optics = { dark -> if (dark) PanelDarkOptics else RegularOptics }
     shadow = { Shadow(24.dp, DpOffset(0.dp, 8.dp), Color.Black, .6f * ExteriorShadowOpacity) }
 }
 private val SurfaceStyle = RegularPanelStyle {
@@ -237,6 +226,12 @@ private val RegularFace =
         fill = Color.White.copy(alpha = .2f),
     )
 
+private val RegularOptics =
+    BackdropOptics(
+        face = RegularFace,
+        blurFill = BackdropBlurFill(8.dp, lighten = .9f, normal = .5f),
+    )
+
 private val RegularDarkFace =
     BackdropFace(
         saturation = 1.3f,
@@ -246,10 +241,13 @@ private val RegularDarkFace =
     )
 
 private val RegularDarkOptics =
-    BackdropDarkOptics(
+    BackdropOptics(
         face = RegularDarkFace,
         blurFill = BackdropBlurFill(radius = 8.dp, darken = .9f, normal = .5f),
     )
+
+private val PanelDarkOptics =
+    RegularDarkOptics.copy(face = RegularDarkFace.copy(luminanceRollOff = .65f))
 
 /**
  * The ramp a scroll edge starts from: full strength over the part of a bar that shows its own
@@ -272,6 +270,8 @@ private val ClearFace =
         fill = Color.Transparent,
     )
 
+private val ClearOptics = BackdropOptics(face = ClearFace)
+
 internal fun glassTheme(
     diffusion: Float,
     panelNormalMix: Float = DefaultPanelNormalMix,
@@ -284,6 +284,7 @@ internal fun glassTheme(
     val darkFace = RegularDarkFace.copy(fill = Color(.125f, .125f, .125f, .5f * upper))
     val lightFill = BackdropBlurFill(radius = 8.dp, lighten = strength, normal = diffusion)
     val darkFill = BackdropBlurFill(radius = 8.dp, darken = strength, normal = diffusion)
+    val light = BackdropOptics(face = lightFace, blurFill = lightFill)
     fun M3xBackdropMaterial.adjust(rollOff: Float, normalMix: Float): M3xBackdropMaterial {
         val dark =
             RegularDarkOptics.copy(
@@ -294,9 +295,7 @@ internal fun glassTheme(
             style =
                 style {
                     lens = { regularLens(normalMix) }
-                    face = { lightFace }
-                    blurFill = { lightFill }
-                    darkOptics = { dark }
+                    optics = { isDark -> if (isDark) dark else light }
                 },
         )
     }

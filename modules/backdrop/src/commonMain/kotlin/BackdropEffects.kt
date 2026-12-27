@@ -131,15 +131,15 @@ public data class BackdropFace(
     }
 }
 
-/** The face, fill and boundary transfer selected while the receiving material is dark. */
+/** Optical properties sampled together with a uniform blur and lens. */
 @Immutable
-public data class BackdropDarkOptics(
+public data class BackdropOptics(
     public val face: BackdropFace = BackdropFace.None,
     public val blurFill: BackdropBlurFill = BackdropBlurFill.None,
     public val edgeBleed: BackdropEdgeBleed = BackdropEdgeBleed.None,
 ) {
     public companion object {
-        public val None: BackdropDarkOptics = BackdropDarkOptics()
+        public val None: BackdropOptics = BackdropOptics()
     }
 }
 
@@ -208,6 +208,8 @@ public data class BackdropEdgeBleed(
     }
 
     public companion object {
+        public val Regular: BackdropEdgeBleed =
+            BackdropEdgeBleed(0.dp, 0.dp, 0.dp, profile = Profile.Regular)
         public val None: BackdropEdgeBleed = BackdropEdgeBleed(0.dp, 0.dp, 0.dp, opacity = 0f)
     }
 }
@@ -278,6 +280,8 @@ public data class BackdropLens(
     }
 
     public companion object {
+        public val Regular: BackdropLens = BackdropLens(0.dp, 0.dp, profile = Profile.Regular)
+        public val Clear: BackdropLens = BackdropLens(0.dp, 0.dp, profile = Profile.Clear)
         public val None: BackdropLens = BackdropLens(0.dp, 0.dp)
     }
 }

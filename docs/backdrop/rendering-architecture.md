@@ -35,7 +35,7 @@ Background alpha below one uses one output covering source, shadow and backgroun
 Custom `BackdropDecoration` renderers share receiver resource ownership and invocation-scoped input
 views with graph rendering. Their declared bounds contribute to placement outsets.
 
-`BackdropRenderStyle` supplies the root declaration and insets. `surface { }` uses the same image
+`BackdropRenderDefaults` supplies the root declaration and insets. `surface { }` uses the same image
 operations at any nesting level, so it shares effect, primitive and resource lifecycle machinery.
 Reachable process slots own effect contexts whose shader caches support uniform updates across
 resolutions. A changed source under an existing shader key replaces that shader.

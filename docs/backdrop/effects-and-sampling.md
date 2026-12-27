@@ -3,7 +3,7 @@
 Effects transform the source in declaration order. A blur followed by a color filter therefore
 filters the blurred result. Use `effects { ... }` to process the current result, or capture a reusable
 branch with `image { source(); effects { ... } }`. An explicit render declaration replaces
-the inherited declaration; `BackdropRenderStyle.NoEffects` draws the unprocessed source.
+the inherited declaration; `BackdropRenderDefaults.SourceOnly` draws the unprocessed source.
 
 ## Choose a built-in effect
 
@@ -264,7 +264,7 @@ lookups, change the sampling declaration with it; the library cannot infer reads
 styles and explicit graph composition. Effect-scope `colorControls(config)` and `lens(config)` use
 the existing algorithms. `vibrancy(saturation)` adds saturation as a serial stage; `vibrancy()`
 retains its 1.5 setting and cached filter. Earlier brightness, contrast and saturation processing
-remain in the chain. Styled surfaces use the effect-scope lens so it can share the filter chain with
+remain in the chain. Styled surfaces with neutral optics use the effect-scope lens so it can share the filter chain with
 blur and color processing. Contour lenses copy pixels directly where the resolved geometry
 certifies that they are beyond refraction range.
 
@@ -276,12 +276,31 @@ layered parameter changes reuse compatible primitive renderers and branch pools.
 selection implies automatic fallback or alpha fading. Image-scope `fill(config)` and `fill { config }`
 share the style fill implementation, including brush opacity, independent ramp geometry and caching.
 
-`BackdropFace`, `BackdropBlurFill` and `BackdropEdgeBleed` describe the material face,
-larger-radius source fill, and luminance-weighted edge transfer independently. `mipOptics()` fuses
-these fields with `BackdropLens` and one uniform blur radius so that main blur, both refraction rays,
-blur fill and edge bleed read one source-coordinate pyramid. `blurFill(input, config)` and
-`edgeBleed(input, config)` expose either field alone; callers that combine several fields should use
-`mipOptics()` so they do not construct duplicate pyramids. When `BackdropLens.chromaticAberration`
+## Declare ordered glass optics
+
+Use `effects { }` for serial image filters. Use `optics { }` on the image receiver when the
+stages need the same source samples and contour. Import `top.ltfan.m3x.backdrop.effects.optics`.
+The block reads the current image by default. Pass `input = original` to sample a retained image.
+
+```kotlin
+optics {
+    blur(BackdropBlur.Uniform(5.dp, downsample = BackdropDownsample.Adaptive))
+    lens(BackdropLens.Regular.copy(normalMix = .5f))
+    blurFill(BackdropBlurFill(8.dp, lighten = .9f, normal = .5f))
+    face(BackdropFace(saturation = 1.2f))
+    edgeBleed(BackdropEdgeBleed.Regular)
+}
+```
+
+Any subsequence in this order shares one optical primitive. Its uniform blur selects the sampling
+level, the lens directs the rays, and blur fill samples the same source at a larger radius.
+The face adjusts the result before the edge transfer. Repeating a stage or moving backwards
+starts a new primitive that samples the previous result. For example, `face(a)` followed by
+`face(b)` applies both in order. Separate blocks let the graph expose an intermediate result
+or insert a custom operation. An empty block without a finish leaves the destination unchanged.
+Without runtime shaders the block retains the uniform blur, or the fill radius when blur is absent.
+
+When `BackdropLens.chromaticAberration`
 is enabled, the same node adds the reference seven-band spectral response with configurable
 displacement and height. The default Regular and Clear recipes keep that path disabled.
 `BackdropLens.normalMix` blends the boundary direction toward an aspect-corrected radial direction
@@ -291,14 +310,14 @@ A new `BackdropLens` defaults to `normalMix = 0f` and `depthEffect = false`. The
 sets `normalMix` to `0.5f` for panels and `0f` for controls. It leaves `depthEffect` disabled.
 Regular uses one frost weight across the inner refraction band.
 
-`BackdropBlur.Uniform.downsample` and `mipOptics(downsample = …)` select the source pyramid
+`BackdropBlur.Uniform.downsample` selects the source pyramid
 resolution. `BackdropDownsample.Full` is the low-level default. `Fixed(scale)` accepts a linear
 factor from 0.125 through 1. Regular and Clear use `Adaptive`, which divides 50 dp by the limiting
 side and clamps the factor to 0.25–0.5. The mip blur radii follow the sampled resolution. Rays,
 contours, shadow masks, output bounds and foreground content stay in surface coordinates.
 Platform blur, progressive blur and custom effect chains retain their own sampling policies.
 
-On runtime-shader backends, passing a `BackdropGlassFinish` to `mipOptics` replaces the current
+On runtime-shader backends, passing a `BackdropGlassFinish` as `optics(finish = …)` replaces the current
 image with a completed glass surface. The shader combines the optical result and original input,
 applies contour coverage, outer shadow, dimming, solid tint, interaction lights and KeyFill in
 drawing order. Rectangles and circular rounded corners use analytic geometry and a Gaussian shadow

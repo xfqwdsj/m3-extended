@@ -214,7 +214,7 @@ pixels in layer-storage coordinates; unused sampling padding is excluded. See
 [exported source domains](sources-and-surfaces.md#export-a-processed-surface). Foreground starts transparent and is
 drawn after children. Exported pixels exclude children unless the source itself contains them.
 
-`BackdropRenderStyle` supplies inherited `render` and `insets` producers to graph receivers. An
+`BackdropRenderDefaults` supplies inherited `render` and `insets` producers to graph receivers. An
 explicit render declaration replaces the inherited one completely; its `NoEffects` is an empty
 render declaration that leaves the original input selected. For a serial effect chain and fixed
 decoration phases, use [the surface DSL](styles-and-decorations.md).

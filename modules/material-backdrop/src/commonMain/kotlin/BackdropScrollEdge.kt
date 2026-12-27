@@ -27,7 +27,6 @@ import top.ltfan.m3x.compose.ui.visual.BackdropBlurEnabled
 import top.ltfan.m3x.material.MaterialSurfaceRole
 import top.ltfan.m3x.material.backdrop.theme.M3xBackdropMaterial
 import top.ltfan.m3x.material.backdrop.theme.backdrop
-import top.ltfan.m3x.material.backdrop.theme.resolveAgainst
 import top.ltfan.m3x.material.theme.extended
 
 /** Defaults for progressive backgrounds at physical or layout-relative scroll edges. */
@@ -42,8 +41,7 @@ public object BackdropScrollEdgeDefaults {
         radius: Dp =
             MaterialTheme.extended.backdrop.scrollEdge.style
                 .resolveAgainst(LocalBackdropStyle.current)
-                .blur!!
-                .invoke()
+                .blur()
                 .let { blur ->
                     when (blur) {
                         is BackdropBlur.Uniform -> blur.radius

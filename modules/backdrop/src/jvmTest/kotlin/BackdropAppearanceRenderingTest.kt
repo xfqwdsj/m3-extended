@@ -43,14 +43,14 @@ class BackdropAppearanceRenderingTest {
         }
         waitForIdle()
         assertSame(BackdropStyle.Default, root)
-        assertSame(Highlight.Default, root.highlight!!.invoke())
-        assertSame(Shadow.Default, root.shadow!!.invoke())
-        assertSame(InnerShadow.None, root.innerShadow!!.invoke())
+        assertSame(Highlight.Default, root.highlight())
+        assertSame(Shadow.Default, root.shadow())
+        assertSame(InnerShadow.None, root.innerShadow())
         assertSame(parent.blur, child.blur)
         assertSame(BackdropStyle.Default.highlight, child.highlight)
         assertSame(BackdropStyle.Default.shadow, child.shadow)
         assertSame(inner, child.innerShadow)
-        assertEquals(BackdropBlur.None, BackdropStyle.NoEffects.blur!!.invoke())
+        assertEquals(BackdropBlur.None, BackdropStyle.NoEffects.blur())
     }
 
     @Test
@@ -128,9 +128,9 @@ class BackdropAppearanceRenderingTest {
         waitForIdle()
         assertTrue(onNodeWithTag("surface").captureToImage().toPixelMap()[20, 20].blue > .98f)
         assertEquals(before, compositions)
-        assertEquals(Highlight.None, BackdropStyle.NoEffects.highlight!!.invoke())
-        assertEquals(Shadow.None, BackdropStyle.NoEffects.shadow!!.invoke())
-        assertEquals(InnerShadow.None, BackdropStyle.NoEffects.innerShadow!!.invoke())
+        assertEquals(Highlight.None, BackdropStyle.NoEffects.highlight())
+        assertEquals(Shadow.None, BackdropStyle.NoEffects.shadow())
+        assertEquals(InnerShadow.None, BackdropStyle.NoEffects.innerShadow())
     }
 
     @Test
