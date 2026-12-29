@@ -347,7 +347,9 @@ class SettingsPageTest {
             if (reopenDelayMillis == 0L) runOnIdle { state.open(first) }
             else
                 onNode(hasClickAction() and hasAnyAncestor(hasTestTag("settings-row:${first.id}")))
-                    .performSemanticsAction(SemanticsActions.OnClick) { it() }
+                    .performSemanticsAction(SemanticsActions.OnClick) {
+                        val _ = it()
+                    }
             runOnIdle { assertSame(first, state.activeItem) }
             var prior = redBounds()
             repeat(8) { frame ->
@@ -461,7 +463,9 @@ class SettingsPageTest {
                         hasTestTag("settings-row:${if (different) second.id else first.id}"),
                     ),
             )
-            .performSemanticsAction(SemanticsActions.OnClick) { it() }
+            .performSemanticsAction(SemanticsActions.OnClick) {
+                val _ = it()
+            }
         runOnIdle {
             assertTrue(state.editSession !== retiringSession, "Click must open a new edit session")
         }
@@ -748,7 +752,7 @@ class SettingsPageTest {
                 if (frame == 0) {
                     val bounds = redBounds(pixels)
                     assertTrue(
-                        bounds.zip(settledBounds).all { (actual, initial) ->
+                        bounds.zip(settledBounds).all { [actual, initial] ->
                             abs(actual - initial) <= 4
                         },
                         "Closing must start at the settled dialog bounds: $settledBounds -> $bounds",
@@ -985,11 +989,11 @@ class SettingsPageTest {
                 }
             }
         }
-        val row = onNodeWithTag("settings-row:middle").fetchSemanticsNode().boundsInRoot
+        (val left, val top) = onNodeWithTag("settings-row:middle").fetchSemanticsNode().boundsInRoot
         fun corner(): Color {
             val pixels = onNodeWithTag("press-scene").captureToImage().toPixelMap()
             val inset = (pixels.width * (4f / 480f)).toInt()
-            return pixels[row.left.toInt() + inset, row.top.toInt() + inset]
+            return pixels[left.toInt() + inset, top.toInt() + inset]
         }
         assertTrue(corner().green > 0.8f)
         mainClock.autoAdvance = false
@@ -1060,14 +1064,14 @@ class SettingsPageTest {
                 }
             }
         }
-        val row = onNodeWithText("Name").fetchSemanticsNode().parent!!.boundsInRoot
+        (val left, val top) = onNodeWithText("Name").fetchSemanticsNode().parent!!.boundsInRoot
         mainClock.autoAdvance = false
         onNodeWithText("Name").performTouchInput { down(center) }
         mainClock.advanceTimeBy(500)
         onNodeWithText("Name").performTouchInput { up() }
         mainClock.advanceTimeBy(32)
         val pixels = onRoot().captureToImage().toPixelMap()
-        val corner = pixels[row.left.toInt() + 2, row.top.toInt() + 2]
+        val corner = pixels[left.toInt() + 2, top.toInt() + 2]
         assertTrue(corner.red < 0.025f, "Shared source ripple escapes rounded segment: $corner")
         mainClock.autoAdvance = true
     }
@@ -1165,10 +1169,11 @@ class SettingsPageTest {
         }
 
         fun sampleBottomCorner(): Color {
-            val row = onNodeWithText("Name").fetchSemanticsNode().parent!!.boundsInRoot
+            (val left, val bottom) =
+                onNodeWithText("Name").fetchSemanticsNode().parent!!.boundsInRoot
             val pixels = onRoot().captureToImage().toPixelMap()
             val inset = pixels.width * (4f / 320f)
-            return pixels[(row.left + inset).toInt(), (row.bottom - inset).toInt()]
+            return pixels[(left + inset).toInt(), (bottom - inset).toInt()]
         }
 
         assertEquals(Color.Red, sampleBottomCorner())
@@ -1631,16 +1636,20 @@ class SettingsPageTest {
             onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
                 .fetchSemanticsNode()
                 .boundsInRoot
+        val x = (slider.left + slider.width * 0.25f).toInt()
+        val y = slider.center.y.toInt()
+        val resting = onRoot().captureToImage().toPixelMap()[x, y]
+        assertEquals(Color.Red, resting)
         mainClock.autoAdvance = false
         onNodeWithText("Name").performClick()
-        for (elapsed in listOf(64L, 128L, 256L, 512L)) {
-            mainClock.advanceTimeBy(elapsed)
-            val pixels = onRoot().captureToImage().toPixelMap()
-            val x = (slider.left + slider.width * 0.25f).toInt()
-            val y = slider.center.y.toInt()
-            val color = pixels[x, y]
-            if (elapsed == 64L) {
-                assertTrue(color.red < 0.99f, "The scrim dims the page during opening: $color")
+        for (step in listOf(64L, 128L, 256L, 512L)) {
+            mainClock.advanceTimeBy(step)
+            val color = onRoot().captureToImage().toPixelMap()[x, y]
+            if (step == 64L) {
+                assertTrue(
+                    color.red < resting.red,
+                    "The scrim dims the page during opening: $color",
+                )
             } else {
                 assertTrue(color.red - color.blue < 0.4f, "Unrelated slider above editor: $color")
             }
