@@ -22,6 +22,8 @@ M3X is an extended Material 3 Expressive design system for Compose Multiplatform
 - Reusable Compose foundations, resources, shape/Capsule geometry, animation, and navigation-event
   integration that can be consumed without the complete Material bundle.
 
+Android applications require API 24 or later.
+
 Use the narrower M3X skills after choosing the relevant system.
 
 ## Required component order

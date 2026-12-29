@@ -1,7 +1,7 @@
 # M3X releases
 
 The [release group manifest](../gradle/release-groups.json) assigns publication versions to modules
-and lists the groups to upload. All groups start at `0.1.0-alpha02` for the first joint release.
+and lists the groups to upload.
 
 ## Choose release versions
 

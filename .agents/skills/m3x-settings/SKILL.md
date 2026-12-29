@@ -95,8 +95,9 @@ fun AppSettingsPage(store: MutableStore<AppSettings>) {
 ```
 
 Do not wrap the page in a second `M3xMaterialTheme`, rerun KSP generation during composition, or
-recreate the describer on each recomposition. Settings editors use the enclosing shared transition
-state and item identities.
+recreate the describer on each recomposition. Settings editors use ordinary transitions by default. Provide
+`LocalSharedElementTransitionsEnabled` with `true` to pair rows and editors by stable item ID
+inside the enclosing shared transition scope.
 
 ## Customize settings presentation
 

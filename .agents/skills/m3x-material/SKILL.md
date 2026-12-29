@@ -107,10 +107,15 @@ matches the content:
 | Role | Use |
 | --- | --- |
 | `Control` | Compact interactive glass with vibrancy, lensing, and exterior shadow. |
-| `Panel` | Larger containers with stronger blur and depth lensing. |
+| `Panel` | Dialogs and other panels. |
+| `Menu` | Popup menus inherit `Panel` unless overridden. |
+| `LargePanel` | Bottom sheets use the large recipe and inherit `Panel` when the override is null. |
 | `Surface` | Explicit decorative content backing; elevation remains with the consuming component. |
 | `InversePanel` | Transient feedback using the inverse Material color pair. |
 | `ScrollEdge` | Progressive separation over scrolling content. |
+
+Use `BackdropPresets.liquidGlass` to tune diffusion and panel refraction direction independently.
+`GlassMaterials.Clear` is a separate optical recipe. Start from a preset and copy the roles you need.
 
 General content surfaces begin with native Material color, elevation, and border. Select a
 renderer-backed role only when the design needs source processing, optical decoration, shared light,

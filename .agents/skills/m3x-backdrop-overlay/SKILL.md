@@ -101,7 +101,9 @@ Core host rules:
 - Do not bypass host registration by drawing a custom overlay as an unrelated sibling. Use the public
   overlay primitives or a host decoration when lower-level presentation is required.
 - Custom `OverlayHostDecoration` implementations must preserve host input and transition ownership.
-- Shared page/editor anchors must use the public shared-bounds helpers and stable content identity.
+- Enable shared bounds for `SettingsPage` and `MenuFloatingActionButton` through
+  `LocalSharedElementTransitionsEnabled`. For dialogs, sheets, tooltips, and menus, pass a shared
+  content state directly. Use stable identity for both endpoints.
 
 ## Follow dismissal and Back contracts
 
@@ -126,20 +128,25 @@ Use each component's documented close path rather than implementing a parallel d
   the captured subtree.
 - Changing a background color with the same source handle updates capture without replacing the
   handle when tile mode is unchanged.
-- Each overlay entry samples the page and lower entries, then exports its captured pixels for higher
-  entries. Lower layers contribute once at each stack level.
+- Page surfaces sample the explicit capture. When the source is inside `OverlayHost`, overlays
+  sample the completed page, including sibling bars. A source outside the host remains the base.
+  Each entry adds its pixels once to the stack sampled by higher entries.
 - The overlay adapter maintains a null source when the page source is absent. Built-in Material
   surfaces must use their documented fallback rather than crashing or inventing source pixels.
 - `TileMode.Clamp` extends boundary texels; `TileMode.Decal` makes the exterior transparent;
   `TileMode.Repeated` and `TileMode.Mirror` repeat or mirror the source.
 - Diagnose missing coverage before increasing blur radius or tint opacity. Transparency at the source
   boundary cannot be repaired by an effect.
-- Select Backdrop material roles by content purpose. `Control`, `Panel`, `Surface`, `InversePanel`,
-  and `ScrollEdge` are behavior contracts, not interchangeable optical styles.
+- Select Backdrop material roles by content purpose. Use `Control` for compact controls,
+  `Panel` for dialogs, `Menu` for menus, `LargePanel` for sheets, `Surface` for decorative backing,
+  `InversePanel` for transient feedback, and `ScrollEdge` for progressive separation.
 - Keep reduced-transparency, reduced-motion, blur gating, and contrast policy in the M3X appearance
   layer unless the caller explicitly owns a custom render graph.
 
 ## Advanced controls
+
+Use `BackdropStyle` for overrides in the built-in processing order. For explicit ordering, declare
+effects in the render graph. Check custom combinations on each target, especially at glass edges.
 
 Use `LocalHighlightSdfSettings` only when contour highlight preparation needs an explicit SDF mode or
 backend. Automatic mode is the default. Forced GPU rendering falls back to contour rendering when GPU

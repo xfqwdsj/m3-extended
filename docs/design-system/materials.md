@@ -192,15 +192,16 @@ fill radius. Diffusion adjusts the fill weights, face color and dark luminance r
 The independent `panelNormalMix` parameter defaults to `.5f` for dialogs, menus, sheets, tooltips
 and snackbars. It steers refraction from the boundary normal (`0f`) toward the aspect-corrected
 radial direction (`1f`) while preserving displacement magnitude. Controls use the boundary normal.
-The floating bottom bar uses the large face response with the compact control shadow.
+The floating bottom bar uses the control material. When dark luminance roll-off is active,
+`floatingBarRollOff` sets its strength for the bar.
 `GlassMaterials.Clear` is a separate component recipe with a 0.75 dp frost and a single inner ray.
 Sourced controls and panels use the face without an extra
 Material tint by default. Set `tintAlpha` to blend a container color over the face. Inverse panels
 keep the inverse container tint for their foreground. `MaterialBlur` uses the blur-only Material
-treatment. Customize with `copy` from the selected preset to retain untouched roles. The floating
-bar exports its control material with the panel highlight. The default indicator refracts the
-page and panel together and samples the selected tab content through a separate lens.
-An explicit `indicatorEffects` chain receives the combined image instead. Dialogs with `Color.Unspecified` retain
+treatment. Customize with `copy` from the selected preset to retain untouched roles. The bar exports
+its panel before drawing tab content. With transparency enabled and runtime shaders available,
+the default indicator refracts the page and panel together and samples selected tab content
+through a separate lens. Custom indicator effects receive the combined image. Dialogs with `Color.Unspecified` retain
 content-owned backgrounds. A sourced liquid glass dialog uses a black scrim at 8% in light
 appearance and 20% in dark appearance. Explicit dialog scrim colors take precedence. Plain
 and blur-only panels retain the Material scrim.

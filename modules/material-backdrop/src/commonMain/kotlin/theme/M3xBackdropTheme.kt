@@ -164,7 +164,7 @@ public data class M3xBackdropTheme(
             ramp = ScrollEdgeRamp,
         ),
     public val lighting: M3xBackdropLighting = M3xBackdropLighting(),
-    /** Wide optical response of the tab bar with the control shadow. */
+    /** Luminance roll-off for the floating bar when the control's dark face enables it. */
     public val floatingBarRollOff: Float = .65f,
     /** Applied to the floating bar indicator unless the caller supplies its own effects. */
     public val indicatorEffects: BackdropIndicatorEffects = GlassMaterials.Indicator,
