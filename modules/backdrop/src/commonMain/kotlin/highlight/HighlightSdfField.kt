@@ -54,8 +54,7 @@ internal class HighlightSdfLayout(
             )
     }
 
-    // EXTENDED_SRGB hardware targets support negative channels down to -0.5.
-    val range = if (optics) 32768f else maximumWidth + 2f * divisor
+    val range = if (optics) opticalSdfRange else maximumWidth + 2f * divisor
     val tiles: List<Tile>
     val size: IntSize
     val bandTexels: Long
@@ -228,6 +227,8 @@ private fun candidateTexels(
     }
     return counts
 }
+
+internal expect val opticalSdfRange: Float
 
 internal expect val supportsOpticalGpuField: Boolean
 

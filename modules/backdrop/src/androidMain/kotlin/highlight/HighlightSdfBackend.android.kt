@@ -34,6 +34,9 @@ internal actual val highlightGpuSdfAvailable: Boolean
 internal actual val supportsOpticalGpuField: Boolean
     get() = highlightGpuSdfAvailable
 
+// EXTENDED_SRGB hardware targets support negative channels down to -0.5.
+internal actual val opticalSdfRange: Float = 32768f
+
 internal actual fun uploadOpticalSdf(
     layout: HighlightSdfLayout,
     pixels: ByteArray,

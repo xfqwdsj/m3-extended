@@ -45,6 +45,9 @@ internal actual fun uploadHighlightSdf(
 // Picture-backed fields are replay filters and cannot be bound as nested shader children.
 internal actual val supportsOpticalGpuField: Boolean = false
 
+// Raster backends can flush F16 subnormals. Keep distances down to 1/1024 px normal.
+internal actual val opticalSdfRange: Float = 16f
+
 internal actual fun uploadOpticalSdf(
     layout: HighlightSdfLayout,
     pixels: ByteArray,

@@ -142,6 +142,9 @@ internal class MipPathFieldTest {
             val bits =
                 (pixels[i * 2].toInt() and 255) or ((pixels[i * 2 + 1].toInt() and 255) shl 8)
             val cpu = testHalfToFloat(bits)
+            // Integer edges put every texel center at least half a pixel from the contour.
+            // Such distances must survive backends that flush F16 subnormals to zero.
+            if (i % 4 == 0) assertTrue(abs(cpu) >= 1f / 16384f, "Distance at channel $i: $cpu")
             assertEquals(
                 cpu,
                 gpuSource[i],
