@@ -1,6 +1,7 @@
 package top.ltfan.m3x.material.backdrop
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,10 +10,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
@@ -21,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
@@ -125,6 +130,78 @@ class FloatingBottomBarStackRebuildRenderingTest {
                     barB = bitmap.getColor(210, 205),
                 )
             }
+        }
+    }
+
+    @Test
+    fun stationaryGlassTracksEveryBackgroundFrame() = checkBackgroundFrames { color ->
+        Box(Modifier.fillMaxSize().background(color.value))
+    }
+
+    @Test
+    fun stationaryGlassTracksEveryDrawFrame() = checkBackgroundFrames { color ->
+        Canvas(Modifier.fillMaxSize()) { drawRect(color.value) }
+    }
+
+    @Test
+    fun stationaryGlassTracksEveryAlphaFrame() = checkBackgroundFrames { color ->
+        Box(Modifier.fillMaxSize().background(Color.Red))
+        Box(
+            Modifier.fillMaxSize()
+                .graphicsLayer { alpha = if (color.value == Color.Blue) 1f else 0f }
+                .background(Color.Blue),
+        )
+    }
+
+    private fun checkBackgroundFrames(background: @Composable (State<Color>) -> Unit) {
+        val color = mutableStateOf(Color.Red)
+        val scene =
+            ImageComposeScene(
+                width = 360,
+                height = 240,
+                content = {
+                    ProvideM3xMaterialRendering {
+                        MaterialTheme {
+                            val page = rememberBackdropLayer()
+                            BackdropHost(page) {
+                                Box(Modifier.fillMaxSize()) {
+                                    Box(
+                                        Modifier.fillMaxSize()
+                                            .captureBackdrop(page)
+                                            .graphicsLayer {},
+                                    ) {
+                                        background(color)
+                                    }
+                                    BackdropSurface(
+                                        modifier =
+                                            Modifier.align(Alignment.BottomCenter)
+                                                .fillMaxWidth()
+                                                .height(72.dp),
+                                        material = BackdropPresets.liquidGlass().control,
+                                    ) {}
+                                }
+                            }
+                        }
+                    }
+                },
+            )
+        try {
+            repeat(12) { renderPixels(scene, it * 16_000_000L) }
+            repeat(8) { frame ->
+                val red = frame % 2 != 0
+                color.value = if (red) Color.Red else Color.Blue
+                Snapshot.sendApplyNotifications()
+                val pixels = renderPixels(scene, (12 + frame) * 16_000_000L)
+                for (pixel in listOf(pixels.pageStripeA, pixels.barA, pixels.barB)) {
+                    assertEquals(
+                        red,
+                        (pixel ushr 16 and 0xff) > (pixel and 0xff),
+                        "frame $frame $pixels",
+                    )
+                }
+            }
+        } finally {
+            scene.close()
         }
     }
 

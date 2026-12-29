@@ -1,6 +1,7 @@
 package top.ltfan.m3x.backdrop.backdrops
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionContext
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
@@ -9,6 +10,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -30,6 +32,7 @@ import top.ltfan.m3x.backdrop.effects.SamplingGrid
 import top.ltfan.m3x.backdrop.effects.SamplingSource
 import top.ltfan.m3x.backdrop.effects.SharedRecordings
 import top.ltfan.m3x.backdrop.effects.pixelTranslation
+import top.ltfan.m3x.backdrop.internal.nestedRenderEffectsMaterialize
 
 private val DefaultOnDraw: ContentDrawScope.() -> Unit = { drawContent() }
 
@@ -65,7 +68,9 @@ public fun rememberLayerBackdrop(
         }
     }
     val next = checkNotNull(target)
-    val backdrop = remember(onDraw, tileMode) { LayerBackdrop(next, onDraw, tileMode) }
+    val context = if (nestedRenderEffectsMaterialize) null else rememberCompositionContext()
+    val backdrop =
+        remember(onDraw, tileMode, context) { LayerBackdrop(next, onDraw, tileMode, context) }
     SideEffect {
         if (graphicsLayer != null || published == epoch || backdrop.graphicsLayer.isReleased) {
             backdrop.graphicsLayer = next
@@ -87,6 +92,7 @@ internal constructor(
     graphicsLayer: GraphicsLayer,
     internal val onDraw: ContentDrawScope.() -> Unit,
     public val tileMode: TileMode = TileMode.Clamp,
+    internal val frameContext: CompositionContext? = null,
 ) : Backdrop {
 
     private var graphicsLayerState: GraphicsLayer by mutableStateOf(graphicsLayer)
@@ -111,6 +117,10 @@ internal constructor(
         pending.publish()
     }
 
+    // A Skiko consumer can retain an immutable picture after the source subtree changes.
+    internal var sampled = false
+        private set
+
     private val sourceRevisionState = BackdropRevisionState()
 
     internal val sourceRevision: Long
@@ -128,6 +138,11 @@ internal constructor(
 
     /** Pixel-aligned source domain in layer storage; null uses the recorded layer size. */
     internal var sourceBounds: Rect? by mutableStateOf(null)
+
+    internal fun invalidateSampling() {
+        sampled = false
+        publishInvalidation()
+    }
 
     internal fun publishRecording() {
         sourceRevisionState.increment()
@@ -158,6 +173,7 @@ internal constructor(
         epoch: Int,
         stacked: Boolean = false,
     ): SamplingSource? {
+        if (!nestedRenderEffectsMaterialize) sampled = true
         if (tileMode != TileMode.Clamp && tileMode != TileMode.Decal) return null
         mapped(coordinates) { bounds, transform, layer ->
             // Stacked optics apply the subpixel remainder in the final material sampler.

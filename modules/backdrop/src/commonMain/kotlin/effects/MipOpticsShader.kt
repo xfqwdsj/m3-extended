@@ -16,9 +16,12 @@ internal object GlassPrograms {
     val analytic by lazy { preset(true) }
     val path by lazy { preset(analytic = false, dual = true) }
     val singlePath by lazy { preset(false) }
+    val replayPath by lazy { preset(false, dual = true, separateMatte = true) }
+    val replaySinglePath by lazy { preset(false, separateMatte = true) }
     val opticalBake by lazy { BuiltinRuntimeShader(OpticalBakeShader) }
     val cachedField by lazy { BuiltinRuntimeShader(CachedPathFieldShader) }
     val mergeFields by lazy { BuiltinRuntimeShader(MergePathFieldsShader) }
+    val shadowField by lazy { BuiltinRuntimeShader(MipShadowFieldShader) }
     val continuousField by lazy { BuiltinRuntimeShader(ContinuousPathFieldShader) }
     val pathField by lazy { field(false) }
     val pagedField by lazy { field(true) }
@@ -49,7 +52,7 @@ internal object GlassPrograms {
 
     fun finish(analytic: Boolean) = if (analytic) analyticFinish else pathFinish
 
-    private fun preset(analytic: Boolean, dual: Boolean = false) =
+    private fun preset(analytic: Boolean, dual: Boolean = false, separateMatte: Boolean = false) =
         BuiltinRuntimeShader(
             mipOpticsShader(
                 analytic = analytic,
@@ -60,6 +63,7 @@ internal object GlassPrograms {
                 edge = false,
                 finish = finish(analytic),
                 dual = dual,
+                separateMatte = separateMatte,
             ),
         )
 }
@@ -74,6 +78,7 @@ internal fun mipOpticsShader(
     edge: Boolean,
     finish: GlassFinishVariant?,
     dual: Boolean = false,
+    separateMatte: Boolean = false,
 ): String {
     val useMatte = finish?.matte == true
     val glassEdges = finish?.diffuse == true && finish.exclusions != null
@@ -103,18 +108,21 @@ internal fun mipOpticsShader(
             useMatte -> MipOutsideShader
             else -> ""
         }
+    val matteShader = if (separateMatte) "coverageMask" else "content"
     val completeMaskShader =
         """
-  ${if (useMatte) MipMatteShader else "float clipAlpha = coverage;"}
+  ${if (useMatte) mipMatteShader(matteShader) else "float clipAlpha = coverage;"}
   float4 shadow = $shadowShader;
   $rejectionShader
 """
     return """
 uniform shader content;
+${if (separateMatte) "uniform shader coverageMask;" else ""}
 $boundaryShaderFunctions
 $GlassColorSpaceShader
 ${mipAtlasSamplingShader(levelCapacity, clampOnly)}
 uniform float2 sourceOrigin;
+${if (useMatte) "uniform float3 interiorTile;" else ""}
 uniform float4 outputRegion;
 uniform float pointScale;
 uniform float2 lensCenter;
@@ -175,6 +183,7 @@ MaterialState applyFace(MaterialState state) {
 }
 float4 main(float2 coord) {
   float2 p = coord - origin;
+${if (useMatte) MipInteriorShader else ""}
   if (p.x < outputRegion.x || p.y < outputRegion.y ||
       p.x >= outputRegion.z || p.y >= outputRegion.w) return float4(0.0);
   float2 sourceCoord = p + sourceOrigin;
@@ -183,11 +192,17 @@ $nearestFieldShader
   float2 normal = sampledField.yz;
   float2 lensDirection = lensDirectionOf(p - lensCenter, lensCenter, normal, depthEffect);
   float coverage = clamp(.5 - signedDistance, 0.0, 1.0);
-  ${if (useMatte) "" else completeMaskShader}
+  ${if (useMatte) MipFieldCoverageShader else completeMaskShader}
 ${if (glassEdges) MipExteriorShader else ""}
-  float inner = displacement(signedDistance, lensParameters.x, lensParameters.y);
-  float2 innerCoord = sourceCoord + lensDirection * inner;
-  float baseLod = materialLod(mainRadius * blurOpacity(signedDistance + inner));
+  float2 innerCoord = sourceCoord;
+  float baseLod;
+  if (${if (useMatte) "interior" else "false"}) {
+    baseLod = materialLod(mainRadius * mainBlurParameters.y);
+  } else {
+    float inner = displacement(signedDistance, lensParameters.x, lensParameters.y);
+    innerCoord += lensDirection * inner;
+    baseLod = materialLod(mainRadius * blurOpacity(signedDistance + inner));
+  }
 ${if (chromaticAberration) MipAberrationDirectionShader else ""}
   MaterialState state;
   state.coordinate = sourceCoord;
@@ -224,19 +239,33 @@ private const val MipFinishShader =
       p,
       float3(signedDistance, normal),
       clipAlpha,
-      atlasBilinear(sourceCoord, 0),
+      state.color.a * coverage == 1.0 ? float4(0.0) : atlasBilinear(sourceCoord, 0),
       shadow
     );
     """
         .trimIndent()
 
 @Language("AGSL")
-private const val MipMatteShader =
+private const val MipInteriorShader =
     """
-    float4 matte = content.eval(p + matteOrigin);
-    float clipAlpha = clamp(matte.a - matte.r, 0.0, 1.0);
+    bool baking = interiorTile.z < 0.0;
+    bool inside = p.x > glassInterior.x && p.y > glassInterior.y
+      && p.x < glassInterior.z && p.y < glassInterior.w;
+    if (baking) {
+      p = glassInterior.xy + (coord - 1.0) * 4.0;
+    } else if (inside && interiorTile.z > 0.0) {
+      return content.eval(interiorTile.xy + (p - glassInterior.xy) * .25 + 1.0);
+    }
     """
         .trimIndent()
+
+@Language("AGSL")
+private fun mipMatteShader(matteShader: String): String =
+    """
+  float2 maskCoord = p + matteOrigin;
+  float4 matte = baking ? float4(0.0, 0.0, 0.0, 1.0) : $matteShader.eval(maskCoord);
+  float clipAlpha = clamp(matte.a - matte.r, 0.0, 1.0);
+"""
 
 @Language("AGSL")
 private const val MipAnalyticFieldShader =
@@ -251,9 +280,10 @@ private const val MipAnalyticFieldShader =
 private const val MipMatteFieldShader =
     """
     float3 sampledField = float3(-65504.0, 0.0, 0.0);
-    if (p.x <= glassInterior.x || p.y <= glassInterior.y || p.x >= glassInterior.z || p.y >= glassInterior.w)
+    bool interior = baking || inside;
+    if (!interior)
       sampledField = pathField.eval(p).xyz;
-    float signedDistance = clipAlpha >= 1.0 ? -abs(sampledField.x) : sampledField.x;
+    float signedDistance = fieldCoverage == 0.0 && clipAlpha >= 1.0 ? -abs(sampledField.x) : sampledField.x;
     """
         .trimIndent()
 
@@ -333,7 +363,8 @@ private const val MipSamplingShader =
       return state;
     }
     MaterialState applyOuter(MaterialState state) {
-      if (outerOpacity <= 0.0 || lensParameters.z <= 0.0) return state;
+      if (outerOpacity <= 0.0 || lensParameters.z <= 0.0 || state.fieldDistance >= max(pointScale, .00001))
+        return state;
       float outer = displacement(state.signedDistance, lensParameters.z, lensParameters.w);
       state.sampleColor = atlasSample(
         state.coordinate + state.lensDirection * outer,
@@ -568,6 +599,28 @@ internal const val GlassFaceShader =
       float alpha = color.a;
       float3 rgb = glassToGamma(color.rgb / max(alpha, .000001));
       return float4(glassFromGamma(glassFaceGamma(rgb, parameters, fill)) * alpha, alpha);
+    }
+    """
+        .trimIndent()
+
+@Language("AGSL")
+private const val MipShadowFieldShader =
+    """
+    uniform shader field;
+    uniform float2 shift;
+    half4 main(float2 p) {
+      float d = field.eval(2.0 * p + shift).x;
+      return half4(clamp(.5 - .5 * d, 0.0, 1.0));
+    }
+    """
+        .trimIndent()
+
+@Language("AGSL")
+private const val MipFieldCoverageShader =
+    """
+    if (fieldCoverage > 0.0) {
+      clipAlpha = coverage;
+      shadow *= 1.0 - coverage;
     }
     """
         .trimIndent()

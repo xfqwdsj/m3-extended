@@ -1,5 +1,6 @@
 package top.ltfan.m3x.backdrop
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -25,12 +27,104 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import top.ltfan.m3x.backdrop.backdrops.LayerBackdrop
 import top.ltfan.m3x.backdrop.backdrops.layerBackdrop
 import top.ltfan.m3x.backdrop.backdrops.rememberLayerBackdrop
+import top.ltfan.m3x.backdrop.effects.mipOptics
 
 class LayerBackdropRetentionRenderingTest {
+    @Test
+    fun retainedBackgroundRecolorsStationaryGlass() = verifyStationaryGlass { ColorSwatch(it) }
+
+    @Test
+    fun retainedDrawRecolorsStationaryGlass() = verifyStationaryGlass { color ->
+        Canvas(Modifier.fillMaxSize()) { drawRect(color.value) }
+    }
+
+    @Test
+    fun retainedLayerAlphaRecolorsStationaryGlass() = verifyStationaryGlass { color ->
+        Box(Modifier.fillMaxSize().background(Color.Red))
+        Box(
+            Modifier.fillMaxSize()
+                .graphicsLayer { alpha = if (color.value == Color.Blue) 1f else 0f }
+                .background(Color.Blue),
+        )
+        Box(
+            Modifier.fillMaxSize()
+                .graphicsLayer { alpha = if (color.value == Color.Green) 1f else 0f }
+                .background(Color.Green),
+        )
+    }
+
+    private fun verifyStationaryGlass(background: @Composable (State<Color>) -> Unit) =
+        runRenderTest {
+            val color = mutableStateOf(Color.Red)
+            lateinit var layer: LayerBackdrop
+            setContent {
+                layer = rememberLayerBackdrop()
+                Box(Modifier.size(100.dp).testTag("scene")) {
+                    Box(Modifier.fillMaxSize().layerBackdrop(layer).graphicsLayer {}) {
+                        background(color)
+                    }
+                    Box(
+                        Modifier.offset(20.dp, 20.dp)
+                            .size(60.dp)
+                            .graphicsLayer {}
+                            .drawBackdrop(layer, { RectangleShape }) {
+                                mipOptics(
+                                    current,
+                                    5f,
+                                    lens = BackdropLens.None,
+                                    blurFill = BackdropBlurFill.None,
+                                    edgeBleed = BackdropEdgeBleed.None,
+                                    face = BackdropFace.None,
+                                    downsample = BackdropDownsample.Fixed(.25f),
+                                )
+                            },
+                    )
+                }
+            }
+            for (next in listOf(Color.Red, Color.Blue, Color.Green, Color.Red)) {
+                val before = layer.sourceRevision
+                runOnIdle { color.value = next }
+                waitForIdle()
+                val pixels = onNodeWithTag("scene").captureToImage().toPixelMap()
+                assertEquals(next, pixels[5, 5])
+                assertEquals(next, pixels[50, 50], "revision $before -> ${layer.sourceRevision}")
+            }
+        }
+
+    @Test
+    fun independentChildInvalidatesOnlyItsCapture() = runRenderTest {
+        val color = mutableStateOf(Color.Red)
+        val other = mutableStateOf(Color.Blue)
+        lateinit var source: LayerBackdrop
+        setContent {
+            source = rememberLayerBackdrop()
+            Box(Modifier.size(80.dp)) {
+                Canvas(Modifier.size(40.dp).layerBackdrop(source).graphicsLayer {}) {
+                    drawRect(color.value)
+                }
+                Canvas(Modifier.offset(40.dp).size(40.dp).graphicsLayer {}) {
+                    drawRect(other.value)
+                }
+            }
+        }
+        waitForIdle()
+        var revision = source.sourceRevision
+        runOnIdle { other.value = Color.Green }
+        waitForIdle()
+        assertEquals(revision, source.sourceRevision)
+        for (next in listOf(Color.Green, Color.Blue, Color.Red)) {
+            runOnIdle { color.value = next }
+            waitForIdle()
+            assertTrue(source.sourceRevision > revision)
+            revision = source.sourceRevision
+        }
+    }
+
     @Test
     fun movingASourceRefreshesConsumersWithoutStalePixels() = runRenderTest {
         val x = mutableFloatStateOf(0f)

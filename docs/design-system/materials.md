@@ -60,6 +60,10 @@ accepts `render` directly for a single surface; it takes precedence over the mat
 Its content overload uses a Box and supplies the resolved content color; the content-free overload
 uses a Spacer. `rememberBackdropSurfaceAppearance` and `Modifier.materialBackdropSurface` expose
 the same theme resolution and drawing for caller-owned containers, including explicit presence.
+The Backdrop adapter for `Modifier.materialSurface` uses automatic compositing for built-in
+non-progressive surfaces. Compose isolates group opacity and layer effects as needed. Child
+drawing that uses destination-dependent blending should isolate its own target. Custom render
+graphs and explicit effect chains retain surface isolation.
 
 `ProvideBackdropTheme` supplies appearance through `BackdropStyle` and the graph through
 `BackdropRenderDefaults`.

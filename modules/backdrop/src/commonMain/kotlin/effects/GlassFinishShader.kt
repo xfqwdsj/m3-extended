@@ -166,6 +166,7 @@ ${if (hasLights) GlassInteractionShader else ""}
 private const val GlassMatteUniformsShader =
     """
     uniform float2 matteOrigin;
+    uniform float fieldCoverage;
     uniform float4 glassInterior;
     """
         .trimIndent()

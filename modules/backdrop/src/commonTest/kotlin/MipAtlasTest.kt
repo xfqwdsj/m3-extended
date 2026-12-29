@@ -13,12 +13,50 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import top.ltfan.m3x.backdrop.effects.MipMatte
 import top.ltfan.m3x.backdrop.effects.atlasSize
+import top.ltfan.m3x.backdrop.effects.mipInteriorTile
+import top.ltfan.m3x.backdrop.effects.mipMatteSlot
 import top.ltfan.m3x.backdrop.effects.mipProducerRegions
 import top.ltfan.m3x.backdrop.effects.packMipAtlas
 import top.ltfan.m3x.backdrop.internal.BoundaryGeometryCache
 
 class MipAtlasTest {
+    @Test
+    fun matteSlotRespectsShadowPaddingAndBilinearGuards() {
+        assertEquals(
+            IntRect(136, 136, 717, 1168),
+            mipMatteSlot(
+                Rect(21.5f, 21.5f, 818.5f, 1501.5f),
+                IntRect(-112, -112, 952, 1635),
+                IntSize(464, 1032),
+                IntSize(117, 288),
+            ),
+        )
+        fun slot(width: Int, height: Int) =
+            mipMatteSlot(
+                Rect(0f, 0f, 104f, 84f),
+                IntRect(0, 0, width, height),
+                IntSize(80, 80),
+                IntSize(20, 20),
+            )
+        assertEquals(IntRect(2, 2, 102, 82), slot(104, 84))
+        assertEquals(null, slot(103, 84))
+        assertEquals(null, slot(104, 83))
+    }
+
     private val chain = listOf(IntSize(401, 257), IntSize(201, 129), IntSize(101, 65))
+
+    @Test
+    fun interiorUsesOnlySpareAtlasSpaceIncludingBilinearGuards() {
+        val packed = IntSize(120, 160)
+        val area = Size(257f, 319f)
+        val below = IntRect(0, 160, 187, 600)
+        val beside = IntRect(120, 0, 500, 242)
+        assertEquals(IntRect(120, 0, 187, 82), mipInteriorTile(packed, below, area))
+        assertEquals(IntRect(0, 160, 67, 242), mipInteriorTile(packed, beside, area))
+        assertEquals(null, mipInteriorTile(packed, below, Size(261f, 319f)))
+        assertEquals(null, mipInteriorTile(packed, beside, Size(257f, 321f)))
+        assertEquals(null, mipInteriorTile(packed, beside, Size(480f, 319f)))
+    }
 
     @Test
     fun matteKeepsItsSideAcrossNearTiesButMovesForLargeSavings() {

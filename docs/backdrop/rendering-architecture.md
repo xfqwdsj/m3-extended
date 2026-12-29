@@ -67,12 +67,21 @@ window when the source, graphics context, epoch, density, level phase, filter su
 edge behavior agree. Reduced-resolution grids share only identical windows to preserve texel phase.
 The final reader releases the recording. Android can clamp source coordinates
 in the first gather and original-level lookup, keeping the expanded area virtual.
-On Android a stacked glass panel with a single masked pyramid can retain a source-aligned window across
+On Android and Skiko picture replay, a stacked glass panel with a single masked pyramid can retain a source-aligned window across
 resizes when all lower layers have matching bounds and translations, clamp their edges, and
 the deepest level has an integral source stride. The material sampler applies any fractional
-translation. Android draws the current matte beside or below the retained levels, keeping the
-previous arrangement across near ties. Other stack configurations, including Skiko picture replay, use the
-ordinary source renderer so independent descendant redraws remain visible.
+translation. On Android, eligible panels use the continuous distance field for full-resolution
+coverage and for the offset mask of broad shadows. Only the shadow mask is blurred at half
+resolution. The retained levels and interior tile can occupy the fully covered part of this
+mask when both fit with filtering guards. Otherwise the mask sits beside or below the levels,
+keeping the previous arrangement across near ties. Cached fields with limited bounds and
+arbitrary paths retain native outline coverage. Other stack configurations use the ordinary
+source renderer.
+Replay snapshots include the recording revision of every layer in stack order. A stable window
+preserves the sampling grid across resizes, while updated recordings still refresh the pixels.
+Skiko picture replay binds the coverage and shadow mask separately from the source atlas.
+Each receiver retains its mask across source updates. Compatible receivers share source levels
+regardless of contour, while changes to the storage window still require matching sample positions.
 GPU display lists keep
 referenced predecessor layers alive. Raster construction drops unpacked predecessors once consumed.
 Full-resolution L0-only optics bypass the pool unless completion needs the original input. Each consumer binds
@@ -167,7 +176,13 @@ Each reachable node retains its latest successful output key and version. A reus
 its own declaration, resolved request/storage, native pass identities, direct dependency versions and
 observed drawing inputs. Dirty versions propagate only through consuming nodes. A managed
 `LayerBackdrop` publishes a source revision after successful recording, replacement, clearing and
-detachment, so equal bounds or object identity never imply equal pixels.
+detachment, so equal bounds or object identity never imply equal pixels. On Skiko, retained
+children can change their composition or layer properties without reading that state during
+capture. For a layer sampled by the Mip pipeline, application snapshot changes schedule a
+capture after recomposition. The producer queues its draw before notifying consumers and
+publishes a single revision for that recording. Sampling the new revision renews this observation.
+Revision notifications alone do not schedule captures. JVM also tracks child draw reads.
+Global layout notifications cover position-only child changes.
 Background, foreground and export retain independent snapshot observations in their drawing order,
 so reused recordings keep their dependencies when opacity or child content changes. Geometry,
 interaction membership and resource refreshes also invalidate recording. A visibility

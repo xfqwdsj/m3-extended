@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.Density
 import top.ltfan.m3x.backdrop.backdrops.LayerBackdrop
 import top.ltfan.m3x.backdrop.backdrops.layerBackdrop
 import top.ltfan.m3x.backdrop.backdrops.rememberLayerBackdrop
+import top.ltfan.m3x.backdrop.effects.SamplingLayer
 import top.ltfan.m3x.backdrop.effects.SamplingSource
 import top.ltfan.m3x.backdrop.interaction.ProvideInteractionLighting
 import top.ltfan.m3x.backdrop.internal.nestedRenderEffectsMaterialize
@@ -125,9 +126,6 @@ public fun rememberStackedBackdropLayer(
  */
 internal class BelowBackdrop(private val below: () -> List<BackdropLayerHandle>) : Backdrop {
     fun samplingSource(coordinates: LayoutCoordinates?, epoch: Int): SamplingSource? {
-        // Picture snapshots can miss independent descendant redraws between recordings.
-        // A retained layer graph observes them directly when the platform replays the stack.
-        if (!nestedRenderEffectsMaterialize) return null
         val handles = below()
         val sources = handles.map { handle ->
             handle.layer.samplingSource(coordinates, epoch, stacked = true) ?: return null
@@ -143,7 +141,14 @@ internal class BelowBackdrop(private val below: () -> List<BackdropLayerHandle>)
         )
             return null
         handles.forEach { it.markSampled() }
-        return page.copy(stack = sources.drop(1).map { it.layer })
+        // A replay picture snapshots every layer, while a retained display list follows
+        // changes through its layer references. The page already carries its own revision.
+        return page.copy(
+            stack =
+                sources.drop(1).map { (val layer, val revision) ->
+                    SamplingLayer(layer, if (nestedRenderEffectsMaterialize) 0L else revision)
+                },
+        )
     }
 
     /**

@@ -63,6 +63,7 @@ import top.ltfan.m3x.backdrop.internal.BoundaryGeometryCache
 import top.ltfan.m3x.backdrop.internal.FailureCollector
 import top.ltfan.m3x.backdrop.internal.MipReplay
 import top.ltfan.m3x.backdrop.internal.RecordedMipAtlas
+import top.ltfan.m3x.backdrop.internal.RecordedMipMatte
 import top.ltfan.m3x.backdrop.internal.SourceBoundaryShader
 import top.ltfan.m3x.backdrop.internal.createRuntimeShaderEffect
 import top.ltfan.m3x.backdrop.internal.matchesMipBase
@@ -91,8 +92,14 @@ public fun prepareGlassShaders() {
     GlassPrograms.pagedField.prepare()
     GlassPrograms.pageSearch.prepare()
     GlassPrograms.mergeFields.prepare()
-    GlassPrograms.path.prepare()
-    GlassPrograms.singlePath.prepare()
+    if (nestedRenderEffectsMaterialize) {
+        GlassPrograms.shadowField.prepare()
+        GlassPrograms.path.prepare()
+        GlassPrograms.singlePath.prepare()
+    } else {
+        GlassPrograms.replayPath.prepare()
+        GlassPrograms.replaySinglePath.prepare()
+    }
     GlassPrograms.opticalBake.prepare()
     GlassPrograms.cachedField.prepare()
 }
@@ -450,6 +457,7 @@ private data class MipOpticsPrimitive(
 }
 
 private data class MipOpticsShaderSignature(
+    val separateMatte: Boolean,
     val dual: Boolean,
     val analytic: Boolean,
     val levelCapacity: Int,
@@ -514,7 +522,7 @@ internal class BackdropMipPyramidPool(private val context: () -> GraphicsContext
     fun bind(index: Int, source: SamplingSource?): Boolean {
         val previousWindow = stackWindow
         stackWindow =
-            if (source?.stack != null && nestedRenderEffectsMaterialize) {
+            if (source?.stack != null && (nestedRenderEffectsMaterialize || replay != null)) {
                 val key = reservedLevels.keys.singleOrNull()
                 if (key != null && key.source == index && key.matte != null) planWindow(key, source)
                 else null
@@ -554,7 +562,7 @@ internal class BackdropMipPyramidPool(private val context: () -> GraphicsContext
         )
             return null
         val old =
-            shared[key]?.first?.takeIf {
+            shared[samplingKey(key)]?.first?.takeIf {
                 (val layer, val epoch, val sharedSpan = span, val scale, val stack) ->
                 stack != null &&
                     layer === input.layer &&
@@ -563,7 +571,7 @@ internal class BackdropMipPyramidPool(private val context: () -> GraphicsContext
                     epoch == input.epoch
             }
         val window = samplingWindow(requested, old?.window, step)
-        // Keep the complete pyramid and the full-resolution matte within the layer size limit.
+        // Android packs the matte beside the levels. Replay uses an independent mask.
         val sampled = window.size.sampledSize(key.scale)
         val output = checkNotNull(key.matte).output
         if (max(sampled.width, sampled.height) * 2 + max(output.width, output.height) > 16384)
@@ -648,6 +656,29 @@ internal class BackdropMipPyramidPool(private val context: () -> GraphicsContext
         get() = entries.values.sumOf(BackdropMipPyramid::buildCount)
 
     var replay: MipReplay? = null
+        set(value) {
+            if (field === value) return
+            field = value
+            syncReservations()
+        }
+
+    // The target can change after resolution. Retain the original keys for bitmap rendering.
+    private val replayLevels = mutableMapOf<BackdropMipPyramidKey, MipLevelSpan>()
+    private val activeLevels
+        get() = if (replay == null) reservedLevels else replayLevels
+
+    fun samplingKey(key: BackdropMipPyramidKey): BackdropMipPyramidKey =
+        if (replay == null || key.matte == null) key else key.copy(matte = null)
+
+    private fun syncReservations() {
+        replayLevels.clear()
+        if (replay != null)
+            for ([key, span] in reservedLevels) {
+                val active = samplingKey(key)
+                replayLevels[active] = replayLevels[active]?.union(span) ?: span
+            }
+        prune(activeLevels)
+    }
 
     val hasReservations: Boolean
         get() = reservedLevels.isNotEmpty()
@@ -663,6 +694,7 @@ internal class BackdropMipPyramidPool(private val context: () -> GraphicsContext
     fun reserve(key: BackdropMipPyramidKey, span: MipLevelSpan) {
         val reservations = resolvingLevels ?: reservedLevels
         reservations[key] = reservations[key]?.union(span) ?: span
+        if (resolvingLevels == null) syncReservations()
     }
 
     fun endResolve() {
@@ -670,6 +702,10 @@ internal class BackdropMipPyramidPool(private val context: () -> GraphicsContext
         resolvingLevels = null
         reservedLevels.keys.retainAll(resolving.keys)
         reservedLevels.putAll(resolving)
+        syncReservations()
+    }
+
+    private fun prune(resolving: Map<BackdropMipPyramidKey, MipLevelSpan>) {
         // A stack owns one lease across geometry changes. bind checks the new input and
         // sharedPyramid checks the full source grid before the lease can be sampled again.
         val next = resolving.keys.singleOrNull()
@@ -678,7 +714,7 @@ internal class BackdropMipPyramidPool(private val context: () -> GraphicsContext
             old != null &&
                 next != null &&
                 old != next &&
-                next.matte != null &&
+                (next.matte != null || replay != null) &&
                 old.source == next.source &&
                 shared.getValue(old).first.stack != null
         ) {
@@ -704,7 +740,7 @@ internal class BackdropMipPyramidPool(private val context: () -> GraphicsContext
         storage: IntRect,
         fallbackSpan: MipLevelSpan,
     ): BackdropMipPyramid {
-        val span = reservedLevels[key] ?: fallbackSpan
+        val span = activeLevels[key] ?: fallbackSpan
         val input = directSource
         if (input != null && key.source == directIndex)
             return sharedPyramid(key, source, context, span, input)
@@ -759,6 +795,7 @@ internal class BackdropMipPyramidPool(private val context: () -> GraphicsContext
         entries.values.forEach { failures.run { it.release() } }
         entries.clear()
         reservedLevels.clear()
+        replayLevels.clear()
         resolvingLevels = null
         if (releaseShaders) shaders.clear()
         failures.throwIfFailed()
@@ -926,7 +963,7 @@ internal class BackdropMipPyramid(
         }
         val atlasSize = packedSize()
         val tile = matte?.place(levelRects.atlasSize())
-        val drawMatte: DrawScope.() -> Unit = {
+        fun DrawScope.drawMatte() {
             if (matte != null && tile != null) {
                 matte.draw(
                     this,
@@ -1094,7 +1131,6 @@ internal class BackdropMipPyramid(
                     packedFirstLevel,
                     checkNotNull(replayFilters),
                     atlasSize,
-                    drawMatte,
                 )
             return
         }
@@ -1161,6 +1197,44 @@ internal class BackdropMipPyramid(
     }
 }
 
+/**
+ * Reuse the gap beside the mip levels without growing the backing. The intermediate layer also
+ * holds the input atlas, so its dimensions bound the output. One extra texel per side keeps
+ * bilinear reconstruction inside the tile at the transition to full resolution.
+ */
+internal fun mipInteriorTile(packed: IntSize, matte: IntRect, interior: Size): IntRect? {
+    val width = ceil(interior.width * .25f).toInt() + 2
+    val height = ceil(interior.height * .25f).toInt() + 2
+    if (width > packed.width || height > packed.height) return null
+    return if (matte.left == 0) {
+        if (packed.width + width > matte.right) null
+        else IntRect(IntOffset(packed.width, 0), IntSize(width, height))
+    } else {
+        if (packed.height + height > matte.bottom) null
+        else IntRect(IntOffset(0, packed.height), IntSize(width, height))
+    }
+}
+
+/**
+ * A continuous contour has solid coverage throughout [opaque]. Reuse this part of the
+ * full-resolution mask for both textures, leaving two pixels for filtering and rounding. The
+ * returned offsets are relative to the mask's top left, including its shadow padding.
+ */
+internal fun mipMatteSlot(
+    opaque: Rect,
+    output: IntRect,
+    packed: IntSize,
+    interior: IntSize,
+): IntRect? {
+    val (left, top, right, bottom) = opaque.intersect(output.toRect())
+    val slotLeft = ceil(left).toInt() + 2
+    val slotTop = ceil(top).toInt() + 2
+    val width = packed.width + interior.width
+    val height = max(packed.height, interior.height)
+    if (slotLeft + width + 2 > right || slotTop + height + 2 > bottom) return null
+    return IntRect(IntOffset(slotLeft - output.left, slotTop - output.top), IntSize(width, height))
+}
+
 private class MipOpticsRenderer(
     private val resources: PrimitiveResources,
     private val boundaryCache: BoundaryGeometryCache,
@@ -1181,6 +1255,11 @@ private class MipOpticsRenderer(
     private var boundField: HighlightSdfField? = null
     private var boundPath: BoundaryGeometry? = null
     private var rasterKey: RasterKey? = null
+    private var recordedMatte: RecordedMipMatte? = null
+    private var matteKey: MipMatte? = null
+    private var continuousField: RuntimeShader? = null
+    private var shadowLayer: GraphicsLayer? = null
+    private var interiorLayer: GraphicsLayer? = null
     private var output: GraphicsLayer? = null
     private var previousBelow: Boolean? = null
     private var shaderSignature: MipOpticsShaderSignature? = null
@@ -1220,7 +1299,9 @@ private class MipOpticsRenderer(
                 .geometry
         if (geometry.isEmpty) return
         val requestedSpan = primitive.levelSpan(context)
-        val key = primitive.pyramidKey(context as PrimitiveContext, storage)
+        val request = primitive.pyramidKey(context as PrimitiveContext, storage)
+        val key = resources.mipPyramids?.samplingKey(request) ?: request
+        val replayMatte = request.matte?.takeIf { key.matte == null }
         val pyramid =
             if (requestedSpan.last <= 0 && primitive.finish == null && primitive.scale == 1f) null
             else
@@ -1238,7 +1319,9 @@ private class MipOpticsRenderer(
         val detached = key.matte?.takeIf { pyramid?.grid?.stack != null }
         val packed = pyramid?.packedSize() ?: storage.size
         val tile =
-            detached?.place(packed, previousBelow) ?: pyramid?.matte?.place(levelRects.atlasSize())
+            replayMatte?.let { IntRect(IntOffset.Zero, it.output.size) }
+                ?: detached?.place(packed, previousBelow)
+                ?: pyramid?.matte?.place(levelRects.atlasSize())
         previousBelow = if (detached != null) tile?.left == 0 else null
         val atlasSize =
             if (tile == null) packed
@@ -1269,6 +1352,7 @@ private class MipOpticsRenderer(
                 variant.exclusions != null
         val signature =
             MipOpticsShaderSignature(
+                replayMatte != null,
                 dual,
                 geometry.isAnalytic,
                 levelCapacity,
@@ -1289,6 +1373,8 @@ private class MipOpticsRenderer(
                             key,
                             when {
                                 geometry.isAnalytic -> GlassPrograms.analytic
+                                signature.separateMatte && dual -> GlassPrograms.replayPath
+                                signature.separateMatte -> GlassPrograms.replaySinglePath
                                 dual -> GlassPrograms.path
                                 else -> GlassPrograms.singlePath
                             },
@@ -1305,6 +1391,7 @@ private class MipOpticsRenderer(
                                 edge = edge,
                                 finish = variant,
                                 dual = dual,
+                                separateMatte = signature.separateMatte,
                             ),
                         )
                 next.also {
@@ -1323,45 +1410,6 @@ private class MipOpticsRenderer(
                 signature.finish,
                 context.density,
             )
-        key.matte?.let {
-            // Only a constant blur profile can omit the distance inside the certified region.
-            (val left, val top, val right, val bottom) =
-                if (
-                    resolution.mainBlurAlpha0 == resolution.mainBlurAlpha1 &&
-                        !resolution.chromaticAberration &&
-                        !edge
-                ) {
-                    val highlight = primitive.finish?.highlight
-                    val band =
-                        with(context.density) {
-                            if (highlight == null) 0f
-                            else
-                                highlight.width.toPx() *
-                                    if (highlight.includeDiffuse) 26.15f else 1f
-                        }
-                    val margin =
-                        maxOf(
-                            resolution.innerHeight,
-                            resolution.outerHeight,
-                            band,
-                            context.density.density,
-                        )
-                    geometry.contourFreeBounds.deflate(margin + 1f)
-                } else Rect.Zero
-            shader.setFloatUniform(
-                "glassInterior",
-                left,
-                top,
-                right,
-                bottom,
-            )
-            checkNotNull(tile)
-            shader.setFloatUniform(
-                "matteOrigin",
-                (tile.left - it.output.left).toFloat(),
-                (tile.top - it.output.top).toFloat(),
-            )
-        }
         if (geometry.isAnalytic) {
             sdf?.reset()
             boundField = null
@@ -1400,12 +1448,100 @@ private class MipOpticsRenderer(
                             .also {
                                 field.bind(it, 0, Offset.Zero, null)
                             }
+                continuousField =
+                    if (field == null && geometry.continuousBoundary != null) child else null
                 shader.bindMipPathField("pathField", child)
                 if (dual) shader.bindMipPathField("ringField", child)
                 boundPath = geometry
                 boundField = field
                 rasterKey = null
             }
+        }
+        // A cached distance image may omit the shadow padding. Only the direct continuous
+        // field is defined over the entire offset shadow kernel.
+        val fieldCoverage =
+            nestedRenderEffectsMaterialize &&
+                shared &&
+                detached != null &&
+                geometry.continuousBoundary != null &&
+                continuousField != null &&
+                (detached.radius == null || detached.canReduceShadow)
+        var interiorTile: IntRect? = null
+        var matteSlot: IntRect? = null
+        request.matte?.let {
+            // Only a constant blur profile can omit the distance inside the certified region.
+            (val left, val top, val right, val bottom) =
+                if (
+                    resolution.mainBlurAlpha0 == resolution.mainBlurAlpha1 &&
+                        !resolution.chromaticAberration &&
+                        !edge
+                ) {
+                    val highlight = primitive.finish?.highlight
+                    val band =
+                        with(context.density) {
+                            if (highlight == null) 0f
+                            else
+                                highlight.width.toPx() *
+                                    if (highlight.includeDiffuse) 26.15f else 1f
+                        }
+                    val margin =
+                        maxOf(
+                            resolution.innerHeight,
+                            resolution.outerHeight,
+                            band,
+                            context.density.density,
+                        )
+                    geometry.contourFreeBounds.deflate(margin + 1f)
+                } else Rect.Zero
+            shader.setFloatUniform(
+                "glassInterior",
+                left,
+                top,
+                right,
+                bottom,
+            )
+            checkNotNull(tile)
+            shader.setFloatUniform("interiorTile", 0f, 0f, 0f)
+            // The continuous shape certifies opaque coverage throughout this rectangle.
+            // Keep moving lights at full resolution and reserve six pixels for the guard texels.
+            if (
+                nestedRenderEffectsMaterialize &&
+                    detached != null &&
+                    geometry.continuousBoundary != null &&
+                    shared &&
+                    variant.lights == 0 &&
+                    primitive.scale <= .25f &&
+                    primitive.blurRadius * resolution.mainBlurAlpha0 >= 8f &&
+                    right - left >= 256f &&
+                    bottom - top >= 256f &&
+                    context.requestedBounds.contains(Offset(left - 6f, top - 6f)) &&
+                    context.requestedBounds.contains(Offset(right + 6f, bottom + 6f))
+            ) {
+                val interior = mipInteriorTile(packed, tile, Size(right - left, bottom - top))
+                if (interior != null) {
+                    val slot =
+                        if (!fieldCoverage) null
+                        else
+                            mipMatteSlot(
+                                geometry.contourFreeBounds,
+                                it.output,
+                                packed,
+                                interior.size,
+                            )
+                    matteSlot = slot
+                    interiorTile =
+                        if (slot == null) interior
+                        else IntRect(IntOffset(slot.left + packed.width, slot.top), interior.size)
+                }
+            }
+            val slot = matteSlot
+            shader.setFloatUniform("fieldCoverage", if (fieldCoverage) 1f else 0f)
+            val origin = if (slot == null) tile.topLeft else IntOffset.Zero
+            shader.setFloatUniform(
+                "matteOrigin",
+                (origin.x - it.output.left).toFloat(),
+                (origin.y - it.output.top).toFloat(),
+            )
         }
         val visible = context.requestedBounds.pixelAligned().toIntRect()
         val position =
@@ -1440,20 +1576,23 @@ private class MipOpticsRenderer(
             shader.setIntUniform("edgeTreatment", primitive.edgeTreatment.shaderValue)
         shader.setFloatUniform("atlasFirstLevel", firstLevel.toFloat())
         shader.setFloatUniform("atlasLastLevel", (levelRects.lastIndex).toFloat())
-        for (index in 0 until levelCapacity) {
-            val rect = levelRects.getOrNull(index)?.level
-            if (rect == null) {
-                shader.setFloatUniform("atlasRect$index", 0f, 0f, 0f, 0f)
-            } else {
-                shader.setFloatUniform(
-                    "atlasRect$index",
-                    rect.left.toFloat(),
-                    rect.top.toFloat(),
-                    rect.width.toFloat(),
-                    rect.height.toFloat(),
-                )
+        fun bindLevels(offset: IntOffset) {
+            for (index in 0 until levelCapacity) {
+                val rect = levelRects.getOrNull(index)?.level
+                if (rect == null) {
+                    shader.setFloatUniform("atlasRect$index", 0f, 0f, 0f, 0f)
+                } else {
+                    shader.setFloatUniform(
+                        "atlasRect$index",
+                        (rect.left + offset.x).toFloat(),
+                        (rect.top + offset.y).toFloat(),
+                        rect.width.toFloat(),
+                        rect.height.toFloat(),
+                    )
+                }
             }
         }
+        bindLevels(IntOffset.Zero)
         shader.bindHighlightColorSpace()
         shader.setFloatUniform("pointScale", context.density.density)
         shader.setFloatUniform("lensCenter", context.size.width * .5f, context.size.height * .5f)
@@ -1512,6 +1651,27 @@ private class MipOpticsRenderer(
 
         val origin = Offset(-storage.left.toFloat(), -storage.top.toFloat())
         if (pyramid?.replay != null) {
+            if (replayMatte != null) {
+                if (matteKey != replayMatte) {
+                    val maskTile = checkNotNull(tile)
+                    val outline =
+                        context.shape.createOutline(
+                            context.size,
+                            context.layoutDirection,
+                            context.density,
+                        )
+                    recordedMatte =
+                        pyramid.replay.recordMatte(
+                            context.density,
+                            context.layoutDirection,
+                            maskTile.size,
+                        ) {
+                            replayMatte.draw(this, maskTile, outline, pyramid.replay)
+                        }
+                    matteKey = replayMatte
+                }
+                checkNotNull(recordedMatte).bind(shader)
+            }
             val brush = ShaderBrush(checkNotNull(pyramid.replayAtlas).bind(shader))
             val bounds = context.requestedBounds
             with(scope) {
@@ -1567,21 +1727,73 @@ private class MipOpticsRenderer(
             // The atlas already contains the storage translation and every packed mip level. The
             // effect is rebuilt every frame because a retained effect does not observe later
             // uniform updates on its shader.
+            val interior = interiorTile
+            if (interior != null) {
+                val layer =
+                    interiorLayer ?: resources.createGraphicsLayer().also { interiorLayer = it }
+                // Each effect snapshots the uniforms. Bake the interior first, then let the
+                // full-resolution pass sample it alongside the original atlas and matte.
+                shader.setFloatUniform("interiorTile", 0f, 0f, -1f)
+                layer.renderEffect = createRuntimeShaderEffect(shader, "content")
+                layer.record(context.density, context.layoutDirection, packed) {
+                    drawLayer(checkNotNull(atlasLayer))
+                }
+                shader.setFloatUniform(
+                    "interiorTile",
+                    interior.left.toFloat(),
+                    interior.top.toFloat(),
+                    1f,
+                )
+            }
+            val slot = matteSlot
+            // Only the final pass sees the translated atlas. The interior effect above
+            // captured the original level coordinates.
+            if (slot != null) bindLevels(slot.topLeft)
             outputLayer.renderEffect = createRuntimeShaderEffect(shader, "content")
             outputLayer.topLeft = IntOffset.Zero
+            val inputSize = if (slot == null) atlasSize else checkNotNull(tile).size
             val backing =
-                IntSize(max(visible.width, atlasSize.width), max(visible.height, atlasSize.height))
+                IntSize(max(visible.width, inputSize.width), max(visible.height, inputSize.height))
+            val shadow =
+                if (fieldCoverage && detached.radius != null) {
+                    val layer =
+                        shadowLayer
+                            ?: resources.createGraphicsLayer().also {
+                                shadowLayer = it
+                            }
+                    detached.recordFieldShadow(
+                        context,
+                        layer,
+                        checkNotNull(continuousField),
+                        resources.obtainRuntimeShader("MipShadowField", GlassPrograms.shadowField),
+                    )
+                    layer
+                } else null
             outputLayer.record(context.density, context.layoutDirection, backing) {
-                drawLayer(checkNotNull(atlasLayer))
-                detached?.draw(
-                    this,
-                    checkNotNull(tile),
-                    context.shape.createOutline(
-                        context.size,
-                        context.layoutDirection,
-                        context.density,
-                    ),
-                )
+                if (shadow != null)
+                    checkNotNull(detached).drawFieldShadow(this, shadow, checkNotNull(tile), slot)
+                if (slot == null) drawLayer(checkNotNull(atlasLayer))
+                else
+                    translate(slot.left.toFloat(), slot.top.toFloat()) {
+                        drawLayer(checkNotNull(atlasLayer))
+                    }
+                if (interior != null) {
+                    translate(interior.left.toFloat(), interior.top.toFloat()) {
+                        clipRect(0f, 0f, interior.width.toFloat(), interior.height.toFloat()) {
+                            drawLayer(checkNotNull(interiorLayer))
+                        }
+                    }
+                }
+                if (!fieldCoverage)
+                    detached?.draw(
+                        this,
+                        checkNotNull(tile),
+                        context.shape.createOutline(
+                            context.size,
+                            context.layoutDirection,
+                            context.density,
+                        ),
+                    )
             }
         } else {
             outputLayer.renderEffect = source.runtimeShaderEffect(shader, "content", origin)
@@ -1605,6 +1817,13 @@ private class MipOpticsRenderer(
     override fun refresh() = release()
 
     override fun release() {
+        matteKey = null
+        recordedMatte = null
+        continuousField = null
+        shadowLayer?.let(resources::releaseGraphicsLayer)
+        shadowLayer = null
+        interiorLayer?.let(resources::releaseGraphicsLayer)
+        interiorLayer = null
         output?.let(resources::releaseGraphicsLayer)
         output = null
         previousBelow = null

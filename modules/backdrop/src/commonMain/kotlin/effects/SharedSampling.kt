@@ -63,7 +63,7 @@ internal data class SamplingGrid(
     val replay: MipReplay?,
     val revision: Long,
     val scale: Float = 1f,
-    val stack: List<GraphicsLayer>? = null,
+    val stack: List<SamplingLayer>? = null,
 ) {
     fun covers(other: SamplingGrid): Boolean =
         ((matte == null && scale == 1f) || window == other.window) &&
@@ -78,7 +78,7 @@ internal data class SamplingGrid(
             ) {
                 clipRect(bounds.left, bounds.top, bounds.right, bounds.bottom) {
                     drawLayer(layer)
-                    stack?.forEach { drawLayer(it) }
+                    stack?.forEach { drawLayer(it.layer) }
                 }
             }
         }
@@ -94,6 +94,9 @@ internal data class SamplingGrid(
         else Rect(0f, 0f, window.width.toFloat(), window.height.toFloat())
 }
 
+/** Replay snapshots follow the revision of each layer independently. */
+internal data class SamplingLayer(val layer: GraphicsLayer, val revision: Long)
+
 internal data class SamplingSource(
     val recordings: SharedRecordings<SamplingGrid, BackdropMipPyramid>,
     val layer: GraphicsLayer,
@@ -103,7 +106,7 @@ internal data class SamplingSource(
     val epoch: Int,
     val revision: Long,
     val fraction: Offset = Offset.Zero,
-    val stack: List<GraphicsLayer>? = null,
+    val stack: List<SamplingLayer>? = null,
 )
 
 /** Fractional translation, rotation and perspective require reconstruction before filtering. */

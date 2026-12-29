@@ -47,6 +47,29 @@ private object SkiaMipReplay : MipReplay {
             recorder.finishRecordingAsPicture()
         }
 
+    private val shadowShader by lazy { RuntimeEffect.makeForShader(MipReplayShadowShader) }
+
+    override fun drawShadow(target: ComposeCanvas, size: IntSize, draw: (ComposeCanvas) -> Unit) {
+        // Sampling inside a runtime effect keeps the picture at its recorded resolution.
+        // A canvas scale would also enlarge the rasterization requested by the picture shader.
+        picture((size.width + 3) / 4, (size.height + 3) / 4) { canvas ->
+                canvas.scale(.25f, .25f)
+                draw(canvas.asComposeCanvas())
+            }
+            .use { mask ->
+                RuntimeShaderBuilder(shadowShader).use { builder ->
+                    mask.sampler(FilterMode.LINEAR).use { builder.child("mask", it) }
+                    Paint().use { paint ->
+                        builder.makeShader().use { paint.shader = it }
+                        target.skiaCanvas.drawRect(
+                            Rect.makeWH(size.width.toFloat(), size.height.toFloat()),
+                            paint,
+                        )
+                    }
+                }
+            }
+    }
+
     private val joinShader by lazy { RuntimeEffect.makeForShader(MipReplayJoinShader) }
 
     private fun Picture.sampler(
@@ -83,6 +106,21 @@ private object SkiaMipReplay : MipReplay {
         }
     }
 
+    override fun recordMatte(
+        density: Density,
+        direction: LayoutDirection,
+        size: IntSize,
+        draw: DrawScope.() -> Unit,
+    ): RecordedMipMatte {
+        val mask =
+            picture(size.width, size.height) { canvas ->
+                    CanvasDrawScope()
+                        .draw(density, direction, canvas.asComposeCanvas(), size.toSize(), draw)
+                }
+                .use { it.sampler(FilterMode.LINEAR) }
+        return RecordedMipMatte { it.asSkikoRuntimeShader().child("coverageMask", mask) }
+    }
+
     override fun record(
         base: GraphicsLayer,
         density: Density,
@@ -92,18 +130,9 @@ private object SkiaMipReplay : MipReplay {
         firstLevel: Int,
         filters: List<RuntimeShader>,
         atlasSize: IntSize,
-        drawMatte: DrawScope.() -> Unit,
     ): RecordedMipAtlas {
         val atlasShader =
             picture(atlasSize.width, atlasSize.height) { atlas ->
-                    CanvasDrawScope()
-                        .draw(
-                            density,
-                            direction,
-                            atlas.asComposeCanvas(),
-                            atlasSize.toSize(),
-                            drawMatte,
-                        )
                     fun pack(tile: MipTile, image: Picture) {
                         (val left, val top, val right, val bottom) = tile.bounds
                         atlas.save()

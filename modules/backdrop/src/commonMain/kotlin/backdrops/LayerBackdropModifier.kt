@@ -1,5 +1,6 @@
 package top.ltfan.m3x.backdrop.backdrops
 
+import androidx.compose.runtime.CancellationHandle
 import androidx.compose.runtime.snapshots.ObserverHandle
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
@@ -13,6 +14,7 @@ import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.InspectorInfo
+import top.ltfan.m3x.backdrop.captureReads
 import top.ltfan.m3x.backdrop.internal.nestedRenderEffectsMaterialize
 import top.ltfan.m3x.backdrop.internal.recordLayer
 
@@ -60,14 +62,17 @@ private class LayerBackdropNode(initialBackdrop: LayerBackdrop) :
     var backdrop = initialBackdrop
         set(value) {
             field = value
-            layoutPending = false
+            reads = captureReads()
+            revisionPending = false
             publishContent = true
         }
 
+    private var reads = captureReads()
     private var publishContent = true
     private var stateObserver: ObserverHandle? = null
 
-    private var layoutPending = false
+    private var pendingFrame: CancellationHandle? = null
+    private var revisionPending = false
     private var layoutHandle: RegistrationHandle? = null
 
     override fun onAttach() {
@@ -76,30 +81,53 @@ private class LayerBackdropNode(initialBackdrop: LayerBackdrop) :
             // Invalidate cached samples before the same frame's consumers start drawing.
             layoutHandle =
                 registerOnGlobalLayoutListener(0, 0) {
-                    if (!layoutPending) backdrop.publishInvalidation()
-                    layoutPending = true
+                    if (!revisionPending) backdrop.publishInvalidation()
+                    revisionPending = true
                     invalidateDraw()
                 }
         }
         stateObserver = Snapshot.registerApplyObserver { changed, _ ->
             if (changed.any { !BackdropRevisionStates.contains(it) }) {
                 publishContent = true
+                val dependencies = reads
+                if (backdrop.sampled) {
+                    // Composition and layer properties can change pixels without a draw read.
+                    // Queue the producer before its consumers, after recomposition has applied.
+                    if (pendingFrame == null) {
+                        pendingFrame =
+                            backdrop.frameContext?.scheduleFrameEndCallback {
+                                pendingFrame = null
+                                if (isAttached && backdrop.sampled && publishContent) {
+                                    invalidateDraw()
+                                    if (!revisionPending) backdrop.invalidateSampling()
+                                    revisionPending = true
+                                }
+                            }
+                    }
+                } else if (
+                    dependencies != null &&
+                        changed.any { it in dependencies && !BackdropRevisionStates.contains(it) }
+                ) {
+                    backdrop.publishInvalidation()
+                }
             }
         }
     }
 
     override fun ContentDrawScope.draw() {
-        drawContent()
+        val dependencies = reads
+        if (dependencies == null) drawContent()
+        else Snapshot.observe(dependencies.onRead) { drawContent() }
         recordLayer(backdrop.recordingLayer) { backdrop.onDraw(this@draw) }
         backdrop.finishRecording()
-        if (!publishContent && !layoutPending) return
+        if (!publishContent && !revisionPending) return
         val recorded = backdrop.graphicsLayer.size
         val bounds = Rect(0f, 0f, recorded.width.toFloat(), recorded.height.toFloat())
         if (backdrop.sourceBounds != bounds) backdrop.sourceBounds = bounds
         publishContent = false
-        // A layout notification already published this recording's revision.
-        if (!layoutPending) backdrop.publishRecording()
-        layoutPending = false
+        // A second notification would queue the consumer ahead of the next capture.
+        if (!revisionPending) backdrop.publishRecording()
+        revisionPending = false
     }
 
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
@@ -113,7 +141,9 @@ private class LayerBackdropNode(initialBackdrop: LayerBackdrop) :
     override fun onDetach() {
         layoutHandle?.unregister()
         layoutHandle = null
-        layoutPending = false
+        revisionPending = false
+        pendingFrame?.cancel()
+        pendingFrame = null
         stateObserver?.dispose()
         stateObserver = null
         publishContent = true

@@ -14,3 +14,13 @@ internal const val MipReplayJoinShader =
     }
     """
         .trimIndent()
+
+@Language("AGSL")
+internal const val MipReplayShadowShader =
+    """
+    uniform shader mask;
+    half4 main(float2 p) {
+      return mask.eval(p * .25);
+    }
+    """
+        .trimIndent()

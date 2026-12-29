@@ -10,6 +10,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import top.ltfan.m3x.backdrop.effects.GlassPrograms
 import top.ltfan.m3x.backdrop.effects.bindMipPathField
 import top.ltfan.m3x.backdrop.effects.buildMipPathField
 import top.ltfan.m3x.backdrop.internal.BoundaryGeometry
@@ -21,6 +22,28 @@ import top.ltfan.m3x.capsule.continuities.G2ContinuityProfile
 import top.ltfan.m3x.compose.shape.ContinuousBoundary
 
 internal class ContinuousPathFieldTest {
+    @Test
+    fun shadowFieldUsesOffsetAndReducedPixelCenters() {
+        initializeTestGraphics()
+        val contour =
+            requireNotNull(
+                G2Continuity().createRoundedRectangleContour(Size(101f, 81f), 30f, 11f, 23f, 0f),
+            )
+        val cache = RuntimeShaderCacheImpl()
+        val child = buildMipPathField(BoundaryGeometry(contour), cache::obtainRuntimeShader)
+        val mask = GlassPrograms.shadowField.create()
+        mask.bindMipPathField("field", child)
+        mask.setFloatUniform("shift", -11.25f, -13.5f)
+        val pixels = renderTestShader(mask, 65, 55, premultiplied = true)
+        val reference = BoundaryGeometry(contour, .005f)
+        for (y in 0 until 55) for (x in 0 until 65) {
+            val point = Offset(2 * x + 1f - 11.25f, 2 * y + 1f - 13.5f)
+            val distance = reference.nearestBoundary(point).signedDistance
+            val coverage = (.5f - distance * .5f).coerceIn(0f, 1f)
+            assertEquals(coverage, pixels[(y * 65 + x) * 4 + 3], .05f, "$point")
+        }
+    }
+
     @Test
     fun physicalCornersAndProfileControlDispatch() {
         initializeTestGraphics()

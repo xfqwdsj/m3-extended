@@ -7,6 +7,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import top.ltfan.m3x.backdrop.BackdropEffectScope
@@ -116,7 +118,17 @@ public object BackdropMaterialRenderer : MaterialSurfaceRenderer {
                     shape,
                     exportedBackdrop = (exportedLayer as BackdropMaterialLayer?)?.handle?.layer,
                     interactionSource = interactionSource,
+                    layerBlock =
+                        if (appearance.fusedOpticsEligible && appearance.material.render == null)
+                            MaterialSurfaceLayerBlock
+                        else null,
                 )
         }
     }
+}
+
+// The built-in material composites its prepared background with SrcOver. Compose can
+// isolate group opacity and effects on demand instead of copying the entire padded panel.
+private val MaterialSurfaceLayerBlock: GraphicsLayerScope.() -> Unit = {
+    compositingStrategy = CompositingStrategy.Auto
 }
