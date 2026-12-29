@@ -145,12 +145,13 @@ internal class MipPathFieldTest {
             // Integer edges put every texel center at least half a pixel from the contour.
             // Such distances must survive backends that flush F16 subnormals to zero.
             if (i % 4 == 0) assertTrue(abs(cpu) >= 1f / 16384f, "Distance at channel $i: $cpu")
-            assertEquals(
-                cpu,
-                gpuSource[i],
-                if (i % 4 == 0) .01f / layout.range else .001f,
-                "bake $i",
-            )
+            // CPU and shader rounding can land on adjacent F16 distances.
+            val tolerance =
+                if (i % 4 == 0) {
+                    val f16Ulp = abs(testHalfToFloat(bits + 1) - cpu)
+                    maxOf(.01f / layout.range, f16Ulp)
+                } else .001f
+            assertEquals(cpu, gpuSource[i], tolerance, "bake $i")
         }
     }
 
