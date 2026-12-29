@@ -14,6 +14,7 @@ import androidx.annotation.RequiresApi
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect as ComposeRect
 import androidx.compose.ui.graphics.RenderEffect
+import androidx.core.graphics.createBitmap
 import java.nio.ByteBuffer
 import java.time.Duration
 import java.util.concurrent.Executor
@@ -42,8 +43,7 @@ internal actual fun uploadOpticalSdf(
     pixels: ByteArray,
 ): HighlightSdfField =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        val bitmap =
-            Bitmap.createBitmap(layout.size.width, layout.size.height, Bitmap.Config.RGBA_F16)
+        val bitmap = createBitmap(layout.size.width, layout.size.height, Bitmap.Config.RGBA_F16)
         bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(pixels))
         bitmapField(layout, bitmap)
     } else {

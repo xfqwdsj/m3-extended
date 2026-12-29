@@ -1,5 +1,4 @@
 import groovy.json.JsonOutput
-import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
@@ -18,7 +17,6 @@ kotlin {
         browser()
         binaries.executable()
     }
-    @OptIn(ExperimentalWasmDsl::class)
     wasmJs {
         browser()
         binaries.executable()

@@ -127,10 +127,7 @@ private fun readWindowPresentation(view: View): WindowPresentation {
         return WindowPresentation.Unknown
     }
     val activity = view.context.findActivity()
-    if (
-        (Build.VERSION.SDK_INT >= 24 && activity?.isInMultiWindowMode == true) ||
-            (Build.VERSION.SDK_INT >= 26 && activity?.isInPictureInPictureMode == true)
-    ) {
+    if (activity?.isInMultiWindowMode == true || activity?.isInPictureInPictureMode == true) {
         return WindowPresentation.Windowed
     }
     val display = view.display ?: return WindowPresentation.Unknown

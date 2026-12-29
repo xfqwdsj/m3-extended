@@ -1,7 +1,6 @@
 import com.vanniktech.maven.publish.JavadocJar
 import com.vanniktech.maven.publish.KotlinMultiplatform
 import org.jetbrains.dokka.gradle.engine.parameters.VisibilityModifier
-import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask
 
@@ -46,7 +45,7 @@ kotlin {
                 instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
                 managedDevices { androidTestDevice.configure(this) }
             }
-        minSdk = 21
+        minSdk = 24
         compilations.configureEach {
             compileTaskProvider.configure {
                 compilerOptions {
@@ -62,7 +61,6 @@ kotlin {
         browser()
         binaries.executable()
     }
-    @OptIn(ExperimentalWasmDsl::class)
     wasmJs {
         browser()
         binaries.executable()
@@ -82,6 +80,12 @@ kotlin {
                 implementation(libs.annotations)
                 api(libs.dslUtilities)
                 api(libs.ltmath)
+            }
+        }
+
+        getByName("androidMain") {
+            dependencies {
+                implementation(libs.androidx.core.ktx)
             }
         }
 

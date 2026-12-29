@@ -5,6 +5,7 @@
 An extended Material 3 Expressive design system for Compose Multiplatform. M3X coordinates appearance
 and interaction through shared design contracts, with reusable infrastructure for application UI.
 Its resource and AndroidX DataStore layers can also be used independently of Material UI.
+Android applications using M3X require API 24 or later.
 
 ## Agent setup
 
