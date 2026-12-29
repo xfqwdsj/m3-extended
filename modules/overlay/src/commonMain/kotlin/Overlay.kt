@@ -286,8 +286,8 @@ public val LocalOverlayAnimatedVisibilityScope:
  *
  * To include a captured page in the automatic backdrop stack, provide its handle with
  * `BackdropHost` outside this host. Apply `captureBackdrop` only to the page source content inside
- * [content], with glass surfaces outside that capture node. This host then captures and links its
- * overlay entries in their drawing order, regardless of how many entries are open. Without a page
+ * [content], with glass surfaces outside that capture node. The Backdrop adapter captures the
+ * completed page including those surfaces and links the entries in drawing order. Without a page
  * handle, the internal stack remains but no empty-source handle is provided to built-in surfaces;
  * they use their tint fallback.
  *
@@ -319,8 +319,11 @@ public fun OverlayHost(
                 // entry under another one exists before the layer above it is built.
                 val decoration = LocalOverlayHostDecoration.current
                 val decorations =
-                    decoration.layers(
+                    decoration.decorate(
                         entries.map { OverlayLayerInfo(it, it.frontOrder, it.isModal) },
+                        entries.any {
+                            it.acceptsInput || it.visibilityTransition?.isPresent?.invoke() == true
+                        },
                     )
                 // Entries are composed and measured before the page content. A shared animation
                 // reads the leaving element's bounds before the arriving element writes its bounds.
@@ -330,7 +333,8 @@ public fun OverlayHost(
                 // that were already open.
                 entries.forEach { entry ->
                     key(entry) {
-                        val layerDecoration = decorations[entry] ?: OverlayLayerDecoration.None
+                        val layerDecoration =
+                            decorations.layers[entry] ?: OverlayLayerDecoration.None
                         val capture = layerDecoration.modifier
                         val inputActive = entry.acceptsInput
                         val blocked =
@@ -378,7 +382,7 @@ public fun OverlayHost(
                         awaitPointerEventScope { while (true) awaitPointerEvent() }
                     },
                 )
-                Box(Modifier.overlayBlocked(modalActive)) {
+                Box(decorations.pageModifier.overlayBlocked(modalActive)) {
                     content()
                 }
                 // One handler routes back gestures for the whole host. Overlays receive them before

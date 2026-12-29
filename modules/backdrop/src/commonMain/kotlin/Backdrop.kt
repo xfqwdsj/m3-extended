@@ -41,12 +41,25 @@ internal constructor(
     private val sampled: Backdrop = layer,
     private val sampleSource: Backdrop = layer,
     private val state: StackState? = null,
+    private val pageSource: BackdropLayerHandle? = null,
 ) {
     /**
      * What the backdrop surfaces of this layer sample: the layer itself, or the layers under it.
      */
     public val backdrop: Backdrop
         get() = sampled
+
+    // Resolve after placement so an overlay opened in the first frame sees the right source.
+    internal fun stackSource(): BackdropLayerHandle {
+        val source = pageSource ?: return this
+        val page = layer.layerCoordinates?.takeIf { it.isAttached } ?: return source
+        var node = source.layer.layerCoordinates?.takeIf { it.isAttached }
+        while (node != null) {
+            if (node === page) return this
+            node = node.parentCoordinates
+        }
+        return source
+    }
 
     /** What a layer above samples from this layer: the pixels of this layer. */
     internal val exported: Backdrop
@@ -127,10 +140,12 @@ public fun rememberStackedBackdropLayer(
 internal class BelowBackdrop(private val below: () -> List<BackdropLayerHandle>) : Backdrop {
     fun samplingSource(coordinates: LayoutCoordinates?, epoch: Int): SamplingSource? {
         val handles = below()
-        val sources = handles.map { handle ->
-            handle.layer.samplingSource(coordinates, epoch, stacked = true) ?: return null
+        val base = handles.firstOrNull()?.stackSource() ?: return null
+        val sources = handles.mapIndexed { index, handle ->
+            val source = if (index == 0) base else handle
+            source.layer.samplingSource(coordinates, epoch, stacked = true) ?: return null
         }
-        val page = sources.firstOrNull() ?: return null
+        val page = sources.first()
         if (
             sources.any { (val bounds, val offset, val mode, val fraction) ->
                 mode != TileMode.Clamp ||
@@ -140,7 +155,8 @@ internal class BelowBackdrop(private val below: () -> List<BackdropLayerHandle>)
             }
         )
             return null
-        handles.forEach { it.markSampled() }
+        base.markSampled()
+        for (index in 1 until handles.size) handles[index].markSampled()
         // A replay picture snapshots every layer, while a retained display list follows
         // changes through its layer references. The page already carries its own revision.
         return page.copy(
@@ -163,8 +179,9 @@ internal class BelowBackdrop(private val below: () -> List<BackdropLayerHandle>)
         coordinates: LayoutCoordinates?,
         layerBlock: (GraphicsLayerScope.() -> Unit)?,
     ) {
-        below().forEach { handle ->
-            with(handle.exported) { drawBackdrop(density, coordinates, layerBlock) }
+        below().forEachIndexed { index, handle ->
+            val source = if (index == 0) handle.stackSource() else handle
+            with(source.exported) { drawBackdrop(density, coordinates, layerBlock) }
         }
     }
 }
@@ -213,6 +230,19 @@ public fun rememberBackdropLayer(
     }
     val layer = rememberLayerBackdrop(tileMode = tileMode, onDraw = onDraw)
     return remember(layer) { BackdropLayerHandle(layer) }
+}
+
+/**
+ * Records the complete page below hosted overlays. When [source] is captured inside the page,
+ * higher layers sample the completed page including sibling surfaces. A source captured outside the
+ * page remains the explicit input. Apply [captureBackdrop] to the page slot and pass this handle as
+ * the first layer below the overlays in [rememberStackedBackdropLayer].
+ */
+@Composable
+public fun rememberOverlayPageBackdrop(source: BackdropLayerHandle): BackdropLayerHandle {
+    val layer =
+        rememberLayerBackdrop(tileMode = source.layer.tileMode, onDraw = source.layer.onDraw)
+    return remember(layer, source) { BackdropLayerHandle(layer, pageSource = source) }
 }
 
 /**

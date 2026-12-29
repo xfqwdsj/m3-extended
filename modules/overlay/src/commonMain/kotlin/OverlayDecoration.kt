@@ -31,9 +31,22 @@ public interface OverlayLayerDecoration {
     }
 }
 
+/** Decorations for the page below the stack and the individual hosted entries. */
+public class OverlayStackDecoration(
+    public val layers: Map<Any, OverlayLayerDecoration> = emptyMap(),
+    public val pageModifier: Modifier = Modifier,
+)
+
 /** Builds renderer connections for the complete drawing stack before entries are composed. */
 public fun interface OverlayHostDecoration {
     @Composable public fun layers(entries: List<OverlayLayerInfo>): Map<Any, OverlayLayerDecoration>
+
+    /** Connects the page to entries while any panel is entering, visible or exiting. */
+    @Composable
+    public fun decorate(
+        entries: List<OverlayLayerInfo>,
+        hasVisibleLayers: Boolean,
+    ): OverlayStackDecoration = OverlayStackDecoration(layers(entries))
 }
 
 /** Renderer integration selected by the application around its single overlay host. */

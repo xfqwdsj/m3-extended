@@ -156,8 +156,8 @@ See [theme composition](docs/design-system/theme.md) for inheritance and scoped 
 
 Choose a page subtree to supply pixels for Backdrop surfaces. Create a page handle and provide it
 with `BackdropHost` outside `OverlayHost`. Capture the page background and ordinary content.
-Glass surfaces sample that capture as siblings. The Backdrop overlay adapter links the overlay
-layers in draw order.
+Glass surfaces sample that capture as siblings. Hosted overlays sample the completed page,
+including these surfaces, and lower overlay layers in draw order.
 
 Inside an existing `MaterialTheme`, use `ProvideM3xMaterialRendering` to install the renderer
 adapters. `M3xMaterialTheme` already installs these adapters. The page below captures a background,

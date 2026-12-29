@@ -5,17 +5,20 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.DropdownMenuPopupPositionProvider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -26,6 +29,9 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
@@ -52,8 +58,68 @@ import top.ltfan.m3x.material.backdrop.theme.ProvideBackdropMaterial
 import top.ltfan.m3x.material.bundle.M3xMaterialTheme
 import top.ltfan.m3x.material.bundle.ProvideM3xMaterialRendering
 import top.ltfan.m3x.material.item
+import top.ltfan.m3x.material.overlay.OverlayMenu
+import top.ltfan.m3x.overlay.OverlayHost
+import top.ltfan.m3x.overlay.OverlayHostState
 
 class FloatingBottomBarRenderingTest {
+    @Test
+    fun liquidMenuSamplesTheBarOutsideThePageSource() = runComposeUiTest {
+        val tint = mutableStateOf(Color.Red)
+        val position =
+            object : DropdownMenuPopupPositionProvider {
+                override val transformOrigin = TransformOrigin.Center
+
+                override fun calculatePosition(
+                    anchorBounds: IntRect,
+                    windowSize: IntSize,
+                    layoutDirection: LayoutDirection,
+                    popupContentSize: IntSize,
+                ) =
+                    IntOffset(
+                        anchorBounds.left + (anchorBounds.width - popupContentSize.width) / 2,
+                        anchorBounds.top + (anchorBounds.height - popupContentSize.height) / 2,
+                    )
+            }
+        setContent {
+            M3xMaterialTheme(backdrop = BackdropPresets.liquidGlass()) {
+                val page = rememberBackdropLayer()
+                BackdropHost(page) {
+                    OverlayHost(remember { OverlayHostState() }) {
+                        Box(
+                            Modifier.size(320.dp, 240.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                Modifier.fillMaxSize().captureBackdrop(page).background(Color.Blue),
+                            ) {
+                                OverlayMenu(
+                                    expanded = { true },
+                                    onDismissRequest = {},
+                                    popupPositionProvider = position,
+                                ) {
+                                    Box(Modifier.size(140.dp, 64.dp).testTag("menu"))
+                                }
+                            }
+                            FloatingBottomBar(selectedTabIndex = -1, onTabSelected = {}) {
+                                item { Box(Modifier.size(140.dp, 52.dp).background(tint.value)) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        fun center(): Color {
+            val image = onNodeWithTag("menu").captureToImage()
+            return image.toPixelMap()[image.width / 2, image.height / 2]
+        }
+        val red = center()
+        runOnIdle { tint.value = Color.Green }
+        waitForIdle()
+        val green = center()
+        assertTrue(red.red - green.red > .2f && green.green - red.green > .2f, "$red -> $green")
+    }
+
     @Test
     fun selectedIndicatorSamplesTheBarsStyledBlur() = runComposeUiTest {
         setContent {
@@ -327,19 +393,20 @@ class FloatingBottomBarRenderingTest {
             val settledRetarget = indicator()
             assertRelativeNoJump(settled, settledRetarget, "zero-time settled retarget to tab 1")
             mainClock.advanceTimeBy(1500)
-            val finalAtTab1 = indicator()
+            (val finalRawCenter = rawCenter, val finalAnchorCenter = anchorCenter) = indicator()
             assertTrue(
-                abs(finalAtTab1.rawCenter - center(1).x) < 3f,
-                "$direction/mouse=$mouse final raw=${finalAtTab1.rawCenter}, " +
-                    "anchor=${finalAtTab1.anchorCenter}, target=${center(1).x}",
+                abs(finalRawCenter - center(1).x) < 3f,
+                "$direction/mouse=$mouse final raw=$finalRawCenter, " +
+                    "anchor=$finalAnchorCenter, target=${center(1).x}",
             )
             if (mouse) bar.performMouseInput { release() } else bar.performTouchInput { up() }
             mainClock.advanceTimeBy(1500)
-            val released = indicator()
+            (val releasedRawCenter = rawCenter, val releasedAnchorCenter = anchorCenter) =
+                indicator()
             assertTrue(
-                abs(released.rawCenter - center(1).x) < 3f,
-                "$direction/mouse=$mouse released raw=${released.rawCenter}, " +
-                    "anchor=${released.anchorCenter}, target=${center(1).x}",
+                abs(releasedRawCenter - center(1).x) < 3f,
+                "$direction/mouse=$mouse released raw=$releasedRawCenter, " +
+                    "anchor=$releasedAnchorCenter, target=${center(1).x}",
             )
         }
 

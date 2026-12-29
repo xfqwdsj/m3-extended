@@ -38,10 +38,12 @@ Appearance policy: [material contracts](design-system/materials.md).
 
 The Backdrop adapter links the entries supplied by `OverlayHost` in draw order. `M3xMaterialTheme`
 and `ProvideM3xMaterialRendering` install the adapter. For an independent overlay composition,
-install it with `ProvideBackdropOverlay` from `overlay-backdrop`. Each entry samples the page and
-lower entries, then exports its captured pixels for higher surfaces. Each lower layer contributes
-once at each stack level. Recording starts when a layer exists, so a newly opened surface can
-sample the current frame below it.
+install it with `ProvideBackdropOverlay` from `overlay-backdrop`. Page surfaces sample the explicit
+`captureBackdrop` subtree. While an entry is entering, visible or exiting, the adapter captures
+the completed page inside `OverlayHost`, including sibling surfaces such as app bars. A source
+inside the page supplies its background and tile mode to this capture. A source captured outside
+the host remains the explicit input instead. Each entry samples the selected base and the entries
+below it once, then exports its own captured pixels for higher surfaces.
 
 The adapter maintains the stack when the page source is absent and supplies a null source to
 built-in surfaces, which use their fallback. Hosted overlays join the stack through host registration.

@@ -1,5 +1,8 @@
 package top.ltfan.m3x.material
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -18,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import top.ltfan.m3x.backdrop.BackdropHost
 import top.ltfan.m3x.backdrop.LocalBackdrop
@@ -103,5 +107,92 @@ class BackdropStackOverlayRenderingTest {
                 "The overlay above samples the layer under it in frame $frame: $pixel",
             )
         }
+    }
+
+    @Test
+    fun overlaySamplesPageSiblingsOnce() = runComposeUiTest {
+        var tint by mutableStateOf(Color.Red)
+        var visible by mutableStateOf(false)
+        setContent {
+            ProvideM3xMaterialRendering {
+                MaterialTheme {
+                    val page = rememberBackdropLayer()
+                    BackdropHost(page) {
+                        OverlayHost(remember { OverlayHostState() }) {
+                            Box(Modifier.size(120.dp).testTag("root")) {
+                                Box(
+                                    Modifier.fillMaxSize()
+                                        .captureBackdrop(page)
+                                        .background(Color.Blue),
+                                )
+                                Box(Modifier.size(80.dp).background(tint.copy(alpha = .5f)))
+                                MaterialOverlay(
+                                    remember { OverlayHandle() },
+                                    modal = false,
+                                    visible = { visible },
+                                ) {
+                                    Box(
+                                        Modifier.size(120.dp)
+                                            .backdropSurface(
+                                                shape = RectangleShape,
+                                                render = { source() },
+                                            ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        fun pixel() = onNodeWithTag("root").captureToImage().toPixelMap()[32, 32]
+        val before = pixel()
+        assertTrue(before.red > .45f && before.blue > .45f)
+        runOnIdle { visible = true }
+        waitForIdle()
+        assertEquals(before, pixel())
+        runOnIdle { tint = Color.Green }
+        waitForIdle()
+        val after = pixel()
+        assertTrue(after.green > .45f && after.blue > .45f, "$after")
+    }
+
+    @Test
+    fun overlayKeepsTheSuppliedBackgroundBehindTransparentPageContent() = runComposeUiTest {
+        var background by mutableStateOf(Color.Magenta)
+        var visible by mutableStateOf(true)
+        setContent {
+            ProvideM3xMaterialRendering {
+                val page = rememberBackdropLayer(background)
+                BackdropHost(page) {
+                    OverlayHost(remember { OverlayHostState() }) {
+                        Box(Modifier.size(100.dp).captureBackdrop(page).testTag("root"))
+                        MaterialOverlay(
+                            remember { OverlayHandle() },
+                            modal = false,
+                            visible = { visible },
+                            exit = fadeOut(tween(500)),
+                        ) {
+                            Box(
+                                Modifier.size(100.dp)
+                                    .backdropSurface(shape = RectangleShape, render = { source() }),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        fun pixel() = onNodeWithTag("root").captureToImage().toPixelMap()[40, 40]
+        assertEquals(Color.Magenta, pixel())
+        runOnIdle { background = Color.Green }
+        waitForIdle()
+        assertEquals(Color.Green, pixel())
+        mainClock.autoAdvance = false
+        visible = false
+        mainClock.advanceTimeBy(100)
+        val exiting = pixel()
+        assertTrue(exiting.green > .9f && exiting.alpha in 0.1f..0.99f, "$exiting")
+        mainClock.advanceTimeBy(600)
+        assertEquals(0f, pixel().alpha)
     }
 }
