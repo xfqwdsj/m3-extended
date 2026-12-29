@@ -24,8 +24,13 @@ class DemoColorContrastTest {
                     colorful.onSurface to colorful.surface,
                     colorful.onSurfaceVariant to colorful.surfaceVariant,
                     colorful.onBackground to colorful.background,
+                    colorful.inverseOnSurface to colorful.inverseSurface,
+                    colorful.inversePrimary to colorful.inverseSurface,
+                    colorful.onPrimaryFixedVariant to colorful.primaryFixed,
+                    colorful.onSecondaryFixedVariant to colorful.secondaryFixed,
+                    colorful.onTertiaryFixedVariant to colorful.tertiaryFixed,
                 )
-            for ((foreground, background) in pairs) {
+            for ([foreground, background] in pairs) {
                 assertTrue(
                     contrast(foreground, background) >= 4.5f,
                     "Role contrast: $foreground / $background",

@@ -20,7 +20,6 @@ import top.ltfan.m3x.demo.generated.resources.demo_preferred_range
 import top.ltfan.m3x.demo.generated.resources.demo_profile_name
 import top.ltfan.m3x.demo.generated.resources.demo_quiet
 import top.ltfan.m3x.demo.generated.resources.demo_retry_count
-import top.ltfan.m3x.demo.generated.resources.demo_settings_editor_scope_description
 import top.ltfan.m3x.demo.generated.resources.demo_sync
 import top.ltfan.m3x.demo.generated.resources.demo_visible_rows
 import top.ltfan.m3x.resource.Resource
@@ -128,8 +127,6 @@ object RowsBounds : RangeBasedNumberInfo<Int> {
 
 object GeneralResources : SettingsResources {
     override val label: Resource<String> = demoResource(MR.strings.demo_general)
-    override val description: Resource<String?> =
-        demoResource(MR.strings.demo_settings_editor_scope_description)
 }
 
 object DisplayResources : SettingsResources {

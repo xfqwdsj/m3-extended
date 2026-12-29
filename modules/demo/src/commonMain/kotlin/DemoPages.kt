@@ -53,7 +53,9 @@ import top.ltfan.m3x.backdrop.rememberBackdropLayer
 import top.ltfan.m3x.compose.animation.AnimatedVisibilityWithBlur
 import top.ltfan.m3x.compose.animation.core.withDefaultVisibilityThreshold
 import top.ltfan.m3x.compose.foundation.GroupedLazyColumn
+import top.ltfan.m3x.compose.foundation.GroupedLazyListState
 import top.ltfan.m3x.compose.foundation.item
+import top.ltfan.m3x.compose.foundation.rememberGroupedLazyListState
 import top.ltfan.m3x.compose.ui.layout.CornerRadii
 import top.ltfan.m3x.datastore.MutableStore
 import top.ltfan.m3x.demo.generated.resources.MR
@@ -175,12 +177,13 @@ private fun cornerRadiiText(
     )
 
 @Composable
-internal fun ComponentsPage() {
+internal fun ComponentsPage(listState: GroupedLazyListState = rememberGroupedLazyListState()) {
     var count by remember { mutableIntStateOf(0) }
     var visible by remember { mutableStateOf(true) }
     DemoPageHost {
         GroupedLazyColumn(
             Modifier.fillMaxSize(),
+            state = listState,
             contentPadding = DemoContentPadding,
             groupArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -315,7 +318,7 @@ internal fun ComponentsPage() {
                                     shrinkVertically(
                                         animationSpec =
                                             MaterialTheme.motionScheme
-                                                .fastSpatialSpec<IntSize>()
+                                                .fastEffectsSpec<IntSize>()
                                                 .withDefaultVisibilityThreshold(
                                                     IntSize.VisibilityThreshold,
                                                 ),
@@ -349,7 +352,10 @@ internal fun ComponentsPage() {
                                 shape = MaterialTheme.extended.shapes.full,
                                 role = role,
                             ) {
-                                TextButton(onClick = { count++ }) {
+                                TextButton(
+                                    onClick = { count++ },
+                                    modifier = Modifier.height(48.dp),
+                                ) {
                                     Text(
                                         if (role == MaterialSurfaceRole.Control)
                                             demoText(MR.strings.demo_control)
@@ -452,7 +458,7 @@ internal fun GlassPreview(
 }
 
 @Composable
-internal fun OverlaysPage() {
+internal fun OverlaysPage(listState: GroupedLazyListState = rememberGroupedLazyListState()) {
     var dialog by remember { mutableStateOf(false) }
     var alert by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf(false) }
@@ -467,6 +473,7 @@ internal fun OverlaysPage() {
     DemoPageHost {
         GroupedLazyColumn(
             Modifier.fillMaxSize(),
+            state = listState,
             contentPadding = DemoContentPadding,
             groupArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -703,7 +710,10 @@ internal fun OverlaysPage() {
 }
 
 @Composable
-internal fun DemoSettingsPage(store: MutableStore<DemoPreferences>) {
+internal fun DemoSettingsPage(
+    store: MutableStore<DemoPreferences>,
+    listState: GroupedLazyListState = rememberGroupedLazyListState(),
+) {
     val describer = remember(store) { store.settingsDescriber() }
     val commitMode =
         if (store.value.appearance.liveSliders) SliderCommitMode.WhileDragging
@@ -716,6 +726,7 @@ internal fun DemoSettingsPage(store: MutableStore<DemoPreferences>) {
         }
     SettingsPage(
         describer,
+        lazyListState = listState,
         modifier = Modifier.fillMaxSize(),
         presentation = presentation,
         contentPadding = DemoContentPadding,

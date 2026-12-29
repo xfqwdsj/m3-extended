@@ -1,8 +1,6 @@
 package top.ltfan.m3x.demo
 
-import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.JsonNames
 import top.ltfan.m3x.backdrop.ProgressiveBlurMode
 import top.ltfan.m3x.backdrop.highlight.HighlightSdfBackend
 import top.ltfan.m3x.backdrop.highlight.HighlightSdfMode
@@ -34,12 +32,10 @@ import top.ltfan.m3x.demo.generated.resources.demo_follow_system
 import top.ltfan.m3x.demo.generated.resources.demo_glass_diffusion
 import top.ltfan.m3x.demo.generated.resources.demo_hdr_headroom_ratio
 import top.ltfan.m3x.demo.generated.resources.demo_hdr_headroom_ratio_description
-import top.ltfan.m3x.demo.generated.resources.demo_hdr_interaction_light
 import top.ltfan.m3x.demo.generated.resources.demo_hdr_output_android
 import top.ltfan.m3x.demo.generated.resources.demo_hdr_output_android_description
 import top.ltfan.m3x.demo.generated.resources.demo_hdr_refresh_interval_description
 import top.ltfan.m3x.demo.generated.resources.demo_hdr_refresh_interval_ms
-import top.ltfan.m3x.demo.generated.resources.demo_hdr_shared_light_description
 import top.ltfan.m3x.demo.generated.resources.demo_highlight_sdf_backend
 import top.ltfan.m3x.demo.generated.resources.demo_highlight_sdf_mode
 import top.ltfan.m3x.demo.generated.resources.demo_highlight_type
@@ -59,6 +55,7 @@ import top.ltfan.m3x.demo.generated.resources.demo_material_style
 import top.ltfan.m3x.demo.generated.resources.demo_medium
 import top.ltfan.m3x.demo.generated.resources.demo_override_preset_blur_radii
 import top.ltfan.m3x.demo.generated.resources.demo_panel_blur_radius_dp
+import top.ltfan.m3x.demo.generated.resources.demo_panel_normal_mix
 import top.ltfan.m3x.demo.generated.resources.demo_progressive_alpha
 import top.ltfan.m3x.demo.generated.resources.demo_progressive_auto
 import top.ltfan.m3x.demo.generated.resources.demo_progressive_blur
@@ -135,6 +132,11 @@ data class DemoPreferences(
         )
         @FiniteFloat(Slider, 0f, 1f, 0.01f)
         val glassDiffusion: Float = 0.5f,
+        @SettingsItem(LensLabel::class, dependsOn = ["usesGlass"]) val lens: Boolean = true,
+        @SettingsItem(PanelNormalMixLabel::class, dependsOn = ["usesGlass", "lens"])
+        @FiniteFloat(Slider, 0f, 1f, .01f)
+        val panelNormalMix: Float = .5f,
+        @SettingsItem(VibrancyLabel::class, dependsOn = ["usesGlass"]) val vibrancy: Boolean = true,
         @SettingsItem(ShapeLabel::class) val shape: ShapePreset = ShapePreset.Capsule,
         @SettingsItem(BarLabel::class) val bar: BarVariant = BarVariant.Small,
         @SettingsItem(FontScaleLabel::class)
@@ -151,46 +153,45 @@ data class DemoPreferences(
     @Serializable
     data class Effects(
         @SettingsItem(BlurLabel::class) val blur: Boolean = true,
-        @SettingsItem(BlurAnimationLabel::class) val blurAnimation: Boolean = true,
+        @SettingsItem(BlurAnimationLabel::class, dependsOn = ["blur"])
+        val blurAnimation: Boolean = true,
         @SettingsItem(SharedElementTransitionsLabel::class)
         val sharedElementTransitions: Boolean = DefaultSharedElementTransitionsEnabled,
         @SettingsItem(ProgressiveBlurLabel::class, dependsOn = ["blur"])
         val progressiveBlur: DemoProgressiveBlurMode = DemoProgressiveBlurMode.Auto,
-        @SettingsItem(LayeredBlurLevelsLabel::class, dependsOn = ["blur"])
+        @SettingsItem(LayeredBlurLevelsLabel::class, dependsOn = ["usesLevels"])
         @FiniteInt(Slider, 2, 16, 1)
         val layeredBlurLevels: Int = 8,
-        @SettingsItem(LensLabel::class) val lens: Boolean = true,
-        @SettingsItem(VibrancyLabel::class) val vibrancy: Boolean = true,
         @SettingsItem(HighlightLabel::class) val highlight: Boolean = true,
         @SettingsItem(HighlightTypeLabel::class, dependsOn = ["highlight"])
         val highlightType: DemoMaterialHighlightType = DemoMaterialHighlightType.Auto,
-        @SettingsItem(HighlightSdfModeLabel::class, dependsOn = ["highlight"])
+        @SettingsItem(HighlightSdfModeLabel::class)
         val highlightSdfMode: DemoHighlightSdfMode = DemoHighlightSdfMode.Auto,
-        @SettingsItem(HighlightSdfBackendLabel::class, dependsOn = ["highlight"])
+        @SettingsItem(HighlightSdfBackendLabel::class, dependsOn = ["usesSdf"])
         val highlightSdfBackend: DemoHighlightSdfBackend = DemoHighlightSdfBackend.Auto,
         @SettingsItem(ShadowLabel::class) val shadow: Boolean = true,
-        @SettingsItem(InnerShadowLabel::class) val innerShadow: Boolean = true,
+        @SettingsItem(InnerShadowLabel::class) val innerShadow: Boolean = false,
         @SettingsItem(AdaptationLabel::class) val adaptation: Boolean = false,
         @SettingsItem(AdaptiveContentColorLabel::class, dependsOn = ["adaptation"])
         val adaptiveContentColor: Boolean = false,
-        @SettingsItem(CustomBlurRadiiLabel::class) val customBlurRadii: Boolean = false,
-        @SettingsItem(ControlBlurRadiusLabel::class, dependsOn = ["customBlurRadii"])
+        @SettingsItem(CustomBlurRadiiLabel::class, dependsOn = ["blur"])
+        val customBlurRadii: Boolean = false,
+        @SettingsItem(ControlBlurRadiusLabel::class, dependsOn = ["blur", "customBlurRadii"])
         @FiniteFloat(Slider, 0.0f, 64.0f, 1.0f)
         val controlBlurRadiusDp: Float = DemoBackdropDefaults.controlBlurRadius,
-        @SettingsItem(PanelBlurRadiusLabel::class, dependsOn = ["customBlurRadii"])
+        @SettingsItem(PanelBlurRadiusLabel::class, dependsOn = ["blur", "customBlurRadii"])
         @FiniteFloat(Slider, 0.0f, 64.0f, 1.0f)
         val panelBlurRadiusDp: Float = DemoBackdropDefaults.panelBlurRadius,
-        @SettingsItem(ScrollEdgeBlurRadiusLabel::class, dependsOn = ["customBlurRadii"])
+        @SettingsItem(ScrollEdgeBlurRadiusLabel::class, dependsOn = ["blur", "customBlurRadii"])
         @FiniteFloat(Slider, 0.0f, 64.0f, 1.0f)
         val scrollEdgeBlurRadiusDp: Float = DemoBackdropDefaults.scrollEdgeBlurRadius,
         @SettingsItem(InteractionLabel::class) val interaction: Boolean = true,
-        @SettingsItem(HdrOutputLabel::class) val hdrOutput: Boolean = false,
-        @SettingsItem(InteractionHdrLabel::class, dependsOn = ["hdrOutput"])
-        val interactionHdr: Boolean = false,
-        @SettingsItem(HdrHeadroomLabel::class, dependsOn = ["hdrOutput"])
+        @SettingsItem(HdrOutputLabel::class, dependsOn = ["supportsHdr"])
+        val hdrOutput: Boolean = false,
+        @SettingsItem(HdrHeadroomLabel::class, dependsOn = ["hdrOutput", "supportsHeadroom"])
         @FiniteFloat(Slider, 1.0f, 10.0f, 0.1f)
         val hdrHeadroom: Float = DemoBackdropDefaults.HDR_HEADROOM,
-        @SettingsItem(HdrRefreshIntervalLabel::class, dependsOn = ["hdrOutput"])
+        @SettingsItem(HdrRefreshIntervalLabel::class, dependsOn = ["hdrOutput", "supportsRefresh"])
         @FiniteFloat(Slider, 50.0f, 1000.0f, 50.0f)
         val hdrRefreshIntervalMs: Float = DemoBackdropDefaults.HDR_REFRESH_INTERVAL_MS,
         @SettingsItem(ScrollEdgePlateauLabel::class)
@@ -199,7 +200,22 @@ data class DemoPreferences(
         @SettingsItem(ScrollEdgeFadeLabel::class)
         @FiniteFloat(Slider, 0.0f, 64.0f, 1.0f)
         val scrollEdgeFadeDp: Float = DemoBackdropDefaults.SCROLL_EDGE_FADE,
-    )
+    ) {
+        val supportsHdr: Boolean
+            get() = hdrAndroidApi >= 26
+
+        val supportsHeadroom: Boolean
+            get() = hdrAndroidApi >= 35
+
+        val supportsRefresh: Boolean
+            get() = hdrAndroidApi >= 34
+
+        val usesLevels: Boolean
+            get() = blur && progressiveBlur == DemoProgressiveBlurMode.Layered
+
+        val usesSdf: Boolean
+            get() = highlightSdfMode != DemoHighlightSdfMode.Off
+    }
 
     @Serializable
     data class Accessibility(
@@ -228,6 +244,7 @@ enum class DemoMaterialHighlightType(override val label: Resource<String>) : Set
 
 @Serializable
 enum class DemoHighlightType(override val label: Resource<String>) : SettingsResources {
+    @SettingsValue KeyFill(demoResource(MR.strings.demo_liquid_glass)),
     @SettingsValue Contour(demoResource(MR.strings.demo_contour)),
     @SettingsValue Basic(demoResource(MR.strings.demo_basic)),
 }
@@ -308,13 +325,10 @@ enum class BarVariant(override val label: Resource<String>) : SettingsResources 
     @SettingsValue Large(demoResource(MR.strings.demo_large)),
 }
 
-@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 enum class PreviewBackground(override val label: Resource<String>) : SettingsResources {
     @SettingsValue Artwork(demoResource(MR.strings.demo_colorful)),
-    @JsonNames("Light", "Dark", "Text")
-    @SettingsValue
-    Theme(demoResource(MR.strings.demo_theme_color)),
+    @SettingsValue Theme(demoResource(MR.strings.demo_theme_color)),
 }
 
 @Serializable
@@ -457,14 +471,6 @@ object HdrOutputLabel : SettingsResources {
         )
 }
 
-object InteractionHdrLabel : SettingsResources {
-    override val label: Resource<String> = demoResource(MR.strings.demo_hdr_interaction_light)
-    override val description: Resource<String?> =
-        demoResource(
-            MR.strings.demo_hdr_shared_light_description,
-        )
-}
-
 object HdrHeadroomLabel : SettingsResources {
     override val label: Resource<String> = demoResource(MR.strings.demo_hdr_headroom_ratio)
     override val description: Resource<String?> =
@@ -522,4 +528,8 @@ object LayeredBlurLevelsLabel : SettingsResources {
     override val label: Resource<String> = demoResource(MR.strings.demo_layered_blur_levels)
     override val description: Resource<String> =
         demoResource(MR.strings.demo_layered_blur_levels_description)
+}
+
+object PanelNormalMixLabel : SettingsResources {
+    override val label: Resource<String> = demoResource(MR.strings.demo_panel_normal_mix)
 }

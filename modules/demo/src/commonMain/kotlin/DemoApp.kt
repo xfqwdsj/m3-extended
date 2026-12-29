@@ -28,13 +28,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
+import androidx.compose.material3.TopAppBarState
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,13 +66,13 @@ import kotlin.time.Duration.Companion.milliseconds
 import top.ltfan.m3x.backdrop.BackdropFill
 import top.ltfan.m3x.backdrop.BackdropHdrScope
 import top.ltfan.m3x.backdrop.BackdropHost
-import top.ltfan.m3x.backdrop.LocalBackdropHdrHeadroom
 import top.ltfan.m3x.backdrop.LocalBackdropHdrRefreshInterval
 import top.ltfan.m3x.backdrop.LocalProgressiveBlurMode
 import top.ltfan.m3x.backdrop.captureBackdrop
 import top.ltfan.m3x.backdrop.highlight.LocalHighlightSdfSettings
 import top.ltfan.m3x.backdrop.rememberBackdropLayer
 import top.ltfan.m3x.compose.animation.LocalBlurAnimationEnabled
+import top.ltfan.m3x.compose.foundation.GroupedLazyListState
 import top.ltfan.m3x.compose.ui.privateapi.ProvidePrivateCornerRadii
 import top.ltfan.m3x.compose.ui.visual.LocalBlurEnabled
 import top.ltfan.m3x.datastore.StoreFile
@@ -83,6 +83,7 @@ import top.ltfan.m3x.demo.generated.resources.demo_back
 import top.ltfan.m3x.demo.generated.resources.demo_reset_lab_parameters
 import top.ltfan.m3x.demo.generated.resources.demo_restore_defaults
 import top.ltfan.m3x.demo.generated.resources.demo_settings_editor_demo
+import top.ltfan.m3x.demo.generated.resources.demo_settings_editor_scope_description
 import top.ltfan.m3x.demo.generated.resources.demo_toggle_runtime_bounds
 import top.ltfan.m3x.demo.generated.resources.demo_toggle_runtime_options
 import top.ltfan.m3x.demo.generated.resources.demo_visual_settings
@@ -150,7 +151,6 @@ private fun DemoAppContent(storeFile: StoreFile, glassPreload: GlassPreload) {
             Density(density.density, density.fontScale * prefs.appearance.fontScale),
     ) {
         BackdropHdrScope {
-            val hdrHeadroomAvailable = LocalBackdropHdrHeadroom.current > 1.01f
             val radii = rememberAdaptiveCornerRadii()
             val shapes =
                 remember(prefs.appearance.shape, radii) {
@@ -160,15 +160,7 @@ private fun DemoAppContent(storeFile: StoreFile, glassPreload: GlassPreload) {
             M3xMaterialTheme(
                 colorScheme = scheme,
                 shapes = shapes,
-                backdrop =
-                    remember(prefs.appearance, prefs.effects, hdrHeadroomAvailable) {
-                        prefs.themeBackdrop(
-                            interactionHdr =
-                                prefs.effects.hdrOutput &&
-                                    prefs.effects.interactionHdr &&
-                                    hdrHeadroomAvailable,
-                        )
-                    },
+                backdrop = remember(prefs.appearance, prefs.effects) { prefs.themeBackdrop() },
                 accessibility = prefs.themeAccessibility(),
             ) {
                 Surface(
@@ -178,10 +170,10 @@ private fun DemoAppContent(storeFile: StoreFile, glassPreload: GlassPreload) {
                 ) {
                     val backStack =
                         rememberNavBackStack(DemoNavigationConfiguration, DemoRoute.Components)
+                    val lists = remember { DemoTabs.associateWith { GroupedLazyListState() } }
                     val current = backStack.last() as DemoRoute
                     ApplyDemoHdrWindowSettings(
-                        prefs.effects.hdrOutput ||
-                            (current == DemoRoute.Lab && lab.value.optics.hdrBackground),
+                        prefs.effects.hdrOutput,
                         prefs.effects.hdrHeadroom,
                     )
                     val page = rememberBackdropLayer()
@@ -235,6 +227,17 @@ private fun DemoAppContent(storeFile: StoreFile, glassPreload: GlassPreload) {
                                                 ),
                                             )
                                         }
+                                        val subtitle: (@Composable () -> Unit)? =
+                                            if (current == DemoRoute.SettingsCatalog) {
+                                                {
+                                                    Text(
+                                                        demoText(
+                                                            MR.strings
+                                                                .demo_settings_editor_scope_description,
+                                                        ),
+                                                    )
+                                                }
+                                            } else null
                                         val navigation: @Composable () -> Unit = {
                                             if (backStack.size > 1)
                                                 BackdropTopAppBarControl {
@@ -353,6 +356,7 @@ private fun DemoAppContent(storeFile: StoreFile, glassPreload: GlassPreload) {
                                                 BackdropTopAppBar(
                                                     title,
                                                     modifier = Modifier,
+                                                    subtitle = subtitle,
                                                     scrollBehavior = scrollBehavior,
                                                     navigationIcon = navigation,
                                                     actions = actions,
@@ -362,6 +366,7 @@ private fun DemoAppContent(storeFile: StoreFile, glassPreload: GlassPreload) {
                                                 BackdropTopAppBar(
                                                     title,
                                                     modifier = Modifier,
+                                                    subtitle = subtitle,
                                                     scrollBehavior = scrollBehavior,
                                                     navigationIcon = navigation,
                                                     actions = actions,
@@ -373,6 +378,7 @@ private fun DemoAppContent(storeFile: StoreFile, glassPreload: GlassPreload) {
                                                 BackdropMediumFlexibleTopAppBar(
                                                     title,
                                                     modifier = Modifier,
+                                                    subtitle = subtitle,
                                                     scrollBehavior = scrollBehavior,
                                                     navigationIcon = navigation,
                                                     actions = actions,
@@ -382,6 +388,7 @@ private fun DemoAppContent(storeFile: StoreFile, glassPreload: GlassPreload) {
                                                 BackdropLargeFlexibleTopAppBar(
                                                     title,
                                                     modifier = Modifier,
+                                                    subtitle = subtitle,
                                                     scrollBehavior = scrollBehavior,
                                                     navigationIcon = navigation,
                                                     actions = actions,
@@ -397,7 +404,7 @@ private fun DemoAppContent(storeFile: StoreFile, glassPreload: GlassPreload) {
                                             FloatingBottomBar(
                                                 indicatorEffects =
                                                     if (
-                                                        !prefs.effects.lens ||
+                                                        !prefs.appearance.lens ||
                                                             prefs.appearance.preset ==
                                                                 MaterialPreset.Blur
                                                     )
@@ -465,19 +472,31 @@ private fun DemoAppContent(storeFile: StoreFile, glassPreload: GlassPreload) {
                                                             NavEntry(key) {
                                                                 when (key) {
                                                                     DemoRoute.Components ->
-                                                                        ComponentsPage()
+                                                                        ComponentsPage(
+                                                                            lists.getValue(
+                                                                                DemoRoute
+                                                                                    .Components,
+                                                                            ),
+                                                                        )
                                                                     DemoRoute.Overlays ->
-                                                                        OverlaysPage()
+                                                                        OverlaysPage(
+                                                                            lists.getValue(
+                                                                                DemoRoute.Overlays,
+                                                                            ),
+                                                                        )
                                                                     DemoRoute.Lab ->
                                                                         BackdropLabPage(
                                                                             lab,
-                                                                            hdrOutput =
-                                                                                prefs.effects
-                                                                                    .hdrOutput,
+                                                                            lists.getValue(
+                                                                                DemoRoute.Lab,
+                                                                            ),
                                                                         )
                                                                     DemoRoute.Settings ->
                                                                         DemoSettingsPage(
                                                                             preferences,
+                                                                            lists.getValue(
+                                                                                DemoRoute.Settings,
+                                                                            ),
                                                                         )
                                                                     DemoRoute.SettingsCatalog ->
                                                                         SettingsCatalogPage(
@@ -532,18 +551,23 @@ internal fun rememberDemoScrollBehavior(
     width: Dp,
 ): TopAppBarScrollBehavior {
     val narrowLab = isNarrowDemoLab(route, width)
-    val state = rememberTopAppBarState()
-    val behavior =
-        if (shouldCollapseDemoBar(route, bar, width))
-            TopAppBarDefaults.exitUntilCollapsedScrollBehavior(state = state)
-        else TopAppBarDefaults.pinnedScrollBehavior(state = state, canScroll = { !narrowLab })
-    // Keep the same overlap state and drawing path while the existing presence animation clears.
-    // Navigation and resizing start the next page with the bar expanded.
-    LaunchedEffect(route, bar, narrowLab) {
-        state.heightOffset = 0f
-        state.contentOffset = 0f
-    }
-    return behavior
+    val states = remember { mutableMapOf<DemoRoute, Pair<BarVariant, TopAppBarState>>() }
+    val state =
+        if (narrowLab) rememberTopAppBarState()
+        else
+            remember(route, bar) {
+                // Only the overlap belongs to the page. Collapse limits depend on the measured bar.
+                val previous = states[route]
+                if (previous?.first == bar) previous.second
+                else
+                    TopAppBarState(-Float.MAX_VALUE, 0f, previous?.second?.contentOffset ?: 0f)
+                        .also {
+                            states[route] = bar to it
+                        }
+            }
+    return if (shouldCollapseDemoBar(route, bar, width))
+        TopAppBarDefaults.exitUntilCollapsedScrollBehavior(state = state)
+    else TopAppBarDefaults.pinnedScrollBehavior(state = state, canScroll = { !narrowLab })
 }
 
 /** Reading width of a page column; wider windows keep the content centered instead of stretched. */

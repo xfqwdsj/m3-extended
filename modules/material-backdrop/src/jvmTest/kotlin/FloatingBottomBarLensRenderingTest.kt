@@ -149,6 +149,25 @@ class FloatingBottomBarLensRenderingTest {
         runOnIdle { highlightEnabled.value = false }
         mainClock.advanceTimeByFrame()
         val unlit = onNodeWithTag("root").captureToImage().toPixelMap()
+        val cy = bounds.center.y.toInt()
+        // The panel expands 8 px at each end. Measure from the lifted indicator's
+        // three outer edges to the half-coverage crossing of the gray panel.
+        val panelScale = 1f + 16f / bounds.width
+        val verticalEdge = ((72f * panelScale - bounds.height) / 2f).toInt()
+        val endEdge = (8f + 4f * panelScale).toInt()
+        val rim = (-2..1).map { unlit[x, top - verticalEdge + it].red }
+        val pageRed = unlit[x, top - verticalEdge - 5].red
+        // A subpixel stroke shares coverage with the page at this density.
+        assertTrue(pageRed - rim.min() > .05f, "Missing dark lens stroke over $pageRed: $rim")
+        val gaps =
+            listOf(
+                (0..20).first { unlit[x, top - verticalEdge + it].green > .25f },
+                (0..20).first {
+                    unlit[x, bounds.bottom.toInt() - 1 + verticalEdge - it].green > .25f
+                },
+                (0..20).first { unlit[column(it - endEdge), cy].green > .25f },
+            )
+        assertTrue(gaps.min() > 0 && gaps.max() - gaps.min() <= 1, "Uneven lens gaps: $gaps")
         // A straight vertical cut or an unbounded panel loses the curved page-to-panel
         // transition at the outer end of the raised lens.
         val rows =

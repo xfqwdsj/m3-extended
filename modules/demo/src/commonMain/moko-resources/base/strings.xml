@@ -133,8 +133,6 @@
     <string name="demo_highlight_width_falloff">Directional width falloff</string>
     <string name="demo_edge_highlight">Edge highlight</string>
     <string name="demo_highlight_type">Highlight type</string>
-    <string name="demo_hdr_interaction_light">HDR interaction light</string>
-    <string name="demo_hdr_interaction_light_description">Extend the preview's press and pointer light above SDR white.</string>
     <string name="demo_hdr_background_patch">HDR background patch</string>
     <string name="demo_hdr_background_patch_description">Draw a striped extended-range patch in the preview; enable HDR output in Appearance to see it above SDR white.</string>
     <string name="demo_shadow_radius">Shadow radius</string>
@@ -214,7 +212,6 @@
     <string name="demo_shared_interaction_light">Shared interaction light</string>
     <string name="demo_hdr_output_android">HDR output (Android)</string>
     <string name="demo_hdr_output_android_description">Request HDR color mode for the Android app window; the display must support HDR.</string>
-    <string name="demo_hdr_shared_light_description">Draw the shared press and pointer light above SDR white when HDR is active.</string>
     <string name="demo_hdr_headroom_ratio">HDR headroom ratio</string>
     <string name="demo_hdr_headroom_ratio_description">Requested HDR headroom relative to SDR white; Android 15 and later.</string>
     <string name="demo_hdr_refresh_interval_ms">HDR refresh interval (ms)</string>
@@ -264,4 +261,7 @@
     <string name="demo_runtime_mode">Runtime mode</string>
     <string name="demo_runtime_scale">Runtime scale</string>
     <string name="demo_system">System</string>
+    <string name="demo_glass_profile">Liquid Glass lens profile</string>
+    <string name="demo_normal_mix">Radial refraction mix</string>
+    <string name="demo_panel_normal_mix">Panel radial refraction mix</string>
 </resources>

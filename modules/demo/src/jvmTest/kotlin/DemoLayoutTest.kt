@@ -119,7 +119,32 @@ class DemoLayoutTest {
     }
 
     @Test
-    fun narrowLabDisablesScrollAndWideReturnResetsBar() = runComposeUiTest {
+    fun barChangesKeepPageOverlapAndDiscardIncompatibleCollapseOffsets() = runComposeUiTest {
+        val route = mutableStateOf<DemoRoute>(DemoRoute.Components)
+        val variant = mutableStateOf(BarVariant.Large)
+        lateinit var behavior: TopAppBarScrollBehavior
+        setContent { behavior = rememberDemoScrollBehavior(route.value, variant.value, 400.dp) }
+        runOnIdle {
+            behavior.state.contentOffset = -184f
+            behavior.state.heightOffsetLimit = -100f
+            behavior.state.heightOffset = -64f
+            variant.value = BarVariant.Small
+        }
+        runOnIdle {
+            assertEquals(-184f, behavior.state.contentOffset)
+            assertEquals(0f, behavior.state.heightOffset)
+            route.value = DemoRoute.Settings
+        }
+        runOnIdle {
+            assertEquals(0f, behavior.state.contentOffset)
+            behavior.state.contentOffset = -48f
+            route.value = DemoRoute.Components
+        }
+        runOnIdle { assertEquals(-184f, behavior.state.contentOffset) }
+    }
+
+    @Test
+    fun narrowLabDisablesScrollAndWideReturnRestoresBar() = runComposeUiTest {
         val width = mutableStateOf(DemoLabWideBreakpoint)
         var behavior: TopAppBarScrollBehavior? = null
         setContent {
@@ -151,7 +176,7 @@ class DemoLayoutTest {
         runOnIdle { width.value = DemoLabWideBreakpoint }
         waitForIdle()
         assertNotNull(behavior)
-        assertEquals(0f, behavior.state.heightOffset)
+        assertEquals(-24f, behavior.state.heightOffset)
         runOnIdle {
             behavior.state.heightOffsetLimit = -100f
             behavior.nestedScrollConnection.onPreScroll(
@@ -159,11 +184,11 @@ class DemoLayoutTest {
                 NestedScrollSource.UserInput,
             )
         }
-        assertEquals(-24f, behavior.state.heightOffset)
+        assertEquals(-48f, behavior.state.heightOffset)
     }
 
     @Test
-    fun settingsCatalogExplainsItsScopeAndKeepsEditorsUsable() = runComposeUiTest {
+    fun settingsCatalogKeepsScopeOutOfGroupsAndEditorsUsable() = runComposeUiTest {
         lateinit var store: MutableStore<FeatureSettings>
         var topInsetPx = 0f
         val scopeExplainer = MR.strings.demo_settings_editor_scope_description.localized()
@@ -186,7 +211,7 @@ class DemoLayoutTest {
             }
         }
         waitForIdle()
-        onNodeWithText(scopeExplainer).assertIsDisplayed()
+        onNodeWithText(scopeExplainer).assertDoesNotExist()
         val rootTop = onNodeWithTag("catalog-root").fetchSemanticsNode().boundsInRoot.top
         assertEquals(
             rootTop,
@@ -198,7 +223,7 @@ class DemoLayoutTest {
         val scrollable = onNode(hasScrollAction())
         scrollable.performScrollToIndex(1)
         scrollable.performSemanticsAction(SemanticsActions.ScrollBy) { action ->
-            action(0f, topInsetPx)
+            val _ = action(0f, topInsetPx)
         }
         waitForIdle()
         val editorTop = onNodeWithText(editorLabel).fetchSemanticsNode().boundsInRoot.top
@@ -237,6 +262,7 @@ class DemoLayoutTest {
             mainClock.advanceTimeBy(16)
             heights.add(rowHeight())
         }
+        assertTrue(heights.zipWithNext().all { [a, b] -> b <= a }, "Exit rebounded: $heights")
         val final = heights.last()
         val tail = heights.takeLast(10)
         val lastAboveFinal = tail.lastOrNull { it > final + 0.5f } ?: final

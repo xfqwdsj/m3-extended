@@ -5,9 +5,18 @@ import kotlin.test.assertEquals
 
 class DemoRuntimeTest {
     @Test
-    fun olderPreferencesKeepTheDefaultComposer() {
+    fun missingPreferencesKeepTheDefaultComposer() {
         val applied = mutableListOf<Boolean>()
-        DemoRuntimeInitializer(applied::add).initialize { "{}" }
+        DemoRuntimeInitializer(applied::add).initialize { null }
+        assertEquals(listOf(false), applied)
+    }
+
+    @Test
+    fun incompatibleRecordsAreDiscardedAsAWhole() {
+        val applied = mutableListOf<Boolean>()
+        DemoRuntimeInitializer(applied::add).initialize {
+            """{"runtime":{"linkComposer":true},"unknown":true}"""
+        }
         assertEquals(listOf(false), applied)
     }
 

@@ -16,10 +16,10 @@ internal object DemoBackdropDefaults {
     private val sideLightRatio = highlight.lights[2].color.alpha / highlight.lights[0].color.alpha
     val primaryLightIntensity: Float = highlight.lights.first().color.alpha
 
-    const val BLUR_RADIUS = 4.0f
+    const val BLUR_RADIUS = 5.0f
     const val REFRACTION_HEIGHT = 12.0f
     const val REFRACTION_AMOUNT = 24.0f
-    const val TINT_ALPHA = 0.4f
+    const val TINT_ALPHA = 0.0f
     const val DIMMING_ALPHA = 0.0f
     const val BRIGHTNESS = 0.0f
     const val CONTRAST = 1.0f
@@ -27,9 +27,9 @@ internal object DemoBackdropDefaults {
 
     const val HIGHLIGHT_WIDTH_FALLOFF = 3.0f
 
-    const val SHADOW_RADIUS = 16.0f
-    const val SHADOW_OPACITY = 0.1f
-    const val SHADOW_OFFSET = 2.6666667f
+    const val SHADOW_RADIUS = 4.0f
+    const val SHADOW_OPACITY = 0.012f
+    const val SHADOW_OFFSET = 8f
     const val INNER_RADIUS = 24.0f
     const val INNER_OPACITY = 0.15f
 
@@ -43,7 +43,6 @@ internal object DemoBackdropDefaults {
     const val SCROLL_EDGE_FADE = 24.0f
     const val HDR_HEADROOM = 4.0f
     const val HDR_REFRESH_INTERVAL_MS = 200.0f
-    const val HDR_WHITE_INTENSITY = 4.0f
 
     fun highlightLights(angle: Float, intensity: Float): List<HighlightLight> =
         listOf(

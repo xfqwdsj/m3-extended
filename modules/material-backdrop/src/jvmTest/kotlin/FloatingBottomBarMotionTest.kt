@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -25,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.test.Test
@@ -36,6 +38,7 @@ import top.ltfan.m3x.backdrop.rememberBackdropLayer
 import top.ltfan.m3x.compose.ui.accessibility.AccessibilitySettings
 import top.ltfan.m3x.compose.ui.accessibility.LocalAccessibilitySettings
 import top.ltfan.m3x.material.FloatingBottomBar
+import top.ltfan.m3x.material.bundle.M3xMaterialTheme
 import top.ltfan.m3x.material.bundle.ProvideM3xMaterialRendering
 import top.ltfan.m3x.material.items
 
@@ -45,6 +48,60 @@ class FloatingBottomBarMotionTest {
     @Test fun reducedMotionOmitsDecorativeRebound() = probe(true)
 
     @Test fun reversingDragReturnsToRestingShape() = probe(false, reverseDrag = true)
+
+    @Test
+    fun restingTintKeepsCurvedEndsDuringRelease() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        setContent {
+            CompositionLocalProvider(LocalDensity provides Density(2f)) {
+                ProvideM3xMaterialRendering {
+                    M3xMaterialTheme(
+                        colorScheme =
+                            lightColorScheme(surface = Color.White, onSurface = Color.Black),
+                        motionScheme = MotionScheme.expressive(),
+                    ) {
+                        val source = rememberBackdropLayer()
+                        Box(Modifier.size(320.dp, 120.dp).testTag("scene")) {
+                            Box(
+                                Modifier.fillMaxSize()
+                                    .captureBackdrop(source)
+                                    .background(Color.White),
+                            )
+                            BackdropHost(source) {
+                                FloatingBottomBar(1, {}, Modifier.align(Alignment.Center)) {
+                                    items(listOf("A", "B", "C")) { Text(it) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        mainClock.advanceTimeBy(96)
+        val tab = onNodeWithText("B")
+        tab.performTouchInput { down(center) }
+        mainClock.advanceTimeBy(240)
+        tab.performTouchInput { up() }
+        mainClock.advanceTimeBy(192)
+        val pixels = onNodeWithTag("scene").captureToImage().toPixelMap()
+        val cx = pixels.width / 2
+        val cy = pixels.height / 2
+        // Halfway between the tint and the bare panel, away from the label.
+        for (side in listOf(-1, 1)) {
+            fun edge(dy: Int): Int {
+                fun red(dx: Int) = pixels[cx + side * dx, cy + dy].red
+                val threshold = (red(52) + red(106)) / 2f
+                return (52..106).first { red(it) >= threshold }
+            }
+            val middle = edge(0)
+            val upper = edge(-14)
+            val lower = edge(14)
+            assertTrue(
+                middle > maxOf(upper, lower),
+                "Flat end on side $side: $upper, $middle, $lower",
+            )
+        }
+    }
 
     // Software rendering reads forty full frames while the animation clock advances manually.
     @OptIn(ExperimentalTestApi::class)

@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import top.ltfan.m3x.backdrop.AngleProfile
+import top.ltfan.m3x.backdrop.BackdropLens
 import top.ltfan.m3x.backdrop.ProgressiveBlurMode
 import top.ltfan.m3x.backdrop.highlight.Highlight
 import top.ltfan.m3x.backdrop.highlight.HighlightEnvironment
@@ -52,14 +53,32 @@ class DemoConfigurationTest {
     }
 
     @Test
-    fun progressiveSettingsPreserveLegacyPreferencesAndRoundTripThroughTheExistingCodec() {
+    fun glassControlsApplyToTheirRoles() {
+        val prefs = DemoPreferences(appearance = DemoPreferences.Appearance(panelNormalMix = .8f))
+        val (control, panel) = prefs.themeBackdrop()
+        assertEquals(0f, control.style.lens().normalMix)
+        assertEquals(.8f, panel.style.lens().normalMix)
+        (val flatControl = control, val flatPanel = panel) =
+            prefs
+                .copy(appearance = prefs.appearance.copy(lens = false, vibrancy = false))
+                .themeBackdrop()
+        assertEquals(BackdropLens.None, flatPanel.style.lens())
+        assertEquals(1f, flatControl.style.optics(false).face.saturation)
+        val shadow = prefs.copy(effects = prefs.effects.copy(innerShadow = true)).themeBackdrop()
+        assertTrue(shadow.control.style.innerShadow() != control.style.innerShadow())
+    }
+
+    @Test
+    fun progressiveSettingsRoundTrip() {
         val codec = DemoJsonCodec.create(DemoPreferences.serializer())
-        val old = codec.decode("""{"effects":{"blur":false}}""".encodeToByteArray())
-        assertFalse(old.effects.blur)
-        assertEquals(ProgressiveBlurMode.Auto, old.effects.progressiveBlurMode())
-        assertEquals(8, old.effects.layeredBlurLevels)
+        val defaults = DemoPreferences(effects = DemoPreferences.Effects(blur = false))
+        assertFalse(defaults.effects.blur)
+        assertEquals(ProgressiveBlurMode.Auto, defaults.effects.progressiveBlurMode())
+        assertEquals(8, defaults.effects.layeredBlurLevels)
         val changed =
-            old.copy(effects = old.effects.copy(progressiveBlur = DemoProgressiveBlurMode.Full))
+            defaults.copy(
+                effects = defaults.effects.copy(progressiveBlur = DemoProgressiveBlurMode.Full),
+            )
         val restored = codec.decode(codec.encode(changed))
         assertEquals(changed, restored)
         assertEquals(ProgressiveBlurMode.Full, restored.effects.progressiveBlurMode())
@@ -81,6 +100,7 @@ class DemoConfigurationTest {
         val levels =
             category.children.first { it.id == "effects.layeredBlurLevels" }
                 as SettingsItem.Item.SingleNumber<*>
+        assertFalse(levels.enabled)
         assertEquals(DemoProgressiveBlurMode.entries, mode.options.map { it.value })
         assertEquals(
             SettingsCommitResult.AcceptedLocally,
@@ -89,6 +109,7 @@ class DemoConfigurationTest {
                 mode.options.single { it.value == DemoProgressiveBlurMode.Layered },
             ),
         )
+        assertTrue(levels.enabled)
         assertEquals(
             SettingsCommitResult.AcceptedLocally,
             SettingsCommit.tryCommitDraft(levels, 12),
@@ -102,7 +123,7 @@ class DemoConfigurationTest {
         assertEquals(ProgressiveBlurMode.Layered(12), restored.value.effects.progressiveBlurMode())
         val restoredCategory =
             restored.settingsDescriber().items.first { it.id == "effects" } as SettingsItem.Category
-        for (id in listOf("effects.progressiveBlur", "effects.layeredBlurLevels")) {
+        for (id in listOf("effects.layeredBlurLevels", "effects.progressiveBlur")) {
             assertEquals(
                 SettingsCommitResult.AcceptedLocally,
                 SettingsCommit.tryRestoreDefault(
@@ -117,10 +138,9 @@ class DemoConfigurationTest {
     }
 
     @Test
-    fun contourSdfSettingsUseDefaultsForOldPreferencesAndPersistBothSelections() = runTest {
-        val codec = DemoJsonCodec.create(DemoPreferences.serializer())
-        val old = codec.decode("""{"effects":{"blur":false}}""".encodeToByteArray())
-        assertEquals(HighlightSdfSettings(), old.effects.highlightSdfSettings())
+    fun contourSdfSettingsPersistBothSelections() = runTest {
+        val defaults = DemoPreferences()
+        assertEquals(HighlightSdfSettings(), defaults.effects.highlightSdfSettings())
 
         val disk = mutableMapOf<String, String>()
         val file = DemoStoreFile(disk::get) { key, value -> disk[key] = value }
@@ -186,25 +206,18 @@ class DemoConfigurationTest {
     }
 
     @Test
-    fun persistedBackgroundChoicesDecodeIntoTheTwoCurrentOptions() {
-        for (value in listOf("Light", "Dark", "Text", "Theme")) {
-            assertEquals(
-                PreviewBackground.Theme,
-                Json.decodeFromString<PreviewBackground>("\"$value\""),
-            )
-        }
-        assertEquals(
-            PreviewBackground.Artwork,
-            Json.decodeFromString<PreviewBackground>("\"Artwork\""),
+    fun backgroundChoicesRoundTrip() {
+        for (value in PreviewBackground.entries) assertEquals(
+            value,
+            Json.decodeFromString<PreviewBackground>(Json.encodeToString(value)),
         )
-        assertEquals(2, PreviewBackground.entries.size)
     }
 
     @Test
-    fun themePreservesPresetHighlightsWithHdrInteractionLighting() {
+    fun themePreservesPresetLightingWithHdrOutput() {
         (val control, val panel, val inversePanel, val lighting) =
-            DemoPreferences().themeBackdrop(interactionHdr = true)
-        assertEquals(demoHdrWhite(DemoBackdropDefaults.HDR_WHITE_INTENSITY), lighting.color)
+            DemoPreferences(effects = DemoPreferences.Effects(hdrOutput = true)).themeBackdrop()
+        assertEquals(BackdropPresets.liquidGlass().lighting.color, lighting.color)
         for (material in listOf(control, panel, inversePanel)) {
             assertEquals(
                 Highlight.KeyFill(includeDiffuse = true),
@@ -216,7 +229,11 @@ class DemoConfigurationTest {
     @Test
     fun labHighlightUsesTheConfiguredLight() {
         val gain = .2f
-        val edge = LabParameters.Edge(highlightLightIntensity = gain)
+        val edge =
+            LabParameters.Edge(
+                highlightType = DemoHighlightType.Contour,
+                highlightLightIntensity = gain,
+            )
         val contour = LabParameters(edge = edge).material().style.highlight() as Highlight.Contour
         assertEquals(gain, contour.lights.first().color.alpha, .002f)
         val basic =
@@ -230,9 +247,9 @@ class DemoConfigurationTest {
     @Test
     fun labEnvironmentAndSamplingSelectionsRoundTripAndMapToTheHighlightApi() {
         val codec = DemoJsonCodec.create(LabParameters.serializer())
-        val old = codec.decode("""{"edge":{"highlightHeight":3.0}}""".encodeToByteArray())
-        assertEquals(DemoHighlightEnvironment.None, old.edge.highlightEnvironment)
-        assertEquals(DemoHighlightReflectionSampling.Projected, old.edge.highlightSampling)
+        val defaults = LabParameters()
+        assertEquals(DemoHighlightEnvironment.None, defaults.edge.highlightEnvironment)
+        assertEquals(DemoHighlightReflectionSampling.Projected, defaults.edge.highlightSampling)
         for ([environment, expectedEnvironment] in
             listOf(
                 DemoHighlightEnvironment.None to HighlightEnvironment.None,
@@ -248,9 +265,10 @@ class DemoConfigurationTest {
                         HighlightReflectionSampling.Integrated,
                 )) {
                 val configured =
-                    old.copy(
+                    defaults.copy(
                         edge =
-                            old.edge.copy(
+                            defaults.edge.copy(
+                                highlightType = DemoHighlightType.Contour,
                                 highlightEnvironment = environment,
                                 highlightSampling = sampling,
                             ),
@@ -268,8 +286,8 @@ class DemoConfigurationTest {
     fun defaultAppearancePreservesPresetAndAllEffectSwitches() {
         val prefs = DemoPreferences()
         assertSame(BackdropPresets.liquidGlass(), prefs.themeBackdrop())
-        assertTrue(prefs.effects.blur && prefs.effects.lens && prefs.effects.vibrancy)
-        assertTrue(prefs.effects.highlight && prefs.effects.shadow && prefs.effects.innerShadow)
+        assertTrue(prefs.effects.blur && prefs.appearance.lens && prefs.appearance.vibrancy)
+        assertTrue(prefs.effects.highlight && prefs.effects.shadow && !prefs.effects.innerShadow)
         assertFalse(prefs.effects.adaptation)
         assertTrue(prefs.effects.interaction)
         assertEquals(
@@ -466,11 +484,17 @@ class DemoConfigurationTest {
             lab.value.edge.highlightEnvironmentGain,
         )
         assertEquals(DemoMaterialHighlightType.Auto, appearance.value.effects.highlightType)
-        assertEquals(DemoHighlightType.Contour, lab.value.edge.highlightType)
+        assertEquals(DemoHighlightType.KeyFill, lab.value.edge.highlightType)
+        assertEquals(BackdropLens.Regular, lab.value.material().style.lens())
         assertEquals(1f, lab.value.edge.highlightWidthFrom)
         assertEquals(1f, lab.value.edge.highlightWidthTo)
         assertFalse(lab.value.edge.customHighlightWidthCurve)
-        val defaultHighlight = lab.value.material().style.highlight() as Highlight.Contour
+        val defaultHighlight =
+            lab.value
+                .copy(edge = lab.value.edge.copy(highlightType = DemoHighlightType.Contour))
+                .material()
+                .style
+                .highlight() as Highlight.Contour
         assertEquals(AngleProfile.constant(1f), defaultHighlight.widthProfile)
         assertEquals(HighlightEnvironment.None, defaultHighlight.environment)
         assertEquals(HighlightReflectionSampling.Projected, defaultHighlight.sampling)
@@ -482,6 +506,7 @@ class DemoConfigurationTest {
                 edge =
                     lab.value.edge.copy(
                         highlight = true,
+                        highlightType = DemoHighlightType.Contour,
                         highlightHeight = 3f,
                         highlightReflectionDistance = 18f,
                         highlightLightIntensity = .18f,

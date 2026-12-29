@@ -56,7 +56,7 @@ class LabPreviewPanelTest {
             M3xMaterialTheme {
                 OverlayHost(OverlayHostState()) {
                     Box(Modifier.size(width.dp, 760.dp).testTag("scene")) {
-                        BackdropLabPage(store, hdrOutput = false)
+                        BackdropLabPage(store)
                     }
                 }
             }

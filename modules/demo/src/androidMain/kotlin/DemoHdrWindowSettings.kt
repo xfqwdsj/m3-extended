@@ -15,13 +15,13 @@ internal actual fun ApplyDemoHdrWindowSettings(enabled: Boolean, headroom: Float
     val activity = LocalContext.current.findActivity()
     val window = activity?.window
     DisposableEffect(window) {
-        val originalColorMode = window?.colorMode
+        val originalColorMode = if (Build.VERSION.SDK_INT >= 26) window?.colorMode else null
         val originalHeadroom = if (Build.VERSION.SDK_INT >= 35) window?.desiredHdrHeadroom else null
         onDispose {
             if (Build.VERSION.SDK_INT >= 35 && originalHeadroom != null)
                 window?.setDesiredHdrHeadroom(originalHeadroom)
             if (Build.VERSION.SDK_INT >= 26 && originalColorMode != null)
-                window.colorMode = originalColorMode
+                window?.colorMode = originalColorMode
         }
     }
     SideEffect {
@@ -40,3 +40,5 @@ private tailrec fun Context.findActivity(): Activity? =
         is ContextWrapper -> baseContext.findActivity()
         else -> null
     }
+
+internal actual val hdrAndroidApi: Int = Build.VERSION.SDK_INT

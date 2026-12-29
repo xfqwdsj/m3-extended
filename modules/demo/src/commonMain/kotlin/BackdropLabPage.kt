@@ -39,7 +39,6 @@ import top.ltfan.m3x.backdrop.BackdropColorControls
 import top.ltfan.m3x.backdrop.BackdropFill
 import top.ltfan.m3x.backdrop.BackdropLens
 import top.ltfan.m3x.backdrop.BackdropStyle
-import top.ltfan.m3x.backdrop.LocalBackdropHdrHeadroom
 import top.ltfan.m3x.backdrop.angleProfile
 import top.ltfan.m3x.backdrop.highlight.Highlight
 import top.ltfan.m3x.backdrop.interaction.InteractionLighting
@@ -48,6 +47,8 @@ import top.ltfan.m3x.backdrop.isRenderEffectSupported
 import top.ltfan.m3x.backdrop.isRuntimeShaderSupported
 import top.ltfan.m3x.backdrop.shadow.InnerShadow
 import top.ltfan.m3x.backdrop.shadow.Shadow
+import top.ltfan.m3x.compose.foundation.GroupedLazyListState
+import top.ltfan.m3x.compose.foundation.rememberGroupedLazyListState
 import top.ltfan.m3x.compose.ui.visual.LocalBlurEnabled
 import top.ltfan.m3x.datastore.MutableStore
 import top.ltfan.m3x.demo.generated.resources.MR
@@ -58,6 +59,7 @@ import top.ltfan.m3x.demo.generated.resources.demo_material_surfaces
 import top.ltfan.m3x.demo.generated.resources.demo_scroll_edges
 import top.ltfan.m3x.material.Card
 import top.ltfan.m3x.material.ProvidePlainMaterialRendering
+import top.ltfan.m3x.material.backdrop.BackdropPresets
 import top.ltfan.m3x.material.backdrop.theme.BackdropAdaptation
 import top.ltfan.m3x.material.backdrop.theme.M3xBackdropLighting
 import top.ltfan.m3x.material.backdrop.theme.M3xBackdropMaterial
@@ -92,7 +94,8 @@ internal fun LabParameters.material(): M3xBackdropMaterial =
         adaptation =
             if (optics.adaptive) BackdropAdaptation.Background else BackdropAdaptation.Fixed,
         style =
-            BackdropStyle.Default {
+            (if (optics.glass) BackdropPresets.liquidGlass().control.style
+            else BackdropStyle.Default) {
                 (
                     val blurRadius,
                     val refractionHeight,
@@ -113,12 +116,16 @@ internal fun LabParameters.material(): M3xBackdropMaterial =
                     )
                 }
                 lens = {
-                    BackdropLens(
-                        refractionHeight.dp,
-                        refractionAmount.dp,
-                        depthEffect,
-                        chromaticAberration,
-                    )
+                    if (this@material.optics.glass)
+                        BackdropLens.Regular.copy(normalMix = this@material.optics.normalMix)
+                    else
+                        BackdropLens(
+                            refractionHeight.dp,
+                            refractionAmount.dp,
+                            depthEffect,
+                            chromaticAberration,
+                            normalMix = this@material.optics.normalMix,
+                        )
                 }
 
                 fill = { BackdropFill(Color.Unspecified) }
@@ -128,6 +135,13 @@ internal fun LabParameters.material(): M3xBackdropMaterial =
                     if (!edge.highlight) Highlight.None
                     else
                         when (edge.highlightType) {
+                            DemoHighlightType.KeyFill ->
+                                Highlight.KeyFill(
+                                    width = edge.highlightWidth.dp,
+                                    opacity = edge.highlightAlpha,
+                                    angle = edge.highlightAngle.degrees,
+                                    includeDiffuse = true,
+                                )
                             DemoHighlightType.Basic ->
                                 Highlight.Basic(
                                     width = edge.highlightWidth.dp,
@@ -178,7 +192,10 @@ internal fun LabParameters.material(): M3xBackdropMaterial =
     )
 
 @Composable
-internal fun BackdropLabPage(store: MutableStore<LabParameters>, hdrOutput: Boolean) {
+internal fun BackdropLabPage(
+    store: MutableStore<LabParameters>,
+    listState: GroupedLazyListState = rememberGroupedLazyListState(),
+) {
     var showScrollEdges by rememberSaveable { mutableStateOf(false) }
     val params = store.value
     val describer = remember(store) { store.settingsDescriber() }
@@ -187,10 +204,8 @@ internal fun BackdropLabPage(store: MutableStore<LabParameters>, hdrOutput: Bool
             sliders(commitMode = SliderCommitMode.WhileDragging)
         }
     }
-    val hdrAvailable =
-        (hdrOutput || params.optics.hdrBackground) && LocalBackdropHdrHeadroom.current > 1.01f
     val backdrop =
-        remember(params, hdrAvailable) {
+        remember(params) {
             // Only the material under test and its interaction light are explicit; every other
             // role keeps the M3X default theme, including the scroll edge's ramp.
             M3xBackdropTheme(
@@ -199,10 +214,6 @@ internal fun BackdropLabPage(store: MutableStore<LabParameters>, hdrOutput: Bool
                     M3xBackdropLighting(
                         enabled = params.lighting.lighting,
                         radius = params.lighting.lightRadius.dp,
-                        color =
-                            if (params.lighting.hdrInteraction && hdrAvailable)
-                                demoHdrWhite(DemoBackdropDefaults.HDR_WHITE_INTENSITY)
-                            else Color.White,
                     ),
             )
         }
@@ -253,7 +264,8 @@ internal fun BackdropLabPage(store: MutableStore<LabParameters>, hdrOutput: Bool
                     }
                     SettingsPage(
                         describer,
-                        Modifier.weight(1f).fillMaxHeight(),
+                        lazyListState = listState,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                         presentation = presentation,
                         contentPadding = DemoContentPadding,
                     )
@@ -279,7 +291,8 @@ internal fun BackdropLabPage(store: MutableStore<LabParameters>, hdrOutput: Bool
                     }
                     SettingsPage(
                         describer,
-                        Modifier.weight(1f),
+                        lazyListState = listState,
+                        modifier = Modifier.weight(1f),
                         presentation = presentation,
                         contentPadding =
                             PaddingValues(

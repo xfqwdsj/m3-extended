@@ -24,9 +24,11 @@ internal class DemoRuntimeInitializer(private val applyLinkComposer: (Boolean) -
     fun initialize(readPreferences: () -> String?) {
         if (initialized) return
         val preferences =
-            readPreferences()?.let {
-                DemoJsonCodec.create(DemoPreferences.serializer()).decode(it.encodeToByteArray())
-            } ?: DemoPreferences()
+            DemoJsonCodec.readOrDefault(
+                readPreferences(),
+                DemoJsonCodec.create(DemoPreferences.serializer()),
+                DemoPreferences(),
+            )
         applyLinkComposer(preferences.runtime.linkComposer)
         initialized = true
     }

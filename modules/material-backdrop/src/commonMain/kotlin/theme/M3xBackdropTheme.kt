@@ -17,7 +17,7 @@ import top.ltfan.m3x.backdrop.BackdropRamp
 import top.ltfan.m3x.backdrop.BackdropRampAnchors
 import top.ltfan.m3x.backdrop.BackdropRenderScope
 import top.ltfan.m3x.backdrop.BackdropStyle
-import top.ltfan.m3x.backdrop.effects.lens
+import top.ltfan.m3x.backdrop.effects.indicatorLens
 import top.ltfan.m3x.backdrop.highlight.Highlight
 import top.ltfan.m3x.backdrop.interaction.InteractionLighting
 import top.ltfan.m3x.backdrop.shadow.InnerShadow
@@ -96,7 +96,7 @@ public object GlassMaterials {
     public val RegularLarge: M3xBackdropMaterial = RegularMedium
     /** Press-driven indicator over the control's exported image. */
     public val Indicator: BackdropIndicatorEffects = BackdropIndicatorEffects { progress ->
-        lens(10.dp.toPx() * progress, 14.dp.toPx() * progress, chromaticAberration = true)
+        indicatorLens(progress, content = false)
     }
     public val Clear: M3xBackdropMaterial =
         RegularSmall.copy(

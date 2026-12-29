@@ -16,21 +16,24 @@ import top.ltfan.m3x.material.backdrop.theme.BackdropAdaptation
 import top.ltfan.m3x.material.backdrop.theme.M3xBackdropMaterial
 import top.ltfan.m3x.material.backdrop.theme.M3xBackdropTheme
 
-internal fun DemoPreferences.themeBackdrop(
-    interactionHdr: Boolean = false,
-): M3xBackdropTheme {
+internal fun DemoPreferences.themeBackdrop(): M3xBackdropTheme {
     val base =
         when (appearance.preset) {
-            MaterialPreset.LiquidGlass -> BackdropPresets.liquidGlass(appearance.glassDiffusion)
+            MaterialPreset.LiquidGlass ->
+                BackdropPresets.liquidGlass(appearance.glassDiffusion, appearance.panelNormalMix)
             MaterialPreset.Blur -> BackdropPresets.MaterialBlur
         }
     val backdrop =
-        if (effects == DemoPreferences.Effects() && !interactionHdr) base
+        if (
+            effects == DemoPreferences.Effects() &&
+                (!appearance.usesGlass || (appearance.lens && appearance.vibrancy))
+        )
+            base
         else
             base.copy(
                 control =
                     base.control
-                        .configuredGlass(effects)
+                        .configuredGlass(effects, appearance)
                         .withBlur(
                             effects.customBlurRadii,
                             effects.controlBlurRadiusDp.dp,
@@ -42,12 +45,12 @@ internal fun DemoPreferences.themeBackdrop(
                                 if (effects.adaptation) BackdropAdaptation.Background
                                 else BackdropAdaptation.Fixed,
                         ),
-                panel = base.panel.configuredPanel(effects),
-                menu = base.menu?.configuredPanel(effects),
-                largePanel = base.largePanel?.configuredPanel(effects),
+                panel = base.panel.configuredPanel(effects, appearance),
+                menu = base.menu?.configuredPanel(effects, appearance),
+                largePanel = base.largePanel?.configuredPanel(effects, appearance),
                 inversePanel =
                     base.inversePanel
-                        .configuredGlass(effects)
+                        .configuredGlass(effects, appearance)
                         .withBlur(
                             effects.customBlurRadii,
                             effects.panelBlurRadiusDp.dp,
@@ -59,10 +62,6 @@ internal fun DemoPreferences.themeBackdrop(
                 lighting =
                     base.lighting.copy(
                         enabled = effects.interaction,
-                        color =
-                            if (interactionHdr)
-                                demoHdrWhite(DemoBackdropDefaults.HDR_WHITE_INTENSITY)
-                            else base.lighting.color,
                     ),
                 scrollEdge =
                     base.scrollEdge.copy(
@@ -119,18 +118,19 @@ private fun M3xBackdropMaterial.withBlur(
 
 private fun M3xBackdropMaterial.configuredGlass(
     settings: DemoPreferences.Effects,
+    appearance: DemoPreferences.Appearance,
 ): M3xBackdropMaterial =
     copy(
         style =
             style {
-                if (!settings.vibrancy) {
+                if (!appearance.vibrancy) {
                     vibrancy = { 1f }
                     optics = { dark ->
                         val selected = style.optics(dark)
                         selected.copy(face = selected.face.copy(saturation = 1f))
                     }
                 }
-                if (!settings.lens) lens = { BackdropLens.None }
+                if (!appearance.lens) lens = { BackdropLens.None }
                 if (!settings.highlight) highlight = { Highlight.None }
                 else
                     when (settings.highlightType) {
@@ -139,14 +139,15 @@ private fun M3xBackdropMaterial.configuredGlass(
                         DemoMaterialHighlightType.Contour -> highlight = { Highlight.Default }
                     }
                 if (!settings.shadow) shadow = { Shadow.None }
-                if (!settings.innerShadow) innerShadow = { InnerShadow.None }
+                if (settings.innerShadow) innerShadow = { InnerShadow.Default }
             },
     )
 
 private fun M3xBackdropMaterial.configuredPanel(
     effects: DemoPreferences.Effects,
+    appearance: DemoPreferences.Appearance,
 ): M3xBackdropMaterial =
-    configuredGlass(effects)
+    configuredGlass(effects, appearance)
         .withBlur(effects.customBlurRadii, effects.panelBlurRadiusDp.dp)
         .copy(
             adaptation =

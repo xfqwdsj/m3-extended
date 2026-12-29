@@ -133,8 +133,6 @@
     <string name="demo_highlight_width_falloff">方向宽度衰减</string>
     <string name="demo_edge_highlight">边缘高光</string>
     <string name="demo_highlight_type">高光类型</string>
-    <string name="demo_hdr_interaction_light">HDR交互光效</string>
-    <string name="demo_hdr_interaction_light_description">将预览中的按压和指针光效扩展到SDR白色之上。</string>
     <string name="demo_hdr_background_patch">HDR背景色块</string>
     <string name="demo_hdr_background_patch_description">在预览中绘制条纹扩展范围色块；在“外观”中启用HDR输出后，可看到高于SDR白色的亮度。</string>
     <string name="demo_shadow_radius">阴影半径</string>
@@ -214,7 +212,6 @@
     <string name="demo_shared_interaction_light">共享交互光效</string>
     <string name="demo_hdr_output_android">HDR输出 (Android)</string>
     <string name="demo_hdr_output_android_description">为Android应用窗口请求HDR色彩模式；显示设备必须支持HDR。</string>
-    <string name="demo_hdr_shared_light_description">HDR启用时，将共享按压和指针光效绘制在SDR白色之上。</string>
     <string name="demo_hdr_headroom_ratio">HDR余量比例</string>
     <string name="demo_hdr_headroom_ratio_description">相对于SDR白色请求的HDR余量；需要Android 15或更高版本。</string>
     <string name="demo_hdr_refresh_interval_ms">HDR刷新间隔 (ms)</string>
@@ -264,4 +261,7 @@
     <string name="demo_runtime_mode">运行时模式</string>
     <string name="demo_runtime_scale">运行时缩放</string>
     <string name="demo_system">系统</string>
+    <string name="demo_glass_profile">液态玻璃折射曲线</string>
+    <string name="demo_normal_mix">径向折射比例</string>
+    <string name="demo_panel_normal_mix">弹层径向折射比例</string>
 </resources>

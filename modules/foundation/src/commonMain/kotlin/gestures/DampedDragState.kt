@@ -20,18 +20,16 @@ package top.ltfan.m3x.compose.foundation.gestures
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.abs
-import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -57,24 +55,17 @@ public class DampedDragState(
         DampedDragState.(size: IntSize, position: Offset, dragAmount: Offset) -> Unit,
 ) {
 
-    private val velocityAnimationSpec =
-        spatialAnimationSpec.withDefaultVisibilityThreshold(visibilityThreshold * 10f)
     private val pressProgressAnimationSpec =
         effectsAnimationSpec.withDefaultVisibilityThreshold(0.001f)
-    private val scaleXAnimationSpec = spatialAnimationSpec.withDefaultVisibilityThreshold(0.001f)
-    private val scaleYAnimationSpec = scaleXAnimationSpec
+    private val scaleAnimationSpec = spatialAnimationSpec.withDefaultVisibilityThreshold(0.001f)
 
     private val valueAnimation = Animatable(initialValue, visibilityThreshold)
-    private val velocityAnimation = Animatable(0f, 5f)
+    private val normalizedVelocity = mutableFloatStateOf(0f)
     private val pressProgressAnimation = Animatable(0f, 0.001f)
-    private val scaleXAnimation = Animatable(initialScale, 0.001f)
-    private val scaleYAnimation = Animatable(initialScale, 0.001f)
+    private val scaleAnimation = Animatable(initialScale, 0.001f)
 
     private var isPressed = false
     private var releaseWaitJob: Job? = null
-
-    private val velocityTracker = VelocityTracker()
-    private var velocityAnimationJob: Job? = null
 
     public val value: Float
         get() = valueAnimation.value
@@ -89,16 +80,16 @@ public class DampedDragState(
         get() = pressProgressAnimation.value.coerceIn(0f, 1f)
 
     public val scaleProgress: Float
-        get() = (scaleXAnimation.value - initialScale) / (pressedScale - initialScale)
+        get() = (scaleAnimation.value - initialScale) / (pressedScale - initialScale)
 
     public val scaleX: Float
-        get() = scaleXAnimation.value
+        get() = scaleAnimation.value
 
     public val scaleY: Float
-        get() = scaleYAnimation.value
+        get() = scaleAnimation.value
 
     public val velocity: Float
-        get() = velocityAnimation.value
+        get() = normalizedVelocity.floatValue
 
     public val modifier: Modifier =
         Modifier.pointerInput(Unit) {
@@ -126,7 +117,6 @@ public class DampedDragState(
     public fun press() {
         isPressed = true
         releaseWaitJob?.cancel()
-        velocityTracker.resetTracking()
         animatePressResponse(true)
     }
 
@@ -135,7 +125,7 @@ public class DampedDragState(
         releaseWaitJob?.cancel()
         if (!spatialMotionEnabled()) {
             animatePressResponse(false)
-            animateVelocityTo(0f)
+            normalizedVelocity.floatValue = 0f
             return
         }
         releaseWaitJob = animationScope.launch {
@@ -152,8 +142,7 @@ public class DampedDragState(
         animationScope.launch {
             if (!spatialMotionEnabled()) {
                 pressProgressAnimation.snapTo(0f)
-                scaleXAnimation.snapTo(initialScale)
-                scaleYAnimation.snapTo(initialScale)
+                scaleAnimation.snapTo(initialScale)
                 return@launch
             }
             launch {
@@ -163,78 +152,36 @@ public class DampedDragState(
                 )
             }
             launch {
-                scaleXAnimation.animateTo(
+                scaleAnimation.animateTo(
                     if (pressed) pressedScale else initialScale,
-                    scaleXAnimationSpec,
-                )
-            }
-            launch {
-                scaleYAnimation.animateTo(
-                    if (pressed) pressedScale else initialScale,
-                    scaleYAnimationSpec,
+                    scaleAnimationSpec,
                 )
             }
         }
     }
 
+    private suspend fun moveTo(value: Float) {
+        val target = value.coerceIn(valueRange)
+        if (spatialMotionEnabled()) {
+            val span = valueRange.endInclusive - valueRange.start
+            valueAnimation.animateTo(target, valueAnimationSpec) {
+                normalizedVelocity.floatValue = if (span > 0f) velocity / span else 0f
+            }
+        } else valueAnimation.snapTo(target)
+        normalizedVelocity.floatValue = 0f
+    }
+
     public fun updateValue(value: Float) {
-        val targetValue = value.coerceIn(valueRange)
-        animationScope.launch {
-            if (!spatialMotionEnabled()) {
-                valueAnimation.snapTo(targetValue)
-                animateVelocityTo(0f)
-                return@launch
-            }
-            valueAnimation.animateTo(
-                targetValue,
-                valueAnimationSpec,
-            ) {
-                updateVelocity()
-            }
-            animateVelocityTo(0f)
-        }
+        animationScope.launch { moveTo(value) }
     }
 
     /** Animates selection with an arrival-bound press response when no press is held. */
     public fun animateToValue(value: Float) {
         animationScope.launch {
-            if (!spatialMotionEnabled()) {
-                valueAnimation.snapTo(value.coerceIn(valueRange))
-                animateVelocityTo(0f)
-                return@launch
-            }
-            if (!isPressed) {
-                velocityTracker.resetTracking()
-                animatePressResponse(true)
-            }
-            launch {
-                valueAnimation.animateTo(value.coerceIn(valueRange), valueAnimationSpec)
-                animateVelocityTo(0f)
-            }
-            animateVelocityTo(0f)
-            if (!isPressed) release()
+            val feedback = !isPressed && spatialMotionEnabled()
+            if (feedback) animatePressResponse(true)
+            launch { moveTo(value) }
+            if (feedback) release()
         }
-    }
-
-    private fun updateVelocity() {
-        if (!spatialMotionEnabled()) return
-        velocityTracker.addPosition(
-            Clock.System.now().toEpochMilliseconds(),
-            Offset(value, 0f),
-        )
-        val targetVelocity =
-            velocityTracker.calculateVelocity().x / (valueRange.endInclusive - valueRange.start)
-        animateVelocityTo(targetVelocity)
-    }
-
-    // Publish each target before the position animation can complete and reset it to rest.
-    private fun animateVelocityTo(target: Float) {
-        velocityAnimationJob?.cancel()
-        velocityAnimationJob =
-            animationScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                if (spatialMotionEnabled())
-                    velocityAnimation.animateTo(target, velocityAnimationSpec)
-                else velocityAnimation.snapTo(0f)
-            }
     }
 }

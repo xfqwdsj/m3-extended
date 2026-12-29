@@ -198,8 +198,9 @@ Sourced controls and panels use the face without an extra
 Material tint by default. Set `tintAlpha` to blend a container color over the face. Inverse panels
 keep the inverse container tint for their foreground. `MaterialBlur` uses the blur-only Material
 treatment. Customize with `copy` from the selected preset to retain untouched roles. The floating
-bar uses the control material, with `indicatorEffects` for the lens over the exported tab image.
-An explicit indicator effect replaces that preset. Dialogs with `Color.Unspecified` retain
+bar exports its control material with the panel highlight. The default indicator refracts the
+page and panel together and samples the selected tab content through a separate lens.
+An explicit `indicatorEffects` chain receives the combined image instead. Dialogs with `Color.Unspecified` retain
 content-owned backgrounds. A sourced liquid glass dialog uses a black scrim at 8% in light
 appearance and 20% in dark appearance. Explicit dialog scrim colors take precedence. Plain
 and blur-only panels retain the Material scrim.

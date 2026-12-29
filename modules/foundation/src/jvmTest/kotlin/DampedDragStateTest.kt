@@ -39,6 +39,10 @@ class DampedDragStateTest {
                 }
             }
         }
+        runOnIdle { animation.animateToValue(2f) }
+        mainClock.advanceTimeBy(96)
+        assertTrue(animation.velocity > 0f, "Programmatic selection must drive directional stretch")
+        mainClock.advanceTimeBy(2000)
         repeat(48) { iteration ->
             runOnIdle {
                 animation.press()

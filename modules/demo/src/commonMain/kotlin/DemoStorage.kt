@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import top.ltfan.m3x.datastore.StoreCodec
 import top.ltfan.m3x.datastore.StoreFile
@@ -20,9 +21,17 @@ import top.ltfan.m3x.datastore.serialization.jsonStoreCodec
 
 object DemoJsonCodec {
     private val json = Json {
-        ignoreUnknownKeys = true
         encodeDefaults = true
     }
+
+    internal fun <T> readOrDefault(value: String?, codec: StoreCodec<T>, default: T): T =
+        if (value == null) default
+        else
+            try {
+                codec.decode(value.encodeToByteArray())
+            } catch (_: SerializationException) {
+                default
+            }
 
     fun <T> create(serializer: KSerializer<T>): StoreCodec<T> = jsonStoreCodec(serializer, json)
 }
@@ -51,8 +60,7 @@ internal class DemoStoreFile(
                     ): R =
                         object : ReadScope<T> {
                                 override suspend fun readData(): T =
-                                    read(name)?.let { codec.decode(it.encodeToByteArray()) }
-                                        ?: defaultValue
+                                    DemoJsonCodec.readOrDefault(read(name), codec, defaultValue)
 
                                 override fun close() = Unit
                             }
@@ -61,8 +69,7 @@ internal class DemoStoreFile(
                     override suspend fun writeScope(block: suspend WriteScope<T>.() -> Unit) {
                         object : WriteScope<T> {
                                 override suspend fun readData(): T =
-                                    read(name)?.let { codec.decode(it.encodeToByteArray()) }
-                                        ?: defaultValue
+                                    DemoJsonCodec.readOrDefault(read(name), codec, defaultValue)
 
                                 override suspend fun writeData(value: T) {
                                     write(name, codec.encode(value).decodeToString())

@@ -184,7 +184,7 @@ public fun FloatingBottomBar(
                 spatialAnimationSpec = scaleMotion,
                 spatialMotionEnabled = { spatialMotion.value },
                 initialScale = 1f,
-                pressedScale = 78f / 56f,
+                pressedScale = 72f / 56f,
                 onDragStarted = { position ->
                     dragged = false
                     dragValue = targetValue
@@ -314,7 +314,15 @@ public fun FloatingBottomBar(
         visuals.TabCapture({ panelOffset }, spatialPressFraction, pressFraction, tabContent)
 
         Box(
-            Modifier.matchParentSize().zIndex(if (!visuals.hasIndicatorSource) -1f else 0f),
+            Modifier.matchParentSize()
+                .zIndex(if (!visuals.hasIndicatorSource) -1f else 0f)
+                .graphicsLayer {
+                    translationX = panelOffset
+                    if (visuals.hasIndicatorSource && size.width > 0f) {
+                        scaleX = 1f + 16.dp.toPx() * spatialPressFraction() / size.width
+                        scaleY = scaleX
+                    }
+                },
             contentAlignment = AbsoluteAlignment.CenterLeft,
         ) {
             if (tabWidthPx > 0f && hasSelection) {
@@ -324,11 +332,11 @@ public fun FloatingBottomBar(
                         // Sampling follows layout coordinates, including a snap back to the origin.
                         .absoluteOffset {
                             val x =
-                                if (isLtr) dampedDragAnimation.value * tabWidthPx + panelOffset
+                                if (isLtr) dampedDragAnimation.value * tabWidthPx
                                 else
                                     totalWidthPx -
                                         8.dp.toPx() -
-                                        (dampedDragAnimation.value + 1f) * tabWidthPx + panelOffset
+                                        (dampedDragAnimation.value + 1f) * tabWidthPx
                             IntOffset(x.fastRoundToInt(), 0)
                         }
                         .then(indicatorSurfaceModifier)
